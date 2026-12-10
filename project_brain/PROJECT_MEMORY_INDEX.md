@@ -133,6 +133,11 @@ the conflict instead of merging claims silently.
   export adapters, baseline/PointRend benchmark and quality acceptance.
   Not a claim that any new plugin or trainer has been implemented.
 
+
+- [0019 — One shared Annotation Studio image export](decisions/0019-annotation-shared-image-export.md):
+  one canonical rotated JPEG with three YOLO label outputs and one quad
+  proposal JSON; legacy three-copy exports remain readable.
+
 ## Other repository documentation: classify before using
 
 - [README.md](../README.md) is an older promotional overview and has
