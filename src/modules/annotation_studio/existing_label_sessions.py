@@ -209,7 +209,11 @@ def resolve_completed_quad_source(source_image, annotation_root):
     except (ValueError, TypeError, KeyError) as exc:
         raise AnnotationBatchError(f"Saved quad geometry is invalid: {proposal}: {exc}") from exc
 
-    exported = root / "combined_dual_class" / "images" / image_name
+    from shared.dataset_tools.annotation_export_paths import resolve_exported_image_path
+    try:
+        exported = resolve_exported_image_path(root, image_name)
+    except ValueError as exc:
+        raise AnnotationBatchError(f"Saved quad JPEG is ambiguous: {exc}") from exc
     if not exported.is_file():
         raise AnnotationBatchError(f"Saved quad JPEG missing: {exported}")
     if hashlib.sha256(exported.read_bytes()).hexdigest() != record.get("image_sha256"):

@@ -108,6 +108,36 @@ def test_old_quad_without_source_sha_remains_recoverable_with_valid_export_pair(
     assert resolve_completed_quad_source(original, root) == (exported, record)
 
 
+def test_canonical_shared_image_layout_resolves_completed_quad(tmp_path):
+    original, root, record, exported = _saved_pair(tmp_path)
+    shared = root / "images" / exported.name
+    shared.parent.mkdir(parents=True)
+    shutil.move(exported, shared)
+    for target in ("outer_border_model", "graphic_border_model"):
+        (root / target / "images" / shared.name).unlink()
+    assert resolve_completed_quad_source(original, root) == (shared, record)
+
+
+def test_canonical_shared_image_wins_without_mutating_legacy_copies(tmp_path):
+    original, root, record, exported = _saved_pair(tmp_path)
+    shared = root / "images" / exported.name
+    shared.parent.mkdir(parents=True)
+    shutil.copyfile(exported, shared)
+    # Legacy copies may be stale after a deliberate reannotation; they remain
+    # untouched while the canonical image path is authoritative.
+    (root / "outer_border_model" / "images" / shared.name).write_bytes(b"old copy")
+    assert resolve_completed_quad_source(original, root) == (shared, record)
+    assert (root / "outer_border_model" / "images" / shared.name).read_bytes() == b"old copy"
+
+
+def test_conflicting_legacy_images_fail_without_canonical_image(tmp_path):
+    _, root, _, exported = _saved_pair(tmp_path)
+    (root / "outer_border_model" / "images" / exported.name).write_bytes(b"different")
+    with pytest.raises(ValueError, match="Conflicting"):
+        from shared.dataset_tools.annotation_export_paths import resolve_exported_image_path
+        resolve_exported_image_path(root, exported.name)
+
+
 @pytest.mark.parametrize("mutation", ["export", "original", "missing_quad", "bad_quad"])
 def test_restore_rejects_invalid_provenance_without_box_fallback(tmp_path, mutation):
     original, root, record, exported = _saved_pair(tmp_path)
@@ -220,6 +250,18 @@ def _inventory_auditor():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def test_inventory_accepts_single_shared_image_without_legacy_copies(tmp_path):
+    _, root, proposal, exported = _saved_pair(tmp_path)
+    shared = root / "images" / exported.name
+    shared.parent.mkdir(parents=True)
+    shutil.move(exported, shared)
+    for target in ("outer_border_model", "graphic_border_model"):
+        (root / target / "images" / shared.name).unlink()
+    report = _inventory_auditor().build_inventory(root, [proposal])
+    assert report["counts"]["valid_export_pairs"] == 1
+    assert report["records"][0]["image_path"] == str(shared)
 
 
 def test_inventory_tracks_valid_pairs_and_refuses_proposal_training_promotion(tmp_path):
@@ -388,6 +430,12 @@ def test_border_review_candidate_requires_saved_matching_live_vertices(tmp_path)
     import ast
     from shared.dataset_tools.border_quad import validate_quad
     _, root, proposal, exported = _saved_pair(tmp_path)
+    shared = root / "images" / exported.name
+    shared.parent.mkdir(parents=True)
+    shutil.move(exported, shared)
+    for target in ("outer_border_model", "graphic_border_model"):
+        (root / target / "images" / shared.name).unlink()
+    exported = shared
     source = ROOT / "src/modules/annotation_studio/plugins/border_detection_plugin.py"
     tree = ast.parse(source.read_text(encoding="utf-8"))
     cls = next(x for x in tree.body if isinstance(x, ast.ClassDef)

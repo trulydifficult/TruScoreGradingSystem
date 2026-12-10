@@ -7,6 +7,26 @@ Base whole-subsystem audit: 2026-10-16/17; many modules still PARTIAL
 > The matrix below is a subsystem-level overview; individual passed
 > source tests and GUI/GPU smoke checks are described in dated sections.
 
+
+## 2026-12-10 — Annotation Studio one-image/four-annotation export (feature branch)
+
+- Branch: `feature/annotation-shared-image-export`, based on reviewed
+  `5541cf7bd47e6af8dee11dfcd455be70caf31cae`.
+- Active Space-bar exporter now writes one rotated image under
+  `src/shared/annotations/images/`; the three YOLO label folders and
+  `dual_contour_proposals/` remain separate.
+- Added `src/shared/dataset_tools/annotation_export_paths.py` to resolve
+  canonical shared images and compatible legacy three-copy exports.
+- Updated completed-card quad restore, border review candidate and
+  `tools/audit_dual_quad_exports.py` to use the resolver.
+- Added regression assertions for one JPEG write, three unchanged label
+  outputs, canonical resume, canonical review lookup and canonical inventory.
+- Existing legacy fixture layout is intentionally retained and remains a
+  compatibility test. No existing dataset or local checkpoint was migrated.
+- CI: PENDING. Native GUI acceptance: PENDING. No mask GT, trainer adapter,
+  training run or model-quality result is claimed.
+- Decision: [ADR 0019](decisions/0019-annotation-shared-image-export.md).
+
 ## 2026-10-21 — Reusable annotation review receipts (CI-only initial slice)
 
 - Added optional BaseAnnotationPlugin `get_review_candidate()`; border plugin

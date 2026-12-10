@@ -23,6 +23,9 @@ sys.path.insert(0, str(ROOT / "src"))
 from shared.dataset_tools.border_quad import (  # noqa: E402
     quad_bounds, quad_inside_image, validate_quad,
 )
+from shared.dataset_tools.annotation_export_paths import (  # noqa: E402
+    resolve_exported_image_path,
+)
 
 TARGETS = ("outer_border_model", "graphic_border_model", "combined_dual_class")
 
@@ -66,20 +69,19 @@ def audit_card(root: Path, proposal: Path, preview_dir: Path | None = None):
     if not isinstance(width, int) or not isinstance(height, int) or width <= 0 or height <= 0:
         raise ValueError("Invalid dimensions")
 
-    hashes = set()
-    image_paths = {}
-    for target in TARGETS:
-        image_path = root / target / "images" / image_file
-        if not image_path.is_file():
-            raise ValueError(f"Missing {target} image: {image_path}")
-        hashes.add(hashlib.sha256(image_path.read_bytes()).hexdigest())
-        with Image.open(image_path) as image:
-            if image.size != (width, height):
-                raise ValueError(f"Image dimensions inconsistent: {image_path}")
-            image.verify()
-        image_paths[target] = image_path
-    if hashes != {record.get("image_sha256")}:
-        raise ValueError("JPEG copies differ or saved quad's SHA-256 is invalid")
+    image_path = resolve_exported_image_path(root, image_file)
+    if not image_path.is_file():
+        raise ValueError(f"Missing shared/legacy exported image: {image_path}")
+    # Legacy exports may still contain three byte-identical copies. The
+    # canonical layout contains one shared image. The resolver rejects
+    # conflicting copies rather than silently choosing one.
+    actual_hash = hashlib.sha256(image_path.read_bytes()).hexdigest()
+    if actual_hash != record.get("image_sha256"):
+        raise ValueError("Exported JPEG bytes disagree with saved quad SHA-256")
+    with Image.open(image_path) as image:
+        if image.size != (width, height):
+            raise ValueError(f"Image dimensions inconsistent: {image_path}")
+        image.verify()
 
     anns = record.get("annotations")
     if not isinstance(anns, list) or len(anns) != 2 or [
@@ -107,7 +109,7 @@ def audit_card(root: Path, proposal: Path, preview_dir: Path | None = None):
 
     if preview_dir is not None:
         preview_dir.mkdir(parents=True, exist_ok=True)
-        with Image.open(image_paths["combined_dual_class"]) as image:
+        with Image.open(image_path) as image:
             overlay = image.convert("RGB")
             draw = ImageDraw.Draw(overlay)
             for quad, color in zip(quads, ("#00ee77", "#ff5566")):
@@ -139,7 +141,10 @@ def build_inventory(root: Path, files: list[Path], preview_dir: Path | None = No
     """
     proposal_stems = {p.stem.casefold() for p in files}
     collisions = []
-    folders = [(root / "dual_contour_proposals", {".json"})]
+    folders = [
+        (root / "dual_contour_proposals", {".json"}),
+        (root / "images", {".jpg", ".jpeg", ".png"}),
+    ]
     for target in TARGETS:
         folders += [
             (root / target / "images", {".jpg", ".jpeg", ".png"}),
@@ -177,8 +182,7 @@ def build_inventory(root: Path, files: list[Path], preview_dir: Path | None = No
                 raise ValueError("Invalid contour review metadata")
             entry.update({
                 "status": "PASS",
-                "image_path": str(root / "combined_dual_class" / "images"
-                                  / record["image_file"]),
+                "image_path": str(resolve_exported_image_path(root, record["image_file"])),
                 "image_sha256_verified": record["image_sha256"],
                 "source_image_sha256_unverified": record.get("source_image_sha256"),
                 "width": record["image_width"], "height": record["image_height"],
@@ -235,7 +239,7 @@ def _write_report_exclusive(destination: Path, root: Path, report: dict):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT / "src/shared/annotations",
-                        help="Folder containing dual_contour_proposals and the three export targets")
+                        help="Folder containing shared images, three YOLO label targets, and dual_contour_proposals")
     parser.add_argument("--preview-dir", type=Path,
                         help="Optional destination for PNG image+quad previews")
     parser.add_argument("--card", help="Audit just one card stem, e.g. card094")
