@@ -72,11 +72,8 @@ def audit_card(root: Path, proposal: Path, preview_dir: Path | None = None):
     # Legacy exports may still contain three byte-identical copies. The
     # canonical layout contains one shared image. The resolver rejects
     # conflicting copies rather than silently choosing one.
-    hashes = {hashlib.sha256(image_path.read_bytes()).hexdigest()}
-    for candidate in exported_image_candidates(root, image_file):
-        if candidate.is_file():
-            hashes.add(hashlib.sha256(candidate.read_bytes()).hexdigest())
-    if hashes != {record.get("image_sha256")}:
+    actual_hash = hashlib.sha256(image_path.read_bytes()).hexdigest()
+    if actual_hash != record.get("image_sha256"):
         raise ValueError("Exported JPEG bytes disagree with saved quad SHA-256")
     with Image.open(image_path) as image:
         if image.size != (width, height):
