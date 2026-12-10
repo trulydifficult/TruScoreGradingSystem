@@ -1828,24 +1828,25 @@ class BorderDetectionSettingsWidget(QWidget):
                 }
             ]
             
+            # Store the rotated pixel source once. All three YOLO datasets and
+            # the quad proposal refer to these exact shared JPEG bytes.
+            images_dir = base_dir / "images"
+            images_dir.mkdir(parents=True, exist_ok=True)
+            img_save_path = images_dir / f"{img_name}{img_ext}"
+            if not cv2.imwrite(str(img_save_path), rotated_image):
+                self.logger.error("Failed to write shared export image: %s", img_save_path)
+                return False
+
             exported_count = 0
             for export in exports:
                 if not export['annotations']:
                     self.logger.debug(f"Skipping {export['name']} - no annotations")
                     continue
-                
-                # Create directories
-                images_dir = base_dir / export['name'] / 'images'
+
+                # Each model has its own labels, but no duplicate image copy.
                 labels_dir = base_dir / export['name'] / 'labels'
-                images_dir.mkdir(parents=True, exist_ok=True)
                 labels_dir.mkdir(parents=True, exist_ok=True)
-                
-                # Save rotated image
-                img_save_path = images_dir / f"{img_name}{img_ext}"
-                if not cv2.imwrite(str(img_save_path), rotated_image):
-                    self.logger.error("Failed to write export image: %s", img_save_path)
-                    return False
-                
+
                 # Create YOLO label file
                 label_save_path = labels_dir / f"{img_name}.txt"
                 with open(label_save_path, 'w') as f:
@@ -1874,7 +1875,7 @@ class BorderDetectionSettingsWidget(QWidget):
                         return False
                     directory = base_dir / "dual_contour_proposals"
                     directory.mkdir(parents=True, exist_ok=True)
-                    combined_photo = base_dir / "combined_dual_class" / "images" / f"{img_name}{img_ext}"
+                    combined_photo = img_save_path
                     record = {
                         "schema": "dual_contour_proposal_v1",
                         "image_file": combined_photo.name,
@@ -1898,7 +1899,7 @@ class BorderDetectionSettingsWidget(QWidget):
                         os.replace(temp, output)
                     finally:
                         temp.unlink(missing_ok=True)
-                self.logger.info("Exported all %d image/label datasets to %s",
+                self.logger.info("Exported one shared image and %d YOLO label datasets to %s",
                                  exported_count, base_dir)
                 return True
             self.logger.error("Incomplete triple export: %d/%d", exported_count, len(exports))
@@ -2397,7 +2398,11 @@ class BorderDetectionPlugin(BaseAnnotationPlugin):
         base = Path(__file__).resolve().parents[3] / "shared" / "annotations"
         source = Path(image)
         proposal = base / "dual_contour_proposals" / (source.stem + ".json")
-        exported = base / "combined_dual_class" / "images" / source.name
+        from shared.dataset_tools.annotation_export_paths import resolve_exported_image_path
+        try:
+            exported = resolve_exported_image_path(base, source.name)
+        except ValueError as exc:
+            raise ValueError(f"Saved export image is ambiguous: {exc}") from exc
         if not proposal.is_file() or not exported.is_file():
             raise ValueError("Save this card with Space before reviewing its exported borders")
         try:
