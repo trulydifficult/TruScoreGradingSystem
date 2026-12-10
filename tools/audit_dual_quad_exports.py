@@ -23,6 +23,9 @@ sys.path.insert(0, str(ROOT / "src"))
 from shared.dataset_tools.border_quad import (  # noqa: E402
     quad_bounds, quad_inside_image, validate_quad,
 )
+from shared.dataset_tools.annotation_export_paths import (  # noqa: E402
+    resolve_exported_image_path,
+)
 
 TARGETS = ("outer_border_model", "graphic_border_model", "combined_dual_class")
 
