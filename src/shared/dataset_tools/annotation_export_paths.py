@@ -38,6 +38,11 @@ def resolve_exported_image_path(annotation_root: Path, image_name: str) -> Path:
     existing = tuple(path for path in candidates if path.is_file())
     if not existing:
         return candidates[0]
+    # Once the canonical path exists it is authoritative for new exports.
+    # Old legacy copies are retained as historical data and may legitimately
+    # differ after a card is reannotated; never overwrite/delete them here.
+    if existing[0] == candidates[0]:
+        return existing[0]
     digests = {hashlib.sha256(path.read_bytes()).hexdigest() for path in existing}
     if len(digests) != 1:
         raise ValueError(
