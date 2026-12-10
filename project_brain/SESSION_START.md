@@ -10,6 +10,51 @@ the sole **current** session snapshot. Older snapshots are archived in
 and the append-only [HANDOFF.md](HANDOFF.md). Do not follow their older
 "next step" statements over this page.
 
+
+## 2026-12-10 — Annotation Studio shared-image export milestone
+
+Active development is proceeding on `feature/annotation-shared-image-export`,
+branched from `refactor/phoenix-foundation` at reviewed commit
+`5541cf7bd47e6af8dee11dfcd455be70caf31cae`.
+
+The operator explicitly prioritized faster delivery and usable results over
+perfectionist planning. Preserve original scans, labels, quad proposals,
+review receipts, QA fixtures and checkpoints, but keep safeguards focused on
+irreversible data loss. Make incremental, testable changes and record each
+substantive slice in project_brain. The immediate requested improvement is
+one shared exported JPEG plus four annotation outputs; this is a preparatory
+data-layout change, not a trainer implementation.
+
+Implemented on this feature branch (CI pending):
+- Active Space-bar border exporter writes the rotated JPEG once to
+  `src/shared/annotations/images/`.
+- Separate YOLO labels remain in
+  `outer_border_model/labels/`, `graphic_border_model/labels/`, and
+  `combined_dual_class/labels/`; class IDs and normalized geometry are
+  unchanged.
+- Quad proposal JSON remains in `dual_contour_proposals/` and hashes the
+  shared JPEG bytes.
+- Shared image resolver prefers canonical `images/`; when only legacy
+  copies exist, it accepts them only if their bytes agree.
+- Completed-card restore, review candidate lookup and read-only quad audit
+  use the shared/legacy resolver.
+- Legacy three-image-folder datasets and committed real-card fixtures remain
+  supported. No data migration, deletion, rename or checkpoint rewrite occurs.
+
+Decision: [ADR 0019](decisions/0019-annotation-shared-image-export.md).
+Source/CI status is not yet accepted until branch CI completes. Operator GUI
+acceptance remains pending. This change does not create dense segmentation
+ground truth or make a trainer-ready dataset.
+
+Next:
+1. Run focused Annotation Integrity tests and all applicable GitHub workflows.
+2. Inspect and fix any failures before opening a PR.
+3. Operator pulls the feature branch and tests a disposable rotated save,
+   Back/Resume and Review Saved Annotation.
+4. Continue toward the highest-value path to reviewed contour labels, Dataset
+   Studio adapters and a real first training run; do not reopen broad
+   architecture planning unless a concrete blocker requires it.
+
 ## Product mission — why the work matters
 
 TruScore is a modular, high-precision sports-card grading/model factory,
