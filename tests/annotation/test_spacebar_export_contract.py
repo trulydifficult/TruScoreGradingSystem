@@ -89,15 +89,16 @@ def test_three_spacebar_targets_have_correct_image_and_yolo_class_ids(tmp_path):
         "outer_border_model": ["0"],
         "graphic_border_model": ["0"],
     }
+    photo = base / "images/Card001.jpg"
+    assert photo.read_bytes() == b"rotated-pixels"
     for name, classes in expected.items():
-        photo = base / name / "images/Card001.jpg"
         labels = base / name / "labels/Card001.txt"
-        assert photo.read_bytes() == b"rotated-pixels"
         lines = labels.read_text(encoding="utf-8").splitlines()
         assert [line.split()[0] for line in lines] == classes
         assert all(len(line.split()) == 5 for line in lines)
         assert len(lines) == len(classes)
-    assert len(fake_cv2.writes) == 3
+        assert not (base / name / "images").exists()
+    assert len(fake_cv2.writes) == 1, "The rotated JPEG must be written exactly once"
     assert {x[1] for x in fake_cv2.writes} == {"rotated-pixels"}
     assert inner.class_id == 1, "Single-class export must not mutate the source annotation"
 
