@@ -7,6 +7,19 @@ Latest continuity audit / dataset acceptance: 2026-10-16 CDT / 2026-10-17 UTC
 > [SESSION_START.md](SESSION_START.md). Older dated continuation paragraphs
 > further down are retained only as historical snapshots.
 
+
+## 2026-12-10 — Annotation Studio export layout update (feature branch)
+
+The active Space-bar border exporter is being changed to write one rotated
+JPEG under `src/shared/annotations/images/`, while retaining the three
+YOLO label folders and separate dual-contour proposal JSON folder. Completed
+quad restore, review candidate lookup and the read-only export audit now use
+a shared resolver that supports both the new layout and legacy three-copy
+exports. See ADR 0019 and the 2026-12-10 entry in SESSION_START.md.
+
+This is source implementation in progress on
+`feature/annotation-shared-image-export`; CI and native workstation
+acceptance are pending. Existing files are not migrated or deleted.
 ## 2026-10-20 — REAL GUI acceptance: both contour model choices, six card pairs
 
 Operator confirmed Dataset Studio project configuration and native
