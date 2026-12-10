@@ -26,6 +26,8 @@ TruScore is a high-precision sports-card grading/model factory, not a bounding-b
 
 ## Accepted evidence and existing behavior
 
+The earlier data commit `20b5df6` includes card094 (1571×2174, 0°) with two finite convex independent quads and matching YOLO enclosing boxes; this is numeric serialization evidence, not pixel-level ground-truth accuracy. Its proposal image hash was not independently rechecked in the fixed four-card regression test.
+
 - Operator GUI previously accepted independent 4-vertex quad editing with accurate magnifier overlays at 2×/4×; preserve the post-release free cursor behavior and other accepted annotation UX.
 - Label-first existing-YOLO import was used for batches; class 0 is physical outer, Tab switches to class 1 printed graphic, Space saves/advances. Imported batches disable detector inference; fresh Load Cards retains inference.
 - Approximately 550 earlier manually corrected YOLO boxes were operator-reported as coarse seeds; current paths and integrity are unaudited.
@@ -51,7 +53,7 @@ TruScore is a high-precision sports-card grading/model factory, not a bounding-b
 - Phoenix handoff/trainer: `src/shared/dataset_tools/{phoenix_contract,phoenix_handoff}.py`, `src/modules/phoenix_trainer/trainer_registry.py`.
 - 24-station geometry: `src/shared/truscore_system/twentyfour_centering.py`.
 
-## Next work, in order
+## NEXT tasks, in order
 
 1. Finish PR #2 CI repairs and inspect all current workflow results. Operator can pull/test the shared-image export after checks pass; preserve the five verified local exports.
 2. Complete honest contour ground truth: audit quad-to-edge fidelity, define editable ordered dense contours (including extra points/tracing and partial/missing boundaries), preserve native-pixel coordinates, image hashes, face/class provenance and immutable source records.
