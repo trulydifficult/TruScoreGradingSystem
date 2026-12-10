@@ -28,9 +28,9 @@ def exported_image_candidates(annotation_root: Path, image_name: str) -> tuple[P
 def resolve_exported_image_path(annotation_root: Path, image_name: str) -> Path:
     """Resolve one unambiguous shared/legacy JPEG without guessing.
 
-    If several historical copies exist, they must be byte-identical. A
-    conflicting copy is an integrity error even when the canonical image
-    exists; callers must not silently select one version of the card.
+    If the canonical shared image exists, it is authoritative; retained
+    legacy copies are ignored. If only legacy copies exist, they must be
+    byte-identical or resolution fails instead of guessing.
     """
     import hashlib
 
@@ -49,6 +49,5 @@ def resolve_exported_image_path(annotation_root: Path, image_name: str) -> Path:
             "Conflicting shared/legacy exported image copies: "
             + ", ".join(str(path) for path in existing)
         )
-    # Prefer the canonical one-image folder when present; otherwise retain
-    # the established combined-target path for existing batches.
+    # Retain the established combined-target path when canonical is absent.
     return existing[0]
