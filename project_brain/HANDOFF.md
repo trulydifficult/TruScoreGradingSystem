@@ -2022,3 +2022,47 @@ Engineering: define/load/validate `dual_contour_v1` using attested source
 identity and explicit full-boundary adequacy, including intermediate
 vertices where four points are insufficient. Then Dataset Studio adapters
 and real Phoenix segmentation, grouped evaluation and 24-station geometry.
+
+
+## 2026-12-10 — Shared-image Annotation Studio export implementation
+
+The operator asked to accelerate delivery and begin obtaining real results,
+while retaining protection against irreversible data loss. This is an
+explicit priority adjustment: work in small, useful slices, avoid repeated
+broad planning/audits, and move toward the first valid training run. Preserve
+the mission's accuracy requirements and truthful evidence; speed is not
+permission to fabricate masks, trainer support, metrics or acceptance.
+
+For the immediate Annotation Studio request, the active border plugin was
+confirmed to write the same rotated JPEG three times, once into each YOLO
+target. The combined JPEG was also the image source for the quad JSON,
+completed-card restore and review. The operator's desired structure was
+interpreted as one image folder and four annotation folders:
+three YOLO label outputs (outer-only, graphic-only, combined two-class) and
+one dual-contour proposal JSON folder.
+
+Implemented on `feature/annotation-shared-image-export`, branched from
+`5541cf7bd47e6af8dee11dfcd455be70caf31cae`:
+- Active Space-bar exporter writes one shared rotated JPEG to
+  `src/shared/annotations/images/`.
+- Writes the three existing YOLO label variants without changing class IDs
+  or coordinate serialization.
+- Writes proposal JSON with SHA-256 of the shared exported JPEG.
+- Adds `annotation_export_paths.py`; canonical shared image is preferred.
+  Legacy three-copy exports remain readable when their extant copies match.
+  Conflicting legacy copies fail explicitly. Existing legacy copies are not
+  deleted or overwritten.
+- Completed-card restore, review candidate lookup and read-only quad audit
+  resolve the shared or legacy image location.
+- Regression tests updated for one image write and canonical path cases;
+  legacy fixtures and tests remain intact.
+
+No original scans, source labels, exports, proposals, review receipts,
+checkpoints or committed QA fixtures were moved, renamed or deleted.
+No local filesystem was accessed. No trainer, dense mask adapter, or
+segmentation ground-truth approval was introduced.
+
+At the time this entry was written, CI and operator GUI acceptance were
+still pending. Record actual outcomes in the follow-up entry; do not label
+the subsystem fully verified based only on source changes or CI.
+See [ADR 0019](decisions/0019-annotation-shared-image-export.md).
