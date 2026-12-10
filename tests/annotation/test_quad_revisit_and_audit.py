@@ -118,6 +118,26 @@ def test_canonical_shared_image_layout_resolves_completed_quad(tmp_path):
     assert resolve_completed_quad_source(original, root) == (shared, record)
 
 
+def test_canonical_shared_image_wins_without_mutating_legacy_copies(tmp_path):
+    original, root, record, exported = _saved_pair(tmp_path)
+    shared = root / "images" / exported.name
+    shared.parent.mkdir(parents=True)
+    shutil.copyfile(exported, shared)
+    # Legacy copies may be stale after a deliberate reannotation; they remain
+    # untouched while the canonical image path is authoritative.
+    (root / "outer_border_model" / "images" / shared.name).write_bytes(b"old copy")
+    assert resolve_completed_quad_source(original, root) == (shared, record)
+    assert (root / "outer_border_model" / "images" / shared.name).read_bytes() == b"old copy"
+
+
+def test_conflicting_legacy_images_fail_without_canonical_image(tmp_path):
+    _, root, _, exported = _saved_pair(tmp_path)
+    (root / "outer_border_model" / "images" / exported.name).write_bytes(b"different")
+    with pytest.raises(ValueError, match="Conflicting"):
+        from shared.dataset_tools.annotation_export_paths import resolve_exported_image_path
+        resolve_exported_image_path(root, exported.name)
+
+
 @pytest.mark.parametrize("mutation", ["export", "original", "missing_quad", "bad_quad"])
 def test_restore_rejects_invalid_provenance_without_box_fallback(tmp_path, mutation):
     original, root, record, exported = _saved_pair(tmp_path)
