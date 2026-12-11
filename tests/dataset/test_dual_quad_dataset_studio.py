@@ -298,7 +298,8 @@ def test_quad_conversion_is_idempotent_and_preserves_existing_dense_sidecar(tmp_
 def test_verification_requires_explicit_sha_bound_review_before_mask_export():
     dataset = STUDIO.read_text(encoding="utf-8")
     review = (ROOT / "src/shared/dataset_tools/annotation_review.py").read_text(encoding="utf-8")
-    assert "REVIEW & APPROVE BOTH CONTOURS" in dataset
+    assert "APPROVE ALL PREPARED CARDS" in dataset
+    assert "self._approved_membership != self._dataset_membership_signature(candidates)" in dataset
     assert "save_attestation(" in dataset
     assert '("outer_border", "graphic_border")' in dataset
     assert "inspect_candidate(candidate)" in dataset
@@ -360,3 +361,25 @@ def test_overlay_controls_and_cache_wiring():
     assert "imported.image_label.pixmap()" in dataset
     assert "self._verification_layers.clear()" in dataset
     assert "self._verification_detail_layers.clear()" in dataset
+
+
+def test_dataset_approval_signature_is_order_independent_and_membership_bound(tmp_path):
+    signature = _method("_dataset_membership_signature")
+    a = ({"image_path": str(tmp_path / "a.jpg")}, "hash-a")
+    b = ({"image_path": str(tmp_path / "b.jpg")}, "hash-b")
+    assert signature(None, [a, b]) == signature(None, [b, a])
+    assert signature(None, [a, b]) != signature(None, [a])
+    assert signature(None, [a, b]) != signature(None, [a, (b[0], "changed")])
+
+
+def test_membership_change_invalidates_approval_and_queue():
+    invalidate = _method("_invalidate_dataset_approval")
+    states = []
+    studio = SimpleNamespace(
+        images=[Path("card.jpg")], _approved_membership=("old",),
+        _last_dual_contour_export_path=Path("old-export"),
+        queue_dual_contour_btn=SimpleNamespace(setEnabled=states.append))
+    invalidate(studio)
+    assert studio._approved_membership is None
+    assert studio._last_dual_contour_export_path is None
+    assert states == [False]
