@@ -1,7 +1,7 @@
 # ADR 0020 — Dataset Studio verification workspace views
 
 Date: 2026-12-10
-Status: ITERATIVE GUI FEEDBACK INCORPORATED — LATEST LEGIBILITY/FIT PATCH CI PENDING
+Status: ITERATIVE OPERATOR VISUAL TUNING — LATEST GRID/SPACING/STROKE PATCH CI PENDING
 Traceability: ADR 0012, ADR 0013, ADR 0018, ADR 0019
 
 ## Context
@@ -36,6 +36,8 @@ its import, project, pipeline, export or Phoenix architecture.
 - Existing non-contour COCO/YOLO preview paths remain in place.
 - Use electric-cyan outer and vivid-magenta graphic strokes with a dark under-stroke. Compute native stroke width from final display scale so the visible line width is consistent in grid and detail preview.
 - Verification thumbnail image area must fit within the true inner card width after frame borders and layout margins; render to QLabel.contentsRect().
+- Verification FlowLayout spacing is zero: adjacent cells may touch as requested. Thumbnail image width fills the 57px usable interior of a 65px cell (65 minus 4px frame and 4px layout margins); image height is 81px.
+- Keep cyan/magenta, but reduce visible contour widths to 1.0px in the grid and 1.25px in detail preview. Reduce the dark under-stroke to a subtle 0.35px display-equivalent addition.
 
 ## Scope and evidence
 
