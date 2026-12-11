@@ -1,0 +1,135 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "src"))
+
+from shared.dataset_tools.annotation_review import save_attestation  # noqa: E402
+from shared.dataset_tools.dual_contour_mask_export import (  # noqa: E402
+    DualContourMaskExportError,
+    build_reviewed_dual_contour_instances,
+)
+
+
+def _contour(name, class_id, x0, y0, x1, y1):
+    return {
+        "name": name, "class_id": class_id, "status": "complete",
+        "closed": True,
+        "vertices": [
+            [x0, y0], [(x0 + x1) / 2, y0 - 1], [x1, y0],
+            [x1 + 1, (y0 + y1) / 2], [x1, y1],
+            [(x0 + x1) / 2, y1 + 1], [x0, y1],
+            [x0 - 1, (y0 + y1) / 2],
+        ],
+        "corners": {
+            "top_left": 0, "top_right": 2,
+            "bottom_right": 4, "bottom_left": 6,
+        },
+        "side_arcs": {
+            "top": [0, 2], "right": [2, 4],
+            "bottom": [4, 6], "left": [6, 0],
+        },
+        "initialization_source": "manual_trace", "human_reviewed": False,
+    }
+
+
+def _reviewed_candidate(tmp_path):
+    image = tmp_path / "card-front.jpg"
+    Image.new("RGB", (120, 120), "white").save(image, quality=95)
+    record = {
+        "schema": "dual_contour_v1",
+        "image_file": image.name,
+        "image_width": 120,
+        "image_height": 120,
+        "image_sha256": hashlib.sha256(image.read_bytes()).hexdigest(),
+        "source_image_sha256": "a" * 64,
+        "coordinate_frame": "exported_rotated_image_pixels",
+        "rotation_degrees": 0.0,
+        "face": "front",
+        "physical_card_id": "card-000001",
+        "contours": [
+            _contour("outer_border", 0, 10, 10, 110, 110),
+            _contour("graphic_border", 1, 35, 35, 85, 85),
+        ],
+        "segmentation_ground_truth": False,
+        "training_ready": False,
+    }
+    annotation = tmp_path / "dual_contour_ground_truth" / "card-front.json"
+    annotation.parent.mkdir()
+    annotation.write_text(json.dumps(record, indent=2), encoding="utf-8")
+    candidate = {
+        "kind": "dual_contour_v1",
+        "annotation_path": str(annotation),
+        "image_path": str(image),
+    }
+    receipt_path = save_attestation(
+        candidate, "operator", ("outer_border", "graphic_border")
+    )
+    receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+    return candidate, receipt, annotation, image
+
+
+def test_reviewed_contours_generate_two_independent_native_resolution_masks(tmp_path):
+    candidate, receipt, annotation, image = _reviewed_candidate(tmp_path)
+    result = build_reviewed_dual_contour_instances(
+        candidate, receipt, image_id=7, annotation_id_start=21
+    )
+
+    outer = result["masks"]["outer_border"]
+    graphic = result["masks"]["graphic_border"]
+    assert outer.size == graphic.size == (120, 120)
+    assert set(outer.getdata()) == {0, 255}
+    assert set(graphic.getdata()) == {0, 255}
+    assert outer.getbbox() == (9, 9, 112, 112)
+    assert graphic.getbbox() == (34, 34, 87, 87)
+    assert sum(graphic.getdata()) < sum(outer.getdata())
+
+    assert result["image"]["id"] == 7
+    assert result["image"]["sha256"] == hashlib.sha256(image.read_bytes()).hexdigest()
+    assert [item["category_id"] for item in result["annotations"]] == [1, 2]
+    assert [item["id"] for item in result["annotations"]] == [21, 22]
+    assert all(item["iscrowd"] == 0 for item in result["annotations"])
+    assert all(item["attributes"]["segmentation_ground_truth"] is True
+               for item in result["annotations"])
+    assert all(item["attributes"]["annotation_sha256"] ==
+               hashlib.sha256(annotation.read_bytes()).hexdigest()
+               for item in result["annotations"])
+    assert all(item["attributes"]["review_receipt_validated"] is True
+               for item in result["annotations"])
+    assert result["provenance"]["segmentation_ground_truth"] is True
+
+
+def test_mask_export_rejects_stale_sidecar_or_image_review(tmp_path):
+    candidate, receipt, _, image = _reviewed_candidate(tmp_path)
+    Image.new("RGB", (120, 120), "black").save(image, quality=95)
+    with pytest.raises(DualContourMaskExportError, match="preflight failed"):
+        build_reviewed_dual_contour_instances(candidate, receipt)
+
+
+def test_mask_export_rejects_quad_proposals_and_other_annotation_kinds(tmp_path):
+    candidate, receipt, _, _ = _reviewed_candidate(tmp_path)
+    candidate["kind"] = "dual_contour_proposal_v1"
+    with pytest.raises(DualContourMaskExportError, match="Only dual_contour_v1"):
+        build_reviewed_dual_contour_instances(candidate, receipt)
+
+
+def test_mask_export_preserves_independent_coco_polygon_geometry(tmp_path):
+    candidate, receipt, _, _ = _reviewed_candidate(tmp_path)
+    result = build_reviewed_dual_contour_instances(candidate, receipt)
+    outer, graphic = result["annotations"]
+    assert outer["segmentation"] != graphic["segmentation"]
+    assert len(outer["segmentation"][0]) == 16
+    assert len(graphic["segmentation"][0]) == 16
+    assert outer["bbox"][2] > graphic["bbox"][2]
+    assert outer["area"] > graphic["area"]
+    assert result["categories"] == [
+        {"id": 1, "name": "outer_border", "supercategory": "card_border"},
+        {"id": 2, "name": "graphic_border", "supercategory": "card_border"},
+    ]
