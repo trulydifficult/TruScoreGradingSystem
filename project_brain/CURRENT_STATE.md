@@ -21,14 +21,17 @@ Integrity also passed (workflow runs 48720715659, 48720715692,
 48720715590 and 48720715715). This is source/CI evidence only: native Qt
 review/export acceptance and real-corpus export are pending.
 
-Remaining gates: Verification-tab display/inspection of generated masks,
-a concrete dual-contour Phoenix trainer and queue execution, and real-corpus
-acceptance. The exporter now writes a dataset contract and, when at least
-three valid physical-card IDs are available, a deterministic grouped
-train/validation/test split manifest. It deliberately keeps
-training_ready=false until a compatible trainer is registered. The existing
-U-Net is not a substitute: it expects six-channel RGB+normal input and one
-grayscale mask. See ADR 0024.
+PR #6 now registers a dedicated RGB dual-contour U-Net: 3 input channels,
+two independent binary outputs, grouped split consumption, 512px training
+patches from native-resolution images/masks, separate outer/graphic Dice and
+IoU, and atomic resumable checkpoints. Dataset Studio can publish a separate
+copy of a split-ready reviewed export into Phoenix pending with an explicit
+model key and training defaults; the original export remains unchanged.
+Phoenix passes the model key through to the exact trainer registry route.
+CI compilation and registry tests are being added/checked now. Remaining
+acceptance: actual queue launch on the operator machine, real reviewed-corpus
+training, held-out test evaluation, and verification-tab mask inspection.
+Photometric-stereo training remains a separate modality/task. See ADR 0024.
 
 ## 2026-12-11 — Completed-batch review navigation correction (PR #6)
 
