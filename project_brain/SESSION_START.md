@@ -171,3 +171,15 @@ source quad, YOLO labels and Space-bar proposal export remain untouched.
 Sidecars remain unreviewed and not training-ready. Annotation Integrity
 48689740416 passed (129 tests); native Qt operator acceptance pending.
 See ADR 0023. PR #6 is open draft.
+
+## 2026-12-10 — Operator-confirmed physical-card filename identity
+
+The operator confirmed the exact future export convention: six digits plus
+`_a` for front and `_b` for back (same six-digit ID means the same physical
+card). Front-only cards are valid for the initial dataset; later backs must
+remain in the same split. PR #6 now has a strict parser, derives
+`physical_card_id` when saving matching dense sidecars, checks the face
+selector against the filename, and carries validated identity into reviewed
+mask exports. Nonmatching legacy names remain supported with null identity;
+there is no filename guessing or corpus rename. Next: grouped splitting that
+rejects missing identity and assigns each physical card as one unit.
