@@ -95,3 +95,10 @@ def test_component_record_is_dense_and_never_self_approves():
     assert len(record["vertices"]) == 5
     assert record["human_reviewed"] is False
     assert record["side_arcs"]["top"] == [0, 2]
+
+
+def test_any_successful_geometry_edit_invalidates_prior_human_review():
+    path = _path()
+    path.human_reviewed = True
+    path.insert_vertex(0, (50, 10))
+    assert path.human_reviewed is False
