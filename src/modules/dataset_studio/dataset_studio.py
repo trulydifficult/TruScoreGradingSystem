@@ -482,9 +482,15 @@ class VerificationImageCard(QFrame):
         
         # Image display container
         self.image_container = QFrame()
-        image_height = self.cell_height - 30  # Match ImageCard calculation
-        image_width = self.cell_width - 6     # Match ImageCard calculation
+        # Leave room for the card's 2px frame border and 2px layout margins.
+        # The former -6 width exceeded the actual inner width (65px card ->
+        # 57px available), causing thumbnails to touch/overrun the right edge.
+        image_height = self.cell_height - 34
+        image_width = self.cell_width - 12
         self.image_container.setFixedSize(image_width, image_height)
+        self.image_container.setStyleSheet(
+            "QFrame { border: none; background: transparent; }"
+        )
         layout.addWidget(self.image_container)
         
         # Main image
@@ -537,13 +543,14 @@ class VerificationImageCard(QFrame):
             pixmap = QPixmap(str(self.image_path))
             if not pixmap.isNull():
                 # Use the single global Verification thumbnail mode.
+                target_size = self.image_label.contentsRect().size()
                 if hasattr(self.parent_frame, "render_verification_thumbnail"):
                     scaled_pixmap = self.parent_frame.render_verification_thumbnail(
-                        self.image_path, self.image_label.size()
+                        self.image_path, target_size
                     )
                 else:
                     scaled_pixmap = pixmap.scaled(
-                        self.image_label.size(), Qt.AspectRatioMode.KeepAspectRatio,
+                        target_size, Qt.AspectRatioMode.KeepAspectRatio,
                         Qt.TransformationMode.SmoothTransformation
                     )
                 self.image_label.setPixmap(scaled_pixmap)
@@ -1310,6 +1317,44 @@ class TruScoreDatasetFrame(QFrame):
         for card in getattr(self, "verification_image_widgets", []):
             card.load_image()
 
+    def _draw_dual_quad_overlay(self, pixmap, record, target_size,
+                                display_line_width=2.5):
+        """Draw high-contrast source contours sized for their final display."""
+        from PyQt6.QtCore import QPointF
+        from PyQt6.QtGui import QPolygonF
+
+        scale = min(
+            target_size.width() / max(1, pixmap.width()),
+            target_size.height() / max(1, pixmap.height()),
+        )
+        if scale <= 0:
+            return
+        # Width is specified in visible output pixels, then mapped back to
+        # source pixels before the native-resolution image is downscaled.
+        foreground_width = max(1, round(display_line_width / scale))
+        outline_width = foreground_width + max(2, round(1.5 / scale))
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        for vertices, color in (
+                (record["outer"], QColor(0, 245, 255)),       # electric cyan
+                (record["graphic"], QColor(255, 45, 210))):  # vivid magenta
+            polygon = QPolygonF([
+                QPointF(float(x), float(y)) for x, y in vertices
+            ])
+            outline = QPen(QColor(8, 8, 12, 235))
+            outline.setWidth(outline_width)
+            outline.setCapStyle(Qt.PenCapStyle.RoundCap)
+            outline.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            painter.setPen(outline)
+            painter.drawPolygon(polygon)
+            foreground = QPen(color)
+            foreground.setWidth(foreground_width)
+            foreground.setCapStyle(Qt.PenCapStyle.RoundCap)
+            foreground.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            painter.setPen(foreground)
+            painter.drawPolygon(polygon)
+        painter.end()
+
     def render_verification_thumbnail(self, image_path, target_size):
         """Render saved source quads; never derive a mask from a quad or box."""
         pixmap = QPixmap(str(image_path))
@@ -1322,25 +1367,14 @@ class TruScoreDatasetFrame(QFrame):
                 from shared.dataset_tools.dual_quad_dataset import (
                     find_quad_for_image, load_dual_quad_label
                 )
-                from PyQt6.QtCore import QPointF
-                from PyQt6.QtGui import QPolygonF
                 quad_file = find_quad_for_image(
                     image_path, getattr(self, "imported_labels", [])
                 )
                 if quad_file is not None:
                     record = load_dual_quad_label(quad_file, image_path)
-                    painter = QPainter(pixmap)
-                    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-                    for vertices, color in (
-                            (record["outer"], QColor(0, 255, 0)),
-                            (record["graphic"], QColor(255, 60, 80))):
-                        pen = QPen(color)
-                        pen.setWidth(max(2, round(pixmap.width() / 700)))
-                        painter.setPen(pen)
-                        painter.drawPolygon(QPolygonF([
-                            QPointF(float(x), float(y)) for x, y in vertices
-                        ]))
-                    painter.end()
+                    self._draw_dual_quad_overlay(
+                        pixmap, record, target_size, display_line_width=2.5
+                    )
             except (OSError, ValueError) as error:
                 self.logger.warning("Thumbnail source annotation unavailable for %s: %s",
                                     image_path, error)
@@ -1395,23 +1429,14 @@ class TruScoreDatasetFrame(QFrame):
                             "No imported matching TruScore quad JSON for this image"
                         )
                     record = load_dual_quad_label(quad_file, image_path)
-                    from PyQt6.QtCore import QPointF
-                    from PyQt6.QtGui import QPolygonF
-                    painter = QPainter(pixmap)
-                    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-                    for vertices, color in (
-                            (record["outer"], QColor(0, 255, 0)),
-                            (record["graphic"], QColor(255, 60, 80))):
-                        pen = QPen(color)
-                        pen.setWidth(3)
-                        painter.setPen(pen)
-                        painter.drawPolygon(QPolygonF([
-                            QPointF(float(x), float(y)) for x, y in vertices
-                        ]))
-                    painter.end()
+                    self._draw_dual_quad_overlay(
+                        pixmap, record,
+                        self.verification_preview_label.contentsRect().size(),
+                        display_line_width=3.5
+                    )
                     message = (
                         f"{Path(image_path).name}\n"
-                        "2 saved quads: physical outer (green), graphic inner (red)\n"
+                        "2 saved quads: physical outer (cyan), graphic inner (magenta)\n"
                         "JPEG SHA-256 and native pixel coordinates verified.\n"
                         "Quad proposals ONLY — not segmentation ground truth.\n"
                         "Precision model training/export remains unavailable."
