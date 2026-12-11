@@ -20,6 +20,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from shared.dataset_tools.dual_quad_dataset import (  # noqa: E402
     CONTOUR_PIPELINES, DualQuadDatasetError, find_quad_for_image,
     json_label_kind, load_dual_quad_label, convert_dual_quad_to_contour_v1,
+    find_dual_contour_for_image,
 )
 from modules.dataset_studio.project_management.label_pipeline_compatibility import (  # noqa: E402
     LabelPipelineCompatibility,
@@ -295,3 +296,20 @@ def test_verification_requires_explicit_sha_bound_review_before_mask_export():
     assert "annotation_review_v1" in review
     assert "HUMAN REVIEW REQUIRED" in dataset
     assert "Prepared:" in dataset
+
+
+
+def test_dense_sidecar_discovery_rejects_physical_card_identity_conflict(tmp_path):
+    source_label, source_image = _fixture()
+    image = tmp_path / "000123_a.jpg"
+    image.write_bytes(source_image.read_bytes())
+    proposal = json.loads(source_label.read_text(encoding="utf-8"))
+    proposal["image_file"] = image.name
+    label = tmp_path / "000123_a.json"
+    label.write_text(json.dumps(proposal), encoding="utf-8")
+    output_dir = tmp_path / "dual_contour_ground_truth"
+    result = convert_dual_quad_to_contour_v1(label, image, output_dir)
+    record = json.loads(result["path"].read_text(encoding="utf-8"))
+    record["physical_card_id"] = "000124"
+    result["path"].write_text(json.dumps(record), encoding="utf-8")
+    assert find_dual_contour_for_image(image, output_dir) is None
