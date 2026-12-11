@@ -1,8 +1,8 @@
 # TruScore Project Memory — Document Index and Authority Map
 
-Reviewed: 2026-10-20 (six-image dual-contour Dataset Studio GUI acceptance)
+Reviewed: 2026-12-10 (25-image Dataset Studio Verification GUI acceptance; dense contour Gate 1 underway)
 Repository: trulydifficult/TruScoreGradingSystem
-Active development branch: refactor/phoenix-foundation
+Active development branch: feature/dual-contour-ground-truth-contract (stacked on operator-accepted Dataset Studio Verification PR #3)
 Protocol: decisions/0010-authoritative-memory-and-session-recovery.md
 
 ## One active entrypoint
@@ -140,7 +140,14 @@ the conflict instead of merging claims silently.
 
 - [0020 — Dataset Studio Verification workspace](decisions/0020-dataset-studio-verification-workspace.md):
   global source-annotation thumbnail view and side-by-side original/mask
-  detail preview; unavailable masks are explicitly not generated.
+  detail preview; unavailable masks are explicitly not generated. Native GUI
+  appearance and 25/25 source-pair verification were operator-accepted.
+
+- [0021 — Native-pixel dense dual-contour source contract](decisions/0021-native-pixel-dense-dual-contour-contract.md):
+  ordered dense paths, semantic corners/side arcs, partial/missing states,
+  source-image provenance and non-self-certifying review/training status.
+  Gate 1 validator/tests are implemented; editor, review and mask adapters
+  remain future gates.
 
 ## Other repository documentation: classify before using
 
