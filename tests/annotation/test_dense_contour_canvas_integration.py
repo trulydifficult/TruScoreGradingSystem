@@ -214,3 +214,48 @@ def test_automatic_yolo_detection_initializes_dense_paths_before_redraw():
     assert 'logging.getLogger("AnnotationStudio")' not in source
     assert "diagnostics_logger.exception" in source
 
+
+
+def test_border_detection_logging_is_file_only_and_never_prints_to_app_cli():
+    plugin_tree = ast.parse(PLUGIN.read_text(encoding="utf-8"))
+    plugin_classes = {
+        node.name: node for node in plugin_tree.body
+        if isinstance(node, ast.ClassDef)
+    }
+    for class_name in ("BorderDetectionSettingsWidget", "BorderDetectionPlugin"):
+        init = next(
+            node for node in plugin_classes[class_name].body
+            if isinstance(node, ast.FunctionDef) and node.name == "__init__"
+        )
+        init_source = ast.get_source_segment(
+            PLUGIN.read_text(encoding="utf-8"), init
+        )
+        assert "self.logger = self.diagnostics_logger" in init_source
+
+    assert not any(
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "print"
+        for node in ast.walk(plugin_tree)
+    )
+
+    studio_tree = ast.parse(STUDIO.read_text(encoding="utf-8"))
+    studio_class = next(
+        node for node in studio_tree.body
+        if isinstance(node, ast.ClassDef)
+        and node.name == "ModularAnnotationStudio"
+    )
+    studio_methods = {
+        node.name: node for node in studio_class.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    }
+    init_source = ast.get_source_segment(
+        STUDIO.read_text(encoding="utf-8"), studio_methods["__init__"]
+    )
+    assert "self._application_logger = logger" in init_source
+
+    for method_name in ("on_plugin_selected", "load_plugin_from_file"):
+        source = ast.get_source_segment(
+            STUDIO.read_text(encoding="utf-8"), studio_methods[method_name]
+        )
+        assert "self.logger = self.diagnostics_logger" in source
