@@ -869,3 +869,17 @@ controls without scroll at 2560×1440, scroll still works when small.
   Dataset Integrity 48678002366, Phoenix Dataset Handoff 48678002370 and
   Project Memory Integrity 48678002388: PASSED. Native GUI acceptance is
   pending. No segmentation GT or trainer support is claimed.
+
+
+## 2026-12-10 — Dataset Studio contour visibility and thumbnail fit follow-up
+
+Operator loaded 25 image/JSON pairs. Original basenames restored the expected
+SHA-bound label matches (25/25) and source quad overlays in both grid and
+preview. Follow-up source patch:
+- Shared quad renderer computes native stroke width from final display scale.
+  Outer contour is electric cyan; graphic contour vivid magenta; both receive
+  a dark under-stroke. Target visible widths: 2.5 px grid, 3.5 px detail.
+- Verification thumbnail child is narrowed/reduced to fit the 65×115 card
+  after 2 px frame border and 2 px layout margins; scales to QLabel contents.
+- No geometry coordinates, annotation JSON, or source images changed.
+CI and operator retest of this latest patch pending.
