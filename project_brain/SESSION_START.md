@@ -66,3 +66,19 @@ Operator may continue annotating during development. Future splits must group ph
 ## Required startup references
 
 Read [PROJECT_MEMORY_INDEX.md](PROJECT_MEMORY_INDEX.md), [PROJECT_BOOTSTRAP.md](PROJECT_BOOTSTRAP.md), [PROJECT_MISSION.md](PROJECT_MISSION.md), [PROJECT_REQUIREMENTS.md](PROJECT_REQUIREMENTS.md), [CURRENT_STATE.md](CURRENT_STATE.md), [REFACTOR_STATUS.md](REFACTOR_STATUS.md), relevant ADRs 0012–0019, and [DATASET_TO_PHOENIX_HANDOFF_AUDIT.md](DATASET_TO_PHOENIX_HANDOFF_AUDIT.md). Use [HANDOFF.md](HANDOFF.md) and [CODE_ARCHAEOLOGY.md](CODE_ARCHAEOLOGY.md) for history. Inspect current source/tests and historical/Checkplz implementations before substantial replacements. A passing CI task does not verify an entire module.
+
+
+## 2026-12-10 — Dataset Studio Verification workspace (feature branch)
+
+Branch: `feature/dataset-studio-verification-views`, based on repaired
+PR #2 head `af9c3e2ea4694e3dbf3c64d74271cf2264b6803d`. See
+[ADR 0020](decisions/0020-dataset-studio-verification-workspace.md).
+
+The existing Verification tab now has one global thumbnail selector
+(Original Annotations / Mask 1 physical / Mask 2 graphic); original mode
+renders the two saved source quads. Mask grid choices are disabled until
+real approved masks exist. The widened detail preview is side-by-side:
+source annotations and a generated-mask pane with an independent Mask 1/2
+selector. The latter truthfully says NOT GENERATED; no synthetic masks,
+bbox conversion, trainer or Phoenix changes were introduced. Source
+regression test added. CI and native GUI acceptance are pending.
