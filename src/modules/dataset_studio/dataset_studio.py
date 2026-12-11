@@ -1320,7 +1320,15 @@ class TruScoreDatasetFrame(QFrame):
             if not self.verification_images_to_load:
                 # All images loaded - stop timer and update final status
                 self.verification_timer.stop()
-                self.verification_status_label.setText(f"Verified: {self.verification_matched_count}/{total_images} images have labels")
+                from shared.dataset_tools.dual_quad_dataset import CONTOUR_PIPELINES
+                if getattr(self, "current_pipeline", None) in CONTOUR_PIPELINES:
+                    self.verification_status_label.setText(
+                        f"Prepared: {self.verification_matched_count}/{total_images} images have valid dual contours"
+                    )
+                else:
+                    self.verification_status_label.setText(
+                        f"Verified: {self.verification_matched_count}/{total_images} images have labels"
+                    )
                 self.logger.info(f"Verification tab loaded {total_images} images progressively - {self.verification_matched_count} have labels")
                 
         except Exception as e:
@@ -1571,6 +1579,9 @@ class TruScoreDatasetFrame(QFrame):
         """Show source annotations beside the honest generated-mask status."""
         try:
             self.selected_verification_image = image_path
+            if hasattr(self, "verification_review_btn"):
+                self.verification_review_btn.setEnabled(False)
+                self.verification_review_btn.setText("REVIEW & APPROVE BOTH CONTOURS")
             
             # Load and display the image
             pixmap = QPixmap(str(image_path))
