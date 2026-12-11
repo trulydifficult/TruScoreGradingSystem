@@ -2086,3 +2086,17 @@ Added source-level regression assertions. At this handoff point, CI and
 native Qt GUI acceptance are pending. No mask conversion, model/trainer
 implementation, Phoenix handoff, dataset mutation or local filesystem
 operation was performed. See ADR 0020.
+
+
+## 2026-12-10 — Dataset Studio Verification CI result
+
+On head `2fdfecde2ffce268c9e7899e383a477a54c4bd62`, all three PR #3
+workflows passed:
+- Dataset Integrity — 48678002366.
+- Phoenix Dataset Handoff — 48678002370.
+- Project Memory Integrity — 48678002388.
+
+The earlier Dataset Integrity failure was on the prior head
+`6a97b04`; its source assertion was corrected and the newer run passed.
+CI verifies source contracts and integration integrity only. Native Qt
+layout/interaction acceptance is still required. PR #3 remains draft.
