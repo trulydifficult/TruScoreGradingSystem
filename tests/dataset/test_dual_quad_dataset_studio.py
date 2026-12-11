@@ -182,7 +182,8 @@ def test_model_selections_and_verification_are_wired_to_live_ui_sources():
     assert 'find_quad_for_image(' in dataset
     assert 'def _draw_dual_quad_overlay(' in dataset
     assert 'painter.drawPolygon(polygon)' in dataset
-    assert 'load_dual_quad_label(quad_file, image_path)' in dataset
+    assert 'load_dual_contour_record(sidecar, image_path)' in dataset
+    assert 'find_dual_contour_for_image(image_path, sidecar_dir)' in dataset
     assert 'self.verification_info_label.setText(message)' in dataset
     assert 'self.verification_preview_label.setScaledContents(False)' in dataset
 
