@@ -412,6 +412,7 @@ score component is measurable and reproducible.
                     Qt.TransformationMode.SmoothTransformation
                 )
                 self.image_label.setPixmap(scaled_pixmap)
+                self.native_image_size = pixmap.size()
                 # REAL quality analysis for 600dpi scanned cards
                 self.quality_score = self.analyze_image_quality()
                 
@@ -1334,8 +1335,13 @@ class TruScoreDatasetFrame(QFrame):
             self.verification_status_label.setText("No images to verify - import images first")
             return
         
+        timer = getattr(self, "verification_timer", None)
+        if timer is not None:
+            timer.stop()
         self._verification_layers.clear()
         self._verification_detail_layers.clear()
+        self._verification_import_cards = {str(Path(card.image_path)): card
+                                           for card in self.image_cards}
         self._refresh_verification_mask_modes()
         self.logger.info(f"Clearing {len(self.verification_image_widgets)} existing verification widgets")
         # Clear existing verification widgets
@@ -1556,13 +1562,25 @@ class TruScoreDatasetFrame(QFrame):
             key = (str(image_path), component, target_size.width(), target_size.height())
             layers = self._verification_layers.get(key)
             if layers is None:
-                source = QPixmap(str(image_path))
+                imported = getattr(self, "_verification_import_cards", {}).get(str(Path(image_path)))
+                cached = imported.image_label.pixmap() if imported is not None else None
+                native_size = getattr(imported, "native_image_size", None)
                 mask = QPixmap(str(self._dual_contour_preview_mask_path(image_path, component)))
-                if source.isNull() or mask.isNull() or source.size() != mask.size():
+                if mask.isNull():
                     return QPixmap()
+                if cached is not None and not cached.isNull() and native_size == mask.size():
+                    desired = native_size.scaled(target_size, Qt.AspectRatioMode.KeepAspectRatio)
+                    source = cached if cached.width() >= desired.width() and cached.height() >= desired.height() else QPixmap(str(image_path))
+                else:
+                    source = QPixmap(str(image_path))
+                    if source.isNull() or source.size() != mask.size():
+                        return QPixmap()
                 source = source.scaled(target_size, Qt.AspectRatioMode.KeepAspectRatio,
                                        Qt.TransformationMode.SmoothTransformation)
-                mask = mask.scaled(source.size(), Qt.AspectRatioMode.IgnoreAspectRatio,
+                desired = mask.size().scaled(target_size, Qt.AspectRatioMode.KeepAspectRatio)
+                source = source.scaled(desired, Qt.AspectRatioMode.IgnoreAspectRatio,
+                                       Qt.TransformationMode.SmoothTransformation)
+                mask = mask.scaled(desired, Qt.AspectRatioMode.IgnoreAspectRatio,
                                    Qt.TransformationMode.FastTransformation)
                 layers = (source, mask)
                 self._verification_layers[key] = layers
@@ -2193,6 +2211,7 @@ class TruScoreDatasetFrame(QFrame):
 
         mask_column = QVBoxLayout()
         mask_title = QLabel("Generated Segmentation Mask")
+        mask_title.setToolTip("PREVIEW — NOT APPROVED GROUND TRUTH")
         mask_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         mask_title.setStyleSheet(f"color: {TruScoreTheme.NEON_CYAN};")
         mask_column.addWidget(mask_title)
