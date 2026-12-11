@@ -1,17 +1,31 @@
-## 2026-12-11 — Reviewed dual-contour mask exporter (PR #6)
+## 2026-12-11 — Reviewed dual-contour export integration (PR #6)
 
-A standalone source adapter now accepts only complete, current
-dual_contour_v1 sidecars with SHA-bound annotation_review_v1 receipts.
-It generates independent native-resolution binary PNG masks and COCO
-polygon instances for the physical-card and printed-graphic contours.
-Batch publication copies source images, writes annotations.json and a
-mask_manifest.json, and refuses to overwrite an existing destination.
-The generated masks are marked segmentation ground truth, but the dataset
-remains training_ready=false. Annotation Integrity 159 tests, Dataset
-Integrity and Project Memory Integrity passed at head
-bc576b9777a93ef19c2e0b0848d472bacc70dd86. Dataset Studio GUI integration,
-real-corpus export, grouped splits and Phoenix training remain pending.
-See ADR 0024.
+The shared review workflow now supports both quad proposals and complete
+dual_contour_v1 sidecars. Annotation Studio's generic saved-annotation
+review dialog records immutable receipts bound to exact sidecar and exported
+image SHA-256 values. Dataset Studio's Export/Analysis tab now has an
+"Export Reviewed Dual-Contour Masks" action backed by a worker that refuses
+missing, stale, ambiguous or incomplete review candidates.
+
+The exporter creates two independent native-resolution binary PNG masks
+(physical outer card and printed graphic), two COCO polygon instances per
+image, copies the source JPEGs, and writes annotations.json plus
+mask_manifest.json. It verifies rasterized graphic-mask containment and
+never overwrites an existing destination. Outputs are segmentation ground
+truth, but remain training_ready=false.
+
+At PR #6 head
+1afbac8378f47a7426bac3dbd1ea465c3abd1df6, Annotation Integrity passed
+162 tests; Dataset Integrity, Phoenix Dataset Handoff and Project Memory
+Integrity also passed (workflow runs 48720715659, 48720715692,
+48720715590 and 48720715715). This is source/CI evidence only: native Qt
+review/export acceptance and real-corpus export are pending.
+
+Remaining gates: reliable physical-card identity (the current sidecar writer
+stores physical_card_id=null), Verification-tab display/inspection of the
+generated masks, physical-card-grouped train/validation/test splitting, and
+the real high-resolution RGB segmentation trainer. Do not split by image
+until front/back leakage is prevented. See ADR 0024.
 
 ## 2026-12-11 — Completed-batch review navigation correction (PR #6)
 
