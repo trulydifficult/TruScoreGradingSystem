@@ -11,6 +11,7 @@ Maintains the precision spacebar workflow and ultra-fine rotation we perfected.
 
 import sys
 import os
+import logging
 from pathlib import Path
 from typing import Optional, List, Dict, Any
 
@@ -202,6 +203,16 @@ class ModularAnnotationStudio(QMainWindow):
         
         self.logger.info("Modular Annotation Studio initialized")
     
+    def _get_border_diagnostics_logger(self):
+        """Return the Border Detection file logger when that plugin owns the canvas."""
+        plugin = getattr(self, "current_plugin", None)
+        if plugin is None or type(plugin).__name__ != "BorderDetectionPlugin":
+            return None
+        diagnostic_logger = logging.getLogger("TruScore.BorderDetectionDiagnostics")
+        if not any(isinstance(handler, logging.FileHandler) for handler in diagnostic_logger.handlers):
+            return None
+        return diagnostic_logger
+
     def setup_window(self):
         """Configure main window - sizing for professional two-panel layout"""
         self.setWindowTitle("TruScore Modular Annotation Studio")
@@ -1215,9 +1226,18 @@ class ModularAnnotationStudio(QMainWindow):
         Set force_redraw=True during dragging to skip cache.
         """
         try:
+            diagnostics = self._get_border_diagnostics_logger()
             if self.original_image is None:
+                if diagnostics and force_redraw:
+                    diagnostics.warning("STUDIO_REDRAW_SKIPPED reason=no_original_image force_redraw=True")
                 return
-            
+
+            if diagnostics and force_redraw:
+                diagnostics.info(
+                    "STUDIO_REDRAW_REQUEST force_redraw=True plugin_widget=%s",
+                    type(getattr(self, "current_plugin_widget", None)).__name__,
+                )
+
             import cv2
             
             # Check if we're dragging - if so, SKIP cache and force redraw
@@ -1246,6 +1266,12 @@ class ModularAnnotationStudio(QMainWindow):
                         display_image = self._cached_annotated_image
                         use_cache = True
             
+            if diagnostics and force_redraw:
+                diagnostics.info(
+                    "STUDIO_REDRAW_CACHE_DECISION use_cache=%s force_redraw=True",
+                    use_cache,
+                )
+
             if not use_cache:
                 # Need to redraw - get clean rotated image
                 if hasattr(self, 'rotation_angle') and abs(self.rotation_angle) > 0.001:
@@ -1265,7 +1291,14 @@ class ModularAnnotationStudio(QMainWindow):
                         'subpixel_snap': getattr(self.current_plugin_widget, 'subpixel_snap_enabled', False),
                     }
                     display_image = self.current_plugin_widget.draw_overlay(display_image, transform_context)
-                
+                    if diagnostics and force_redraw:
+                        diagnostics.info(
+                            "STUDIO_OVERLAY_CALL_COMPLETE widget=%s",
+                            type(self.current_plugin_widget).__name__,
+                        )
+                elif diagnostics and force_redraw:
+                    diagnostics.error("STUDIO_OVERLAY_NOT_CALLED reason=no_draw_overlay_widget")
+
                 # Cache the annotated image
                 self._cached_annotated_image = display_image.copy()
                 current_selection = None
@@ -2198,7 +2231,16 @@ class ModularAnnotationStudio(QMainWindow):
             
             # MASTER COORDINATE TRANSFORM - Studio does this, not plugin
             image_x, image_y = self.canvas_to_image_coords(canvas_x, canvas_y)
-            
+            diagnostics = self._get_border_diagnostics_logger()
+            if diagnostics:
+                diagnostics.info(
+                    "STUDIO_MOUSE_PRESS canvas=(%.2f,%.2f) image=(%.2f,%.2f) "
+                    "plugin=%s widget=%s",
+                    canvas_x, canvas_y, image_x, image_y,
+                    type(getattr(self, "current_plugin", None)).__name__,
+                    type(getattr(self, "current_plugin_widget", None)).__name__,
+                )
+
             # Check if coordinates are valid
             if image_x < 0 or image_y < 0:
                 return  # Click outside image bounds
@@ -2208,6 +2250,8 @@ class ModularAnnotationStudio(QMainWindow):
                 # Try new interface method first (handle_click)
                 if hasattr(self.current_plugin, 'handle_click'):
                     handled = self.current_plugin.handle_click(image_x, image_y)
+                    if diagnostics:
+                        diagnostics.info("STUDIO_CLICK_DISPATCH_RESULT handler=handle_click handled=%s", handled)
                     if handled:
                         target = (self.current_plugin.precision_target_point()
                                   if hasattr(self.current_plugin, "precision_target_point")
@@ -2222,9 +2266,16 @@ class ModularAnnotationStudio(QMainWindow):
                 # Fallback to old method for backward compatibility
                 elif hasattr(self.current_plugin, 'on_canvas_click'):
                     # Old plugins still get canvas coords (they do their own transform)
+                    if diagnostics:
+                        diagnostics.info("STUDIO_CLICK_DISPATCH handler=on_canvas_click")
                     self.current_plugin.on_canvas_click(canvas_x, canvas_y)
-                    
+                elif diagnostics:
+                    diagnostics.error("STUDIO_CLICK_NOT_DISPATCHED reason=no_click_handler")
+
         except Exception as e:
+            diagnostics = self._get_border_diagnostics_logger()
+            if diagnostics:
+                diagnostics.exception("STUDIO_MOUSE_PRESS_FAILED")
             self.logger.error(f"Mouse press handling failed: {e}")
 
     def on_image_mouse_move(self, event):
@@ -2296,6 +2347,13 @@ class ModularAnnotationStudio(QMainWindow):
             # MASTER COORDINATE TRANSFORM
             image_x, image_y = self.canvas_to_image_coords(canvas_x, canvas_y)
             
+            diagnostics = self._get_border_diagnostics_logger()
+            if diagnostics and had_active_press:
+                diagnostics.info(
+                    "STUDIO_MOUSE_RELEASE canvas=(%.2f,%.2f) image=(%.2f,%.2f)",
+                    canvas_x, canvas_y, image_x, image_y,
+                )
+
             if had_active_press and hasattr(self, 'current_plugin') and self.current_plugin:
                 # Release clears the drag even when the pointer is outside.
                 if hasattr(self.current_plugin, 'handle_release'):
