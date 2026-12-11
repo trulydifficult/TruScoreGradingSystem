@@ -2141,13 +2141,14 @@ class BorderDetectionSettingsWidget(QWidget):
         except Exception as e:
             self.logger.error(f"Error clearing annotations: {e}")
 
-    def auto_create_training_labels(self):
+    def auto_create_training_labels(self, *, save_dense: bool = True):
         """
         Export annotations in 3 formats to /src/shared/ for Space bar workflow
         Creates: outer_border_model/, graphic_border_model/, combined_dual_class/
         Each with rotated images and YOLO labels
         """
         try:
+            self._sync_dense_paths_from_quad_edits()
             self.logger.info(f"🚀 auto_create_training_labels() called - {len(self.annotations) if hasattr(self, 'annotations') else 0} annotations")
             
             if not self.annotations:
@@ -2295,6 +2296,10 @@ class BorderDetectionSettingsWidget(QWidget):
                         os.replace(temp, output)
                     finally:
                         temp.unlink(missing_ok=True)
+                if save_dense:
+                    if not self._write_dense_contour_sidecar(notify=False):
+                        self.logger.error("Dense contour persistence failed; keeping the card open")
+                        return False
                 self.logger.info("Exported one shared image and %d YOLO label datasets to %s",
                                  exported_count, base_dir)
                 return True
