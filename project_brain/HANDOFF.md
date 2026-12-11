@@ -2130,3 +2130,19 @@ Project Memory Integrity 48684064708. The first test run caught an obsolete
 source-string assertion after consolidating polygon drawing into a shared
 renderer; the assertion was updated to test the shared method, and the latest
 run is green. Operator must retest the visual change in Qt.
+
+
+## 2026-12-10 — Dataset Studio grid spacing and contour weight refinement
+
+Operator supplied a new screenshot. The cards no longer overflowed their
+cells, but there was too much space between cells and too much unused padding
+inside each card; contour strokes were still too heavy. Latest patch:
+- Set verification FlowLayout spacing to zero so cards can sit directly
+  adjacent.
+- Expand thumbnail image to 57px usable width inside the 65px card and
+  restore image height to 81px.
+- Preserve electric cyan / vivid magenta while reducing visible stroke to
+  1.0px grid and 1.25px preview; dark under-stroke reduced to a subtle
+  0.35px display-equivalent addition.
+- No annotation source, image, label, or geometry changes.
+CI and operator retest pending.
