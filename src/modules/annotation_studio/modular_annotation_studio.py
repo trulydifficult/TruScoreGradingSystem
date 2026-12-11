@@ -1694,6 +1694,9 @@ class ModularAnnotationStudio(QMainWindow):
                 )
                 return
             if success:
+                # A completed batch remains reviewable. Re-enter normal editor
+                # state only after the previous card has actually loaded.
+                self._annotation_complete = False
                 self.update_image_counter()
                 self.update_navigation_buttons()
 
@@ -1782,7 +1785,8 @@ class ModularAnnotationStudio(QMainWindow):
     
     def update_navigation_buttons(self):
         """Update navigation button states"""
-        has_images = bool(self.image_files) and not getattr(self, "_annotation_complete", False)
+        # Completion blocks another Space export, not review navigation.
+        has_images = bool(self.image_files)
         can_go_prev = has_images and self.current_index > 0
         can_go_next = has_images and self.current_index < len(self.image_files) - 1
         
@@ -1835,31 +1839,20 @@ class ModularAnnotationStudio(QMainWindow):
             return False
 
     def _show_annotation_complete(self):
-        """Replace the last edited card with an explicit session summary."""
+        """Mark the batch complete while keeping the final card available for review."""
         completed = len(self._successfully_saved_indices)
         total = len(self.image_files)
         self._annotation_complete = True
 
-        # No card remains active; this prevents a second Space-bar save and
-        # invalidates any delayed detector callback bound to the last image.
-        self.original_image = None
-        self.current_image = None
-        self.current_image_path = None
-        widget = getattr(self, "current_plugin_widget", None)
-        if widget is not None:
-            widget.current_image = None
-            widget.current_image_path = None
-
-        self.image_label.clear()
         if completed == total:
-            message = f"Annotation complete!\n{completed}/{total} successfully annotated"
+            message = f"Annotation complete! {completed}/{total} successfully annotated"
         else:
-            message = f"Annotation session finished\n{completed}/{total} successfully saved"
-        self.image_label.setText(message)
+            message = f"Annotation session finished: {completed}/{total} successfully saved"
+
+        # Keep the final image, plugin geometry, and magnifier alive. The
+        # completion flag prevents another Space export; Previous remains usable.
         self.card_counter.setText(f"{completed}/{total} saved")
-        self._magnifier_locked_center = None
-        if hasattr(self, "magnifier_display"):
-            self.magnifier_display.clear()
+        self.update_status(f"{message} — use Previous to review saved cards")
         self.update_navigation_buttons()
         self.logger.info("Annotation session finished: %d/%d saved", completed, total)
 
