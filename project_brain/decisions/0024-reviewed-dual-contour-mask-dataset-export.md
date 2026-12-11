@@ -1,7 +1,7 @@
 # ADR 0024 — Reviewed dual-contour mask dataset export
 
 Date: 2026-12-11
-Status: SOURCE AND CI VERIFIED; EXPORT ACTION WIRED; NATIVE GUI AND REAL-CORPUS ACCEPTANCE PENDING
+Status: EXPORTER SOURCE/CI VERIFIED; LABELS/VERIFICATION INTEGRATION TRACKED IN ADR 0025; LATEST CI AND NATIVE ACCEPTANCE PENDING
 Follows: ADR 0021, ADR 0022 and ADR 0023
 Traceability: BORDER-01, FACT-01, FACT-02, DATASET-SEG-01
 
@@ -135,3 +135,16 @@ Dataset Studio. The code now reports held-out test metrics after training; a
 real-corpus result has not yet been produced. Photometric stereo
 remains a distinct future multimodal task and is not silently mixed into this
 RGB-only model.
+
+## Superseding Dataset Studio integration note — 2026-12-11
+
+The earlier boundary statement above records the state at the time this ADR
+was first written. PR #6 now adds the Labels-tab quad-to-`dual_contour_v1`
+preparation worker and Verification-tab dense-sidecar preview plus explicit
+SHA-bound review receipt action. The conversion preserves the exact four
+source vertices and never auto-approves them. See ADR 0025 for the workflow,
+geometry limitations, tests and remaining acceptance. The Export/Analysis
+worker documented here remains the mask-export implementation; it still
+requires a current review receipt. Latest CI and native Qt acceptance must be
+checked independently, and real-corpus conversion/export remains pending.
+
