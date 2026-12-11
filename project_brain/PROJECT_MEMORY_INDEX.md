@@ -138,6 +138,10 @@ the conflict instead of merging claims silently.
   one canonical rotated JPEG with three YOLO label outputs and one quad
   proposal JSON; legacy three-copy exports remain readable.
 
+- [0020 — Dataset Studio Verification workspace](decisions/0020-dataset-studio-verification-workspace.md):
+  global source-annotation thumbnail view and side-by-side original/mask
+  detail preview; unavailable masks are explicitly not generated.
+
 ## Other repository documentation: classify before using
 
 - [README.md](../README.md) is an older promotional overview and has
