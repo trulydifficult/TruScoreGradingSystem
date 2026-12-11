@@ -413,3 +413,39 @@ def test_export_panel_styles_are_scoped_to_named_frames():
     for name in ("export", "format", "options", "destination", "contour_export", "training_export"):
         assert f'QFrame#{name}Panel' in dataset
     assert "Preview file presence alone does not certify mask content." in dataset
+
+
+def test_restore_exact_membership(tmp_path):
+    image = tmp_path / "selected.jpg"
+    label = tmp_path / "selected.json"
+    unrelated = tmp_path / "unrelated.jpg"
+    for p in (image, label, unrelated):
+        p.touch()
+    loaded = []
+    studio = SimpleNamespace(
+        current_config={"image_paths": [str(image)], "label_paths": [str(label)], "_restoring": True},
+        images=[], imported_labels=[], _excluded_paths=set(),
+        load_images_into_flow_layout=lambda paths: loaded.extend(paths),
+        logger=SimpleNamespace(info=lambda *args: None))
+    studio._process_label_files = lambda paths: studio.imported_labels.extend({"path": p} for p in paths)
+    _method("load_project_data")(studio, str(tmp_path))
+    assert loaded == [image]
+    assert studio.imported_labels == [{"path": label}]
+    assert "_restoring" not in studio.current_config
+
+
+def test_legacy_restore_does_not_guess_membership(tmp_path):
+    studio = SimpleNamespace(current_config={"data_path": str(tmp_path)}, images=[])
+    with pytest.raises(ValueError, match="no exact membership"):
+        _method("load_project_data")(studio, str(tmp_path))
+    assert studio.images == []
+
+
+def test_missing_restore_file_blocks_before_mutation(tmp_path):
+    studio = SimpleNamespace(
+        current_config={"image_paths": [str(tmp_path / "missing.jpg")], "label_paths": [], "_restoring": True},
+        images=[], imported_labels=[], _excluded_paths=set())
+    with pytest.raises(ValueError, match="Missing"):
+        _method("load_project_data")(studio)
+    assert studio.images == []
+    assert studio.current_config["_restoring"]
