@@ -2981,14 +2981,16 @@ class BorderDetectionPlugin(BaseAnnotationPlugin):
             if hasattr(widget, "run_detection_btn"):
                 widget.run_detection_btn.setEnabled(False)
             return
-        try:
-            if self._restore_saved_card_annotations(image_path, image_data):
+        restore_saved_card = getattr(self, "_restore_saved_card_annotations", None)
+        if callable(restore_saved_card):
+            try:
+                if restore_saved_card(image_path, image_data):
+                    return
+            except Exception as exc:
+                self.logger.error("Saved annotations could not be restored for %s: %s", image_path, exc)
+                if hasattr(widget, "status_label"):
+                    widget.status_label.setText("Saved annotation restore failed; automatic YOLO replacement paused")
                 return
-        except Exception as exc:
-            self.logger.error("Saved annotations could not be restored for %s: %s", image_path, exc)
-            if hasattr(widget, "status_label"):
-                widget.status_label.setText("Saved annotation restore failed; automatic YOLO replacement paused")
-            return
         widget.external_label_mode = False
         if hasattr(widget, "run_detection_btn"):
             widget.run_detection_btn.setEnabled(True)
