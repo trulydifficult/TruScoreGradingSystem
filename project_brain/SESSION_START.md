@@ -88,7 +88,7 @@ The earlier data commit `20b5df6` includes card094 (1571×2174, 0°) with two fi
 - Annotation Studio UI, Qt layout, transforms and magnifier: `src/modules/annotation_studio/modular_annotation_studio.py`, `magnifier_geometry.py`.
 - Border editor/export/proposals: `src/modules/annotation_studio/plugins/border_detection_plugin.py`.
 - Batch pairing/resume: `src/modules/annotation_studio/existing_label_sessions.py` (local state at `$XDG_STATE_HOME/TruScore/annotation_batch_v1.json`, fallback `~/.local/state/TruScore/annotation_batch_v1.json`; unsaved drags are not checkpointed).
-- Shared geometry/proposals/review/export: `src/shared/dataset_tools/{border_quad,dual_quad_dataset,dual_contour_ground_truth,dual_contour_editor,annotation_review,dual_contour_mask_export,annotation_export_paths}.py`.
+- Shared geometry/proposals/review/export/split: `src/shared/dataset_tools/{border_quad,dual_quad_dataset,dual_contour_ground_truth,dual_contour_editor,annotation_review,dual_contour_mask_export,physical_card_identity,dual_contour_split,annotation_export_paths}.py`.
 - Dataset Studio: `src/modules/dataset_studio/dataset_studio.py`, `components/{professional_dataset_selector,pipeline_compatibility_engine}.py`.
 - Phoenix handoff/trainer: `src/shared/dataset_tools/{phoenix_contract,phoenix_handoff}.py`, `src/modules/phoenix_trainer/trainer_registry.py`.
 - 24-station geometry: `src/shared/truscore_system/twentyfour_centering.py`.
