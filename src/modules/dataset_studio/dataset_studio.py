@@ -4514,7 +4514,7 @@ Proceed with export?
                     },
                 }
                 (staging / "dataset_config.json").write_text(
-                    json.dumps(dataset_config, indent=2, sort_keys=True) + "\\n",
+                    json.dumps(dataset_config, indent=2, sort_keys=True) + "\n",
                     encoding="utf-8",
                 )
                 os.rename(staging, destination)
