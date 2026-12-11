@@ -132,7 +132,7 @@ def build_reviewed_dual_contour_instances(
 
     # A structural polygon nesting check is not enough: verify the exact
     # rasterization used for training preserves graphic-inside-card pixels.
-    outside = ImageChops.difference(masks["graphic_border"], masks["outer_border"])
+    outside = ImageChops.subtract(masks["graphic_border"], masks["outer_border"])
     if outside.getbbox() is not None:
         raise DualContourMaskExportError(
             "Rasterized graphic mask extends outside the physical-card mask"
