@@ -1434,7 +1434,7 @@ class TruScoreDatasetFrame(QFrame):
                     self._draw_dual_quad_overlay(
                         pixmap, record,
                         self.verification_preview_label.contentsRect().size(),
-                        display_line_width=2.0
+                        display_line_width=1.25
                     )
                     message = (
                         f"{Path(image_path).name}\n"
