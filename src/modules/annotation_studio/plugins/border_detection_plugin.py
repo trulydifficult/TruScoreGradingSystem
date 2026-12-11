@@ -2397,6 +2397,7 @@ class BorderDetectionSettingsWidget(QWidget):
         import hashlib
         import json
         import os
+        import tempfile
         from pathlib import Path
         from PIL import Image
 
@@ -2440,16 +2441,26 @@ class BorderDetectionSettingsWidget(QWidget):
             output_dir = Path(__file__).resolve().parents[3] / "shared" / "annotations" / "dual_contour_ground_truth"
             output_dir.mkdir(parents=True, exist_ok=True)
             output_path = output_dir / f"{exported.stem}.{revision}.json"
+            temporary_path = None
             try:
-                with output_path.open("x", encoding="utf-8") as handle:
+                with tempfile.NamedTemporaryFile(
+                    mode="w", encoding="utf-8", dir=output_dir,
+                    prefix=".dense-contour-", suffix=".tmp", delete=False,
+                ) as handle:
+                    temporary_path = Path(handle.name)
                     handle.write(payload)
                     handle.flush()
                     os.fsync(handle.fileno())
+                # Atomic create-if-absent: never replace an earlier revision.
+                os.link(temporary_path, output_path)
             except FileExistsError:
                 self.dense_contour_status.setText(
                     f"This exact immutable contour revision already exists: {output_path.name}"
                 )
                 return True
+            finally:
+                if temporary_path is not None:
+                    temporary_path.unlink(missing_ok=True)
 
             self.dense_contour_status.setText(
                 f"Saved unreviewed dual_contour_v1 source: {output_path.name}. "
