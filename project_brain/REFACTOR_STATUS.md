@@ -923,3 +923,14 @@ dense contour editor was recovered. Existing annotation and data formats
 were not changed. Head `391c0dad3a3eda51f7c5e1deabd7f93cdf896f97` passed Dataset Integrity 48688001419 (70 tests)
 and Project Memory Integrity 48688001625. UI editor, receipt and model
 adapters remain not implemented.
+
+
+## 2026-12-10 — Dense contour editing model (Gate 2a)
+
+Added `src/shared/dataset_tools/dual_contour_editor.py` with a pure
+`EditableContourPath` model and `tests/dataset/test_dual_contour_editor.py`.
+It supports quad initialization, intermediate point insertion, point
+movement, safe intermediate removal, nearest vertex/segment queries and
+component serialization. Semantic corner indices and side arcs remain
+stable; invalid edits roll back; successful edits clear `human_reviewed`.
+See ADR 0022. Qt canvas controls/overlays and sidecar writing remain pending.
