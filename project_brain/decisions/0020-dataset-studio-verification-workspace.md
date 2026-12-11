@@ -55,3 +55,20 @@ approval of masks, training readiness, or pixel-level annotation accuracy.
 No source images, labels, proposals, review receipts, checkpoints or local
 files were modified or migrated. No conversion, model, trainer or Phoenix
 handoff behavior was changed.
+
+
+## Native workstation acceptance — 2026-12-10
+
+Operator supplied a final screenshot and explicitly accepted the current
+Verification appearance and behavior: compact adjacent grid cells, fitted
+thumbnails, visible but restrained cyan/magenta source contours, working
+side-by-side preview and correct original annotations. The operator had
+previously confirmed 25/25 matching labels after restoring original image
+basenames. This is native GUI visual acceptance of the Verification
+workspace; it is not mask, segmentation-ground-truth, training or model
+acceptance.
+
+The follow-up visual source head
+`0ef6f9860e7401ad2f28a40250f907aa75c6679a` passed Dataset Integrity
+48686525879, Phoenix Dataset Handoff 48686525888 and Project Memory
+Integrity 48686525870. See ADR 0021 for the next engineering gate.

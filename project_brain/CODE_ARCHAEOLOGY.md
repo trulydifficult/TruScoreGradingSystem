@@ -414,3 +414,36 @@ changed only that layout stretch/size policy, preserved the
 border settings' scrollable child, and changed magnifier overlay
 stroke width in the authoritative Studio renderer. No training,
 converter, annotation schema or geometric model changes.
+
+
+## 2026-12-10 — Dense dual-contour editor archaeology (ADR 0021)
+
+Compared the active
+`src/modules/annotation_studio/plugins/border_detection_plugin.py`
+`BorderAnnotation`, serialization, mouse press/drag/release and export
+paths with:
+- `src/revolutionary_border_calibration.py` legacy `BorderAnnotation`;
+- `src/shared/truscore_system/truscore_border_detection.py`;
+- `src/shared/truscore_system/truscore_border_detection.pybackup`;
+- `src/trugrade_border_detection.py`;
+- relevant Checkplz/archive tree entries and the current quad/annotation
+  review contracts.
+
+Findings:
+- Active `BorderAnnotation` stores exactly four ordered quad vertices,
+  supports corner/side/whole-quad drag, and serializes `quad_v1`.
+  There is no intermediate-vertex insert/remove or freehand tracing path.
+- Legacy `revolutionary_border_calibration.py` stores x1/y1/x2/y2
+  rectangles and rectangle handles, not dense contours.
+- The legacy detection modules use YOLO boxes, geometric fallbacks and
+  heuristic border corrections; they are not salvageable dense contour
+  ground truth or an edge-tracing editor.
+- No reusable dense dual-contour editor was found in the relevant
+  Checkplz/archive entries inspected.
+
+Classification: current quad editor is the working initialization and
+editing base to extend; legacy rectangle/bbox paths are REFERENCE only for
+this task. Do not replace the active editor or copy legacy geometric
+fallbacks. ADR 0013 already specifies the target `dual_contour_v1`
+workflow and adapters; ADR 0021 formalizes the first isolated source
+validator. No old code, images, labels or checkpoints were removed.
