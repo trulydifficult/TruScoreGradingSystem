@@ -117,7 +117,8 @@ def main() -> int:
             "training_ready": True,
         })
 
-        log_path = root / "trainer_smoke.log"
+        log_path = PROJECT_ROOT / "src" / "Logs" / "dual_contour_trainer_smoke.log"
+        log_path.parent.mkdir(parents=True, exist_ok=True)
         logging.basicConfig(
             filename=str(log_path),
             level=logging.INFO,
