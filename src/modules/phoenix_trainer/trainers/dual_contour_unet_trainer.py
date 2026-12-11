@@ -85,22 +85,25 @@ class DualContourPatchDataset(Dataset):
                                dtype=np.uint8) > 0
                 ).astype(np.float32)
 
-        if self.training:
-            # Paired geometric augmentation only; RGB color is left untouched
-            # so contour labels remain exact and the baseline is reproducible.
-            if torch.rand(()) < 0.5:
-                image_array = np.flip(image_array, axis=1).copy()
-                target = np.flip(target, axis=1).copy()
-            if torch.rand(()) < 0.5:
-                image_array = np.flip(image_array, axis=0).copy()
-                target = np.flip(target, axis=0).copy()
-
-        image_tensor = torch.from_numpy(image_array).permute(2, 0, 1).contiguous()
-        target_tensor = torch.from_numpy(target).permute(2, 0, 1).contiguous()
         valid = np.zeros((patch, patch), dtype=np.float32)
         valid_height = max(0, min(patch, record["size"][1] - top))
         valid_width = max(0, min(patch, record["size"][0] - left))
         valid[:valid_height, :valid_width] = 1.0
+
+        if self.training:
+            # Paired geometric augmentation only; RGB color is left untouched
+            # so contour labels and valid-pixel support remain aligned.
+            if torch.rand(()) < 0.5:
+                image_array = np.flip(image_array, axis=1).copy()
+                target = np.flip(target, axis=1).copy()
+                valid = np.flip(valid, axis=1).copy()
+            if torch.rand(()) < 0.5:
+                image_array = np.flip(image_array, axis=0).copy()
+                target = np.flip(target, axis=0).copy()
+                valid = np.flip(valid, axis=0).copy()
+
+        image_tensor = torch.from_numpy(image_array).permute(2, 0, 1).contiguous()
+        target_tensor = torch.from_numpy(target).permute(2, 0, 1).contiguous()
         valid_tensor = torch.from_numpy(valid).unsqueeze(0)
         return image_tensor, target_tensor, valid_tensor
 
