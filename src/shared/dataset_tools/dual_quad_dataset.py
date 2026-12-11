@@ -232,7 +232,7 @@ def convert_dual_quad_to_contour_v1(label_path, image_path, output_dir):
         "training_ready": False,
     }
     validate_dual_contour_record(record, image)
-    payload = (json.dumps(record, indent=2, sort_keys=True) + "\\n").encode("utf-8")
+    payload = (json.dumps(record, indent=2, sort_keys=True) + "\n").encode("utf-8")
     revision = hashlib.sha256(payload).hexdigest()[:16]
     output = output_root / f"{image.stem}.{revision}.json"
     temporary = None
