@@ -1,7 +1,7 @@
 # ADR 0020 — Dataset Studio verification workspace views
 
 Date: 2026-12-10
-Status: IMPLEMENTED ON FEATURE BRANCH — CI AND NATIVE GUI ACCEPTANCE PENDING
+Status: SOURCE + CI VERIFIED ON FEATURE BRANCH — NATIVE GUI ACCEPTANCE PENDING
 Traceability: ADR 0012, ADR 0013, ADR 0018, ADR 0019
 
 ## Context
@@ -42,7 +42,9 @@ Implemented on `feature/dataset-studio-verification-views`, based on
 `src/modules/dataset_studio/dataset_studio.py`; source-contract regression
 coverage is added to `tests/dataset/test_dual_quad_dataset_studio.py`.
 
-CI has not yet run on this feature branch and native Qt workstation acceptance
+Dataset Integrity run 48678002366, Phoenix Dataset Handoff run 48678002370,
+and Project Memory Integrity run 48678002388 all PASSED on head
+2fdfecde2ffce268c9e7899e383a477a54c4bd62. Native Qt workstation acceptance
 has not been performed. This ADR records a source/UI implementation, not
 approval of masks, training readiness, or pixel-level annotation accuracy.
 
