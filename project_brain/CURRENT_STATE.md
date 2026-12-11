@@ -345,3 +345,14 @@ analysis on tab activation, correct separation of images / matched YOLO
 files / actual bbox instances, and a readable pre-export report with
 mask-readiness constraints. CI exercises the source and committed cards;
 real Qt workstation acceptance is next.
+
+
+## 2026-12-10 — Dataset Studio Verification workspace (source implementation)
+
+On `feature/dataset-studio-verification-views`, the existing Verification
+tab has a global thumbnail view selector and a wider side-by-side detail
+workspace. Original Annotations draws the two hash-validated source quads.
+Mask 1/Mask 2 grid options remain disabled; the detail pane has an independent
+mask selector and explicitly reports NOT GENERATED. This is UI/source work
+only: no approved dense contour labels, mask adapter, training route or
+Phoenix changes. CI and native Qt GUI acceptance are pending. See ADR 0020.
