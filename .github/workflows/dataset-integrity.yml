@@ -33,6 +33,7 @@ jobs:
             src/shared/dataset_tools/border_quad.py
             src/shared/dataset_tools/dual_quad_dataset.py
             src/shared/dataset_tools/dual_contour_ground_truth.py
+            src/shared/dataset_tools/dual_contour_mask_preview.py
             src/shared/dataset_tools/annotation_review.py
             src/shared/dataset_tools/dual_contour_editor.py
             src/shared/dataset_tools/physical_card_identity.py
@@ -85,6 +86,7 @@ jobs:
             src/shared/dataset_tools/yolo_to_maskrcnn_converter.py \
             src/shared/dataset_tools/dual_quad_dataset.py \
             src/shared/dataset_tools/dual_contour_ground_truth.py \
+            src/shared/dataset_tools/dual_contour_mask_preview.py \
             src/shared/dataset_tools/dual_contour_editor.py \
             src/modules/dataset_studio/components/professional_dataset_selector.py \
             src/modules/dataset_studio/components/pipeline_compatibility_engine.py \
