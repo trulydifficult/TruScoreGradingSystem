@@ -852,3 +852,19 @@ confirm view tracks card while polygon remains fixed; try 2×; check
 left plugin frame reaches lower window boundary and shows all
 controls without scroll at 2560×1440, scroll still works when small.
 
+
+
+## 2026-12-10 — Dataset Studio Verification workspace (feature branch)
+
+- Extended the existing Verification tab; no module replacement.
+- Added one global Original Annotations / Mask 1 / Mask 2 thumbnail selector.
+  Original mode renders the two source quads after existing SHA/dimension
+  validation; unavailable mask grid choices are disabled.
+- Widened the detail panel to a side-by-side original-annotation and
+  generated-mask workspace. Its independent Mask 1/2 selector currently
+  shows NOT GENERATED because no approved mask conversion pipeline exists.
+- Added source regression assertions in
+  `tests/dataset/test_dual_quad_dataset_studio.py`.
+- Branch: `feature/dataset-studio-verification-views`; see ADR 0020.
+  CI and native GUI acceptance: PENDING. No segmentation GT or trainer
+  support is claimed.
