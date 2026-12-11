@@ -1631,6 +1631,27 @@ class BorderDetectionSettingsWidget(QWidget):
         if image_x < 0 or image_y < 0:
             return False
         grab_dx, grab_dy = getattr(self, "_drag_grab_offset", (0.0, 0.0))
+        if self.dragging_dense_vertex is not None:
+            path = self.dense_paths.get(self.selected_annotation.class_id)
+            if path is None:
+                return False
+            try:
+                path.move_vertex(
+                    self.dragging_dense_vertex, (image_x - grab_dx, image_y - grab_dy)
+                )
+            except DualContourError:
+                return False
+            self._bump_annotation_version()
+            if not hasattr(self, '_drag_update_timer') or not self._drag_update_timer.isActive():
+                self._drag_update_timer = QTimer()
+                self._drag_update_timer.timeout.connect(self.update_display_after_drag)
+                self._drag_update_timer.setSingleShot(True)
+                self._drag_update_timer.start(6)
+            if hasattr(self, 'magnifier_center_x'):
+                self.magnifier_center_x, self.magnifier_center_y = image_x, image_y
+                if hasattr(self, 'update_magnifier_view'):
+                    self.update_magnifier_view()
+            return True
         if self.dragging_corner:
             if not self.selected_annotation.move_corner(
                     self.dragging_corner, image_x - grab_dx, image_y - grab_dy):
@@ -1695,9 +1716,10 @@ class BorderDetectionSettingsWidget(QWidget):
         Returns:
             True if release was handled
         """
-        was_dragging = (self.dragging_corner is not None or 
-                       self.dragging_side is not None or 
-                       self.dragging_border)
+        was_dragging = (self.dragging_corner is not None or
+                       self.dragging_side is not None or
+                       self.dragging_border or
+                       self.dragging_dense_vertex is not None)
         
         # Commit the last drag position and clear state regardless of
         # whether release occurred inside the image bounds.
@@ -1705,6 +1727,7 @@ class BorderDetectionSettingsWidget(QWidget):
         self.dragging_corner = None
         self.dragging_side = None
         self.dragging_border = False
+        self.dragging_dense_vertex = None
         self._drag_grab_offset = (0.0, 0.0)
         self._dragging = False
         self._drag_update_counter = 0
@@ -1721,6 +1744,13 @@ class BorderDetectionSettingsWidget(QWidget):
         if not target:
             return None
         ann, kind, name = target
+        if kind == "dense_vertex":
+            path = ann
+            if not any(path is item for item in self.dense_paths.values()):
+                return None
+            if not 0 <= name < len(path.vertices):
+                return None
+            return tuple(path.vertices[name])
         if not any(item is ann for item in self.annotations):
             return None
         if kind == "corner":
@@ -1756,6 +1786,54 @@ class BorderDetectionSettingsWidget(QWidget):
                 return False
 
             # Click at canvas({canvas_x}, {canvas_y}) -> image({img_x}, {img_y})
+
+            # Dense contour operations are opt-in and never mutate the source quad.
+            if self.dense_edit_mode != "off" and self.selected_annotation:
+                path = self.dense_paths.get(self.selected_annotation.class_id)
+                if path is None:
+                    return False
+                point = (img_x, img_y)
+                if self.dense_edit_mode == "insert":
+                    segment, distance, _ = path.nearest_segment(point)
+                    try:
+                        path.insert_vertex(segment, point, max_distance=18.0)
+                    except DualContourError as exc:
+                        self.dense_contour_status.setText(str(exc))
+                        return True
+                    self._bump_annotation_version()
+                    self.dense_contour_status.setText(
+                        f"Inserted vertex; {len(path.vertices)} points. Save Dense Contours to create a sidecar."
+                    )
+                    self.update_visualization()
+                    return True
+                vertex, distance = path.nearest_vertex(point)
+                if distance > 24.0:
+                    self.dense_contour_status.setText("Click closer to a contour vertex.")
+                    return True
+                if self.dense_edit_mode == "remove":
+                    try:
+                        path.remove_vertex(vertex)
+                    except DualContourError as exc:
+                        self.dense_contour_status.setText(str(exc))
+                        return True
+                    self._bump_annotation_version()
+                    self.dense_contour_status.setText(
+                        f"Removed intermediate vertex; {len(path.vertices)} points remain."
+                    )
+                    self.update_visualization()
+                    return True
+                if self.dense_edit_mode == "move":
+                    self.dragging_dense_vertex = vertex
+                    hx, hy = path.vertices[vertex]
+                    self._drag_grab_offset = (img_x - hx, img_y - hy)
+                    self._precision_target = (path, "dense_vertex", vertex)
+                    self.dragging_corner = None
+                    self.dragging_side = None
+                    self.dragging_border = False
+                    self.mouse_pressed = True
+                    self.last_mouse_x, self.last_mouse_y = img_x, img_y
+                    self._dragging = True
+                    return True
 
             # Check for handle interactions first
             if self.selected_annotation:
