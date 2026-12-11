@@ -1309,6 +1309,7 @@ class BorderDetectionSettingsWidget(QWidget):
                 annotation.vertices, width, height, name, class_id
             )
             source_quads[class_id] = current_quad
+            self._dense_paths_dirty = True
             getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
                 "DENSE_PATH_SYNCED_FROM_QUAD class=%s vertex_count=%d",
                 class_id, len(self.dense_paths[class_id].vertices),
@@ -1318,6 +1319,7 @@ class BorderDetectionSettingsWidget(QWidget):
         """Create independent editable paths from current quad proposals."""
         self.dense_paths = {}
         self._dense_path_source_quads = {}
+        self._dense_paths_dirty = False
         if self.current_image is None:
             getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.warning(
                 "DENSE_PATH_INIT_SKIPPED reason=no_current_image annotations=%d",
@@ -1480,6 +1482,7 @@ class BorderDetectionSettingsWidget(QWidget):
                 # Clear previous annotations and reset state for new image
                 self.annotations = []
                 self.dense_paths = {}
+                self._dense_paths_dirty = False
                 self.selected_annotation = None
                 self._detecting = False
                 self.rotation_angle = 0.0
@@ -1798,6 +1801,7 @@ class BorderDetectionSettingsWidget(QWidget):
             except DualContourError:
                 return False
             self._bump_annotation_version()
+            self._dense_paths_dirty = True
             if not hasattr(self, '_drag_update_timer') or not self._drag_update_timer.isActive():
                 self._drag_update_timer = QTimer()
                 self._drag_update_timer.timeout.connect(self.update_display_after_drag)
@@ -1989,6 +1993,7 @@ class BorderDetectionSettingsWidget(QWidget):
                         self.dense_contour_status.setText(str(exc))
                         return True
                     self._bump_annotation_version()
+                    self._dense_paths_dirty = True
                     getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
                         "INSERT_SUCCEEDED segment=%s new_vertex_count=%d annotation_version=%d",
                         segment, len(path.vertices), self.annotation_version,
@@ -2009,6 +2014,7 @@ class BorderDetectionSettingsWidget(QWidget):
                         self.dense_contour_status.setText(str(exc))
                         return True
                     self._bump_annotation_version()
+                    self._dense_paths_dirty = True
                     self.dense_contour_status.setText(
                         f"Removed intermediate vertex; {len(path.vertices)} points remain."
                     )
