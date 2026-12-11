@@ -50,7 +50,8 @@ def recover(source, destination):
             with Image.open(source / relative) as im:
                 if im.mode != "L" or im.size != (image["width"], image["height"]):
                     raise ValueError(f"Invalid mask dimensions or mode: {relative}")
-                if not set(im.getdata()).issubset({0, 255}):
+                colors = im.getcolors(maxcolors=2)
+                if colors is None or any(value not in (0, 255) for _, value in colors):
                     raise ValueError(f"Nonbinary mask: {relative}")
         image["physical_card_id"] = match.group(1).zfill(6)
         image["face"] = "front"
