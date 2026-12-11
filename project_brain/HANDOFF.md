@@ -2146,3 +2146,29 @@ inside each card; contour strokes were still too heavy. Latest patch:
   0.35px display-equivalent addition.
 - No annotation source, image, label, or geometry changes.
 CI and operator retest pending.
+
+
+## 2026-12-10 — Operator acceptance and dense contour Gate 1
+
+The operator supplied a final Dataset Studio screenshot and accepted the
+Verification workspace appearance and behavior. Their preceding test
+confirmed 25/25 image/label matches when original image basenames were
+preserved, with both original contours visible in grid and detail preview.
+The final screenshot accepted the compact adjacent cells, fitted thumbnails,
+cyan/magenta contour visibility and side-by-side preview. This is native Qt
+GUI acceptance of the Verification UI, not mask or training acceptance.
+See ADR 0020.
+
+Started the next engineering gate on
+`feature/dual-contour-ground-truth-contract`, stacked on the accepted
+Verification branch. Archaeology compared active four-point quad editing
+with legacy rectangle calibration and bbox-oriented detection modules; no
+reusable dense contour editor was found. Added the separate read-only
+`dual_contour_v1` source validator and synthetic regression tests (ADR 0021).
+It validates native-pixel ordered dense paths, semantic corner and side-arc
+topology, partial/unavailable/ambiguous status, exact image hash/dimensions,
+face/rotation metadata, simple path geometry and nested outer/graphic
+relationship. It always leaves training readiness and segmentation GT
+false pending separate review attestation and model-specific conversion.
+No current quad proposal, YOLO label, image or checkpoint was modified.
+CI pending.
