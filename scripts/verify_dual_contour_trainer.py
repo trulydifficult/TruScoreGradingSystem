@@ -57,7 +57,7 @@ def main() -> int:
             ImageDraw.Draw(outer).polygon(
                 [(5, 5), (64, 5), (64, 60), (5, 60)], fill=255
             )
-            graphic = Image.new("L", (64, 64), 0)
+            graphic = Image.new("L", (70, 66), 0)
             ImageDraw.Draw(graphic).polygon(
                 [(15, 15), (48, 15), (48, 48), (15, 48)], fill=255
             )
