@@ -81,7 +81,8 @@ jobs:
             src/shared/dataset_tools/dual_contour_ground_truth.py \
             src/shared/dataset_tools/dual_contour_mask_export.py \
             src/shared/dataset_tools/dual_contour_editor.py \
-            src/shared/dataset_tools/physical_card_identity.py
+            src/shared/dataset_tools/physical_card_identity.py \
+            src/shared/dataset_tools/dual_contour_split.py
 
       - name: Test actual Space and triple-export method bodies
         run: pytest -q tests/annotation
