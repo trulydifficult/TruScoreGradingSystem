@@ -192,3 +192,25 @@ def test_plugin_records_dense_mode_overlay_and_insert_decisions():
     assert "INSERT_NEAREST_SEGMENT" in click_source
     assert "INSERT_REJECTED" in click_source
     assert "INSERT_SUCCEEDED" in click_source
+
+def test_automatic_yolo_detection_initializes_dense_paths_before_redraw():
+    methods = _widget_methods()
+    detection = methods["run_detection"]
+    calls = [
+        node for node in ast.walk(detection)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+    ]
+    init_calls = [node for node in calls if node.func.attr == "initialize_dense_paths"]
+    redraw_calls = [node for node in calls if node.func.attr == "update_visualization"]
+    emit_calls = [node for node in calls if node.func.attr == "emit"]
+    assert len(init_calls) == 1
+    assert redraw_calls and emit_calls
+    assert init_calls[0].lineno < min(node.lineno for node in redraw_calls)
+    assert init_calls[0].lineno < min(node.lineno for node in emit_calls)
+    source = ast.get_source_segment(PLUGIN.read_text(encoding="utf-8"), detection)
+    assert "YOLO_DENSE_PATHS_READY" in source
+    assert "print(" not in source
+    assert 'logging.getLogger("AnnotationStudio")' not in source
+    assert "diagnostics_logger.exception" in source
+
