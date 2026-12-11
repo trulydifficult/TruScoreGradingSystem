@@ -2447,14 +2447,16 @@ class TruScoreDatasetFrame(QFrame):
     def create_export_controls(self, layout):
         """Create export controls panel"""
         export_frame = QFrame()
+        export_frame.setObjectName("exportPanel")
         export_frame.setStyleSheet(f"""
-            QFrame {{
+            QFrame#exportPanel {{
                 background-color: {TruScoreTheme.QUANTUM_DARK};
                 border-radius: 10px;
                 border: 2px solid {TruScoreTheme.QUANTUM_GREEN};
             }}
         """)
-        export_frame.setFixedWidth(350)
+        export_frame.setMinimumWidth(350)
+        export_frame.setMaximumWidth(420)
         layout.addWidget(export_frame)
         
         export_layout = QVBoxLayout(export_frame)
@@ -2470,8 +2472,10 @@ class TruScoreDatasetFrame(QFrame):
         
         # Export format selection
         format_frame = QFrame()
+        self._format_panel = format_frame
+        format_frame.setObjectName("formatPanel")
         format_frame.setStyleSheet(f"""
-            QFrame {{
+            QFrame#formatPanel {{
                 background-color: {TruScoreTheme.NEURAL_GRAY};
                 border-radius: 8px;
             }}
@@ -2528,8 +2532,10 @@ class TruScoreDatasetFrame(QFrame):
         
         # Export options
         options_frame = QFrame()
+        self._options_panel = options_frame
+        options_frame.setObjectName("optionsPanel")
         options_frame.setStyleSheet(f"""
-            QFrame {{
+            QFrame#optionsPanel {{
                 background-color: {TruScoreTheme.NEURAL_GRAY};
                 border-radius: 8px;
             }}
@@ -2594,8 +2600,9 @@ class TruScoreDatasetFrame(QFrame):
         
         # Export destination
         dest_frame = QFrame()
+        dest_frame.setObjectName("destinationPanel")
         dest_frame.setStyleSheet(f"""
-            QFrame {{
+            QFrame#destinationPanel {{
                 background-color: {TruScoreTheme.NEURAL_GRAY};
                 border-radius: 8px;
             }}
@@ -2646,8 +2653,10 @@ class TruScoreDatasetFrame(QFrame):
         
         # Reviewed dense-contour export is a separate path from YOLO bbox COCO.
         contour_export_frame = QFrame()
+        self._contour_export_panel = contour_export_frame
+        contour_export_frame.setObjectName("contour_exportPanel")
         contour_export_frame.setStyleSheet(f"""
-            QFrame {{
+            QFrame#contour_exportPanel {{
                 background-color: {TruScoreTheme.NEURAL_GRAY};
                 border: 1px solid {TruScoreTheme.QUANTUM_GREEN};
                 border-radius: 8px;
@@ -2657,22 +2666,23 @@ class TruScoreDatasetFrame(QFrame):
         """)
         contour_export_layout = QVBoxLayout(contour_export_frame)
         contour_export_title = QLabel("High-Resolution Dual-Contour Segmentation")
-        contour_export_title.setFont(QFont("Permanent Marker", 11))
+        contour_export_title.setFont(QFont("Arial", 12, QFont.Weight.Bold))
+        contour_export_title.setWordWrap(True)
+        contour_export_title.setMinimumHeight(44)
         contour_export_title.setStyleSheet(f"color: {TruScoreTheme.QUANTUM_GREEN};")
         contour_export_layout.addWidget(contour_export_title)
 
         contour_export_desc = QLabel(
-            "Exports two independent native-resolution masks and COCO instances. "
-            "Every imported image must have complete dense contours and a current "
-            "SHA-bound review receipt. This creates segmentation labels; it does "
-            "not start training or mark the dataset training-ready."
+            "RGB images, two native-resolution binary masks per image, COCO segmentation "
+            "and grouped splits when available. Requires approval of all included cards."
         )
         contour_export_desc.setWordWrap(True)
+        contour_export_desc.setMinimumHeight(90)
         contour_export_desc.setStyleSheet(f"color: {TruScoreTheme.GHOST_WHITE};")
         contour_export_layout.addWidget(contour_export_desc)
 
         self.export_dual_contour_btn = QPushButton(
-            "Export Reviewed Dual-Contour Masks"
+            "Export Reviewed Dataset"
         )
         self.export_dual_contour_btn.setFixedHeight(38)
         self.export_dual_contour_btn.setStyleSheet(get_quantum_button_style())
@@ -2681,7 +2691,7 @@ class TruScoreDatasetFrame(QFrame):
         )
         contour_export_layout.addWidget(self.export_dual_contour_btn)
 
-        self.queue_dual_contour_btn = QPushButton("Send Reviewed Dataset to Phoenix Queue")
+        self.queue_dual_contour_btn = QPushButton("Send to Phoenix Queue")
         self.queue_dual_contour_btn.setFixedHeight(38)
         self.queue_dual_contour_btn.setStyleSheet(get_quantum_button_style())
         self.queue_dual_contour_btn.setEnabled(False)
@@ -2694,6 +2704,7 @@ class TruScoreDatasetFrame(QFrame):
             "No reviewed dual-contour export has been created."
         )
         self.dual_contour_export_status_label.setWordWrap(True)
+        self.dual_contour_export_status_label.setMinimumHeight(80)
         self.dual_contour_export_status_label.setStyleSheet(
             f"color: {TruScoreTheme.GHOST_WHITE};"
         )
@@ -2702,8 +2713,10 @@ class TruScoreDatasetFrame(QFrame):
 
         # Training Export Section
         training_export_frame = QFrame()
+        self._training_export_panel = training_export_frame
+        training_export_frame.setObjectName("training_exportPanel")
         training_export_frame.setStyleSheet(f"""
-            QFrame {{
+            QFrame#training_exportPanel {{
                 background-color: {TruScoreTheme.NEURAL_GRAY};
                 border: 1px solid {TruScoreTheme.PLASMA_BLUE};
                 border-radius: 8px;
@@ -2793,6 +2806,16 @@ class TruScoreDatasetFrame(QFrame):
             }}
         """)
         export_layout.addWidget(self.main_export_btn)
+        self._sync_export_panels()
+
+    def _sync_export_panels(self):
+        from shared.dataset_tools.dual_quad_dataset import CONTOUR_PIPELINES
+        contour = getattr(self, "current_pipeline", None) in CONTOUR_PIPELINES
+        if hasattr(self, "_contour_export_panel"):
+            self._contour_export_panel.setVisible(contour)
+            for panel in (self._format_panel, self._options_panel, self._training_export_panel, self.main_export_btn):
+                panel.setVisible(not contour)
+        return contour
 
     def setup_status_system(self):
         """Setup status system"""
@@ -4317,6 +4340,10 @@ Path: {label_info['path']}
             if not hasattr(self, "stats_grid_layout"):
                 return
 
+            if self._sync_export_panels():
+                self._update_contour_export_analysis()
+                return
+
             # No global Annotation Studio directory scan. Never count both
             # imported YOLO and its derived COCO JSON for the same card.
             analysis = analyze_project_dataset(
@@ -4391,6 +4418,64 @@ Path: {label_info['path']}
             if hasattr(self, "pre_export_report"):
                 self.pre_export_report.setPlainText(f"Analysis failed: {exc}")
 
+
+    def _update_contour_export_analysis(self):
+        from shared.dataset_tools.dual_quad_dataset import find_dual_contour_for_image
+        from shared.dataset_tools.annotation_review import inspect_candidate
+        root = PROJECT_ROOT / "src" / "shared" / "annotations" / "dual_contour_ground_truth"
+        total = len(self.images)
+        valid = outer = graphic = 0
+        candidates = []
+        errors = []
+        for image in self.images:
+            try:
+                sidecar = find_dual_contour_for_image(image, root)
+                if sidecar is None:
+                    raise ValueError("Missing prepared contours")
+                candidate = {"kind": "dual_contour_v1", "annotation_path": str(sidecar), "image_path": str(image)}
+                spec = inspect_candidate(candidate)
+                valid += 1
+                has_outer = self._dual_contour_preview_mask_path(image, "outer_border").is_file()
+                has_graphic = self._dual_contour_preview_mask_path(image, "graphic_border").is_file()
+                outer += int(has_outer)
+                graphic += int(has_graphic)
+                if not (has_outer and has_graphic):
+                    raise ValueError("Missing preview mask")
+                candidates.append((candidate, spec["annotation_sha256"]))
+            except Exception as error:
+                errors.append(f"{Path(image).name}: {error}")
+        approved = bool(total and len(candidates) == total and
+                        self._approved_membership == self._dataset_membership_signature(candidates))
+        stats = [("Project Images", total), ("Valid Dual Contours", valid),
+                 ("Physical Card Mask Files", outer), ("Graphic Border Mask Files", graphic),
+                 ("Approved Images", total if approved else 0),
+                 ("Contour Coverage", f"{100 * valid / total if total else 0:.1f}%"),
+                 ("Reviewed Export", "Ready" if approved else "Blocked")]
+        layout = self.stats_grid_layout
+        while layout.count():
+            item = layout.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+        for name, value in stats:
+            label = QLabel(f"{name}:  {value}")
+            label.setFont(QFont("Arial", 10))
+            label.setMinimumHeight(34)
+            label.setStyleSheet("QLabel { color: #f8fafc; background: #0f172a; border: 1px solid #06b6d4; border-radius: 6px; padding: 6px; }")
+            layout.addWidget(label)
+        lines = ["Pipeline: High-Resolution RGB Dual-Contour Segmentation",
+                 "Model: Dual-Contour U-Net (RGB, two independent targets)",
+                 f"Validated contours: {valid}/{total}",
+                 f"Preview mask files present: {outer + graphic}/{2 * total}",
+                 f"Dataset-wide approval: {'CURRENT' if approved else 'REQUIRED'}",
+                 "Export includes all approved images; no quality-based omission.",
+                 "Grouped splits and training readiness are validated during export.",
+                 "Preview file presence alone does not certify mask content."]
+        lines.extend(errors[:5])
+        if len(errors) > 5:
+            lines.append(f"...and {len(errors)-5} more")
+        self.pre_export_report.setPlainText("\n".join(lines))
+        if hasattr(self, "export_dual_contour_btn"):
+            self.export_dual_contour_btn.setEnabled(approved and getattr(self, "_dual_contour_export_worker", None) is None)
 
     def update_quality_analysis(self, high_quality_count, total_count):
         """Update quality analysis section"""
