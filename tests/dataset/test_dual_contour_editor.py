@@ -60,10 +60,10 @@ def test_move_vertex_accepts_valid_refinement_and_rejects_invalid_edit_atomicall
 
 def test_semantic_corners_and_minimum_path_size_cannot_be_removed():
     path = _path()
+    path.insert_vertex(0, (50, 10))
     with pytest.raises(DualContourError, match="corners"):
         path.remove_vertex(0)
 
-    path.insert_vertex(0, (50, 10))
     path.remove_vertex(1)
     with pytest.raises(DualContourError, match="at least four"):
         path.remove_vertex(1)
