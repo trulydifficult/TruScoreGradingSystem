@@ -203,3 +203,20 @@ def test_verification_has_global_source_view_and_independent_mask_comparison():
     assert "ground truth" in dataset
     # The preview mask selector is not wired to the global grid selector.
     assert 'self.verification_preview_mask_combo.currentIndexChanged.connect(\n            self.set_verification_mask_selection' in dataset
+
+
+def test_verification_contours_scale_for_display_and_thumbnail_fits_cell():
+    dataset = STUDIO.read_text(encoding="utf-8")
+    assert 'image_width = self.cell_width - 12' in dataset
+    assert 'image_height = self.cell_height - 34' in dataset
+    assert 'self.image_container.setStyleSheet(' in dataset
+    assert 'target_size = self.image_label.contentsRect().size()' in dataset
+    assert 'def _draw_dual_quad_overlay(self, pixmap, record, target_size,' in dataset
+    assert 'display_line_width / scale' in dataset
+    assert 'QColor(0, 245, 255)' in dataset
+    assert 'QColor(255, 45, 210)' in dataset
+    assert 'outline_width = foreground_width +' in dataset
+    assert 'display_line_width=2.5' in dataset
+    assert 'display_line_width=3.5' in dataset
+    # Both grid and detail preview call the same source-quad drawing method.
+    assert dataset.count('self._draw_dual_quad_overlay(') == 2
