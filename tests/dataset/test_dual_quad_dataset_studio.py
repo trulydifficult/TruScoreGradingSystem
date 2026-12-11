@@ -135,9 +135,13 @@ def test_quad_image_stem_matching_is_unique_and_casefolded():
     assert find_quad_for_image(photo, []) is None
 
 
-def test_verification_counts_only_correctly_hashed_quads():
+def test_verification_requires_prepared_dual_contour_sidecar(tmp_path):
     label, photo = _fixture()
-    check = _method("_image_has_label")
+    root = tmp_path / "src" / "shared" / "annotations"
+    convert_dual_quad_to_contour_v1(
+        label, photo, root / "dual_contour_ground_truth"
+    )
+    check = _method("_image_has_label", PROJECT_ROOT=tmp_path)
     log = SimpleNamespace(warning=lambda *a: None)
     for pipeline in CONTOUR_PIPELINES:
         stub = SimpleNamespace(current_pipeline=pipeline,
@@ -145,6 +149,15 @@ def test_verification_counts_only_correctly_hashed_quads():
         assert check(stub, photo) is True
         assert check(stub, Path("nonexistent-card001.jpg")) is False
         assert check(stub, photo.with_name("card095.jpg")) is False
+
+
+def test_labels_import_starts_background_quad_preparation_and_refreshes_verification():
+    dataset = STUDIO.read_text(encoding="utf-8")
+    assert "class DualQuadPreparationWorker(QThread)" in dataset
+    assert "convert_dual_quad_to_contour_v1(" in dataset
+    assert "self._start_dual_quad_preparation()" in dataset
+    assert "self.populate_verification_tab()" in dataset
+    assert "dataset_studio.log" in dataset
 
 
 def test_label_analysis_marks_quad_distinct_from_coco():
