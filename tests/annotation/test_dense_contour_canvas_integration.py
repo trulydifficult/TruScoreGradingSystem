@@ -50,6 +50,28 @@ def test_dense_paths_initialize_from_quads_without_replacing_them():
     assert "BorderAnnotation" not in calls
 
 
+
+def test_dense_paths_sync_original_quad_edits_only_when_entering_dense_mode():
+    methods = _widget_methods()
+    mode_source = ast.get_source_segment(
+        PLUGIN.read_text(encoding="utf-8"), methods["set_dense_edit_mode"]
+    )
+    sync_source = ast.get_source_segment(
+        PLUGIN.read_text(encoding="utf-8"), methods["_sync_dense_paths_from_quad_edits"]
+    )
+    init_source = ast.get_source_segment(
+        PLUGIN.read_text(encoding="utf-8"), methods["initialize_dense_paths"]
+    )
+    assert 'previous_mode == "off" and next_mode != "off"' in mode_source
+    assert "self._sync_dense_paths_from_quad_edits()" in mode_source
+    assert "current_quad == previous_quad" in sync_source
+    assert "EditableContourPath.from_quad" in sync_source
+    assert "DENSE_PATH_SYNCED_FROM_QUAD" in sync_source
+    assert "_dense_path_source_quads" in init_source
+    assert "self.dense_paths[class_id]" in sync_source
+
+
+
 def test_canvas_click_and_drag_use_independent_dense_path_operations():
     methods = _widget_methods()
     click_source = ast.get_source_segment(PLUGIN.read_text(encoding="utf-8"), methods["on_canvas_click"])
