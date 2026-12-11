@@ -1,20 +1,13 @@
 
 
-**PR #6 follow-up correction (2026-12-10):** the actual auto-detection
-`run_detection()` path was missing `initialize_dense_paths()` after
-creating YOLO quad annotations. It now initializes the independent editable
-paths before redraw/publication. Detection diagnostics/errors are routed to
-the dedicated Border Detection log file, not terminal output. Regression
-coverage added. The shared review registry preflights complete dense sidecars and SHA-binds
-receipts to both sidecar and exported image bytes. The generic Annotation
-Studio review dialog can record those receipts. Dataset Studio now exposes
-an Export Reviewed Dual-Contour Masks action backed by the native-resolution
-PNG/COCO exporter. PR #6 now includes the grouped split, RGB dual-contour U-Net trainer,
-and explicit Dataset Studio -> Phoenix pending queue publication. The trainer
-uses 3 RGB channels, two independent masks, 512px patches, grouped splits,
-separate Dice/IoU metrics and atomic resumable checkpoints. Native queue launch,
-real-corpus training, held-out test evaluation and Qt acceptance remain pending.
-
+**PR #6 follow-up:** auto-detection now initializes dense editable paths;
+diagnostics go only to the dedicated Border Detection log. Shared review
+receipts are SHA-bound to sidecars and image bytes. Dataset Studio exports
+reviewed native-resolution dual-contour masks. PR #6 now adds a grouped split,
+dedicated 3-channel RGB / two-mask U-Net trainer, and explicit Phoenix queue
+publication. Training uses 512px patches, separate Dice/IoU metrics and atomic
+resumable checkpoints. Real-corpus training, held-out test evaluation, native
+queue launch and Qt acceptance remain pending.
 ## 2026-12-11 — Batch-completion review navigation correction (PR #6)
 
 The completion state now retains the final loaded card, plugin geometry and
