@@ -2612,6 +2612,13 @@ class BorderDetectionSettingsWidget(QWidget):
                              source, time.monotonic() - started_at, request_path)
 
     def save_dense_contours(self):
+        """Save current quad exports and dense contours without advancing the card."""
+        self._sync_dense_paths_from_quad_edits()
+        if not self.auto_create_training_labels(save_dense=False):
+            return False
+        return self._write_dense_contour_sidecar(notify=True)
+
+    def _write_dense_contour_sidecar(self, *, notify: bool = True):
         """Write a new immutable dual_contour_v1 sidecar beside shared annotations."""
         import hashlib
         import json
@@ -2673,6 +2680,7 @@ class BorderDetectionSettingsWidget(QWidget):
                 # Atomic create-if-absent: never replace an earlier revision.
                 os.link(temporary_path, output_path)
             except FileExistsError:
+                self._dense_paths_dirty = False
                 self.dense_contour_status.setText(
                     f"This exact immutable contour revision already exists: {output_path.name}"
                 )
@@ -2681,15 +2689,17 @@ class BorderDetectionSettingsWidget(QWidget):
                 if temporary_path is not None:
                     temporary_path.unlink(missing_ok=True)
 
+            self._dense_paths_dirty = False
             self.dense_contour_status.setText(
                 f"Saved unreviewed dual_contour_v1 source: {output_path.name}. "
                 "No mask or training-ready label was created."
             )
-            QMessageBox.information(
-                self, "Dense Contours Saved",
-                "A new immutable dual_contour_v1 sidecar was saved.\n"
-                "It remains unreviewed and is not segmentation ground truth."
-            )
+            if notify:
+                QMessageBox.information(
+                    self, "Dense Contours Saved",
+                    "A new immutable dual_contour_v1 sidecar was saved.\n"
+                    "It remains unreviewed and is not segmentation ground truth."
+                )
             return True
         except Exception as exc:
             self.logger.error("Dense contour save failed: %s", exc, exc_info=True)
