@@ -354,7 +354,7 @@ class BorderDetectionSettingsWidget(QWidget):
         self.logger = logging.getLogger("ModularAnnotationStudio.BorderDetectionSettings")
         self.logger.setLevel(logging.DEBUG)
         self.diagnostics_logger = _border_diagnostics_logger()
-        (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info("SETTINGS_WIDGET_INITIALIZED widget_id=%s", hex(id(self))))
+        getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info("SETTINGS_WIDGET_INITIALIZED widget_id=%s", hex(id(self)))
 
         # Core state management
         self.plugin_instance = None  # Will be set by plugin
@@ -586,12 +586,12 @@ class BorderDetectionSettingsWidget(QWidget):
                 getattr(self, "annotation_version", 0),
             )
             if diagnostic_signature != getattr(self, "_last_dense_overlay_signature", None):
-                (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
+                getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
                     "OVERLAY_STATE mode=%s selected_class=%s annotation_version=%s "
                     "dense_paths=%s annotations=%d",
                     diagnostic_signature[0], diagnostic_signature[1],
                     diagnostic_signature[3], diagnostic_signature[2], len(self.annotations),
-                ))
+                )
                 self._last_dense_overlay_signature = diagnostic_signature
 
             import cv2
@@ -668,7 +668,7 @@ class BorderDetectionSettingsWidget(QWidget):
             return annotated_image
             
         except Exception as e:
-            (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.exception("OVERLAY_RENDER_FAILED"))
+            getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.exception("OVERLAY_RENDER_FAILED")
             self.logger.error(f"draw_overlay failed: {e}")
             return image
 
@@ -678,28 +678,28 @@ class BorderDetectionSettingsWidget(QWidget):
             # Prevent infinite loops - CRITICAL
             if hasattr(self, '_updating_visualization') and self._updating_visualization:
                 if force_redraw:
-                    (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.warning(
+                    getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.warning(
                         "REDRAW_SKIPPED reason=reentrant_update force_redraw=True"
-                    ))
+                    )
                 return
 
             self._updating_visualization = True
 
             if not self.annotations:
-                (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.warning(
+                getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.warning(
                     "REDRAW_SKIPPED reason=no_annotations force_redraw=%s", force_redraw
-                ))
+                )
                 self._updating_visualization = False
                 return
 
             if force_redraw:
-                (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
+                getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
                     "REDRAW_DISPATCH force_redraw=True mode=%s selected_class=%s "
                     "annotation_version=%s",
                     self.dense_edit_mode,
                     getattr(self.selected_annotation, "class_id", None),
                     self.annotation_version,
-                ))
+                )
 
             # Mode changes alter plugin-owned overlay state without changing
             # geometry. Explicitly bypass the generic Studio's geometry cache
@@ -708,11 +708,11 @@ class BorderDetectionSettingsWidget(QWidget):
                 if hasattr(self.studio, 'quick_redraw_with_rotation'):
                     self.studio.quick_redraw_with_rotation(force_redraw=force_redraw)
                     if force_redraw:
-                        (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info("REDRAW_DISPATCH_COMPLETE via=quick_redraw_with_rotation"))
+                        getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info("REDRAW_DISPATCH_COMPLETE via=quick_redraw_with_rotation")
                 else:
                     self.studio.update_image_with_annotations(self.annotations)
                     if force_redraw:
-                        (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info("REDRAW_DISPATCH_COMPLETE via=update_image_with_annotations"))
+                        getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info("REDRAW_DISPATCH_COMPLETE via=update_image_with_annotations")
             else:
                 self.logger.error("No studio reference; cannot refresh border overlay")
 
@@ -720,7 +720,7 @@ class BorderDetectionSettingsWidget(QWidget):
 
         except Exception as e:
             self.logger.error("Visualization update failed: %s", e)
-            (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.exception("REDRAW_FAILED force_redraw=%s", force_redraw))
+            getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.exception("REDRAW_FAILED force_redraw=%s", force_redraw)
             self._updating_visualization = False
 
     def update_statistics(self):
@@ -1247,14 +1247,14 @@ class BorderDetectionSettingsWidget(QWidget):
             "Remove Vertex": "remove",
         }
         self.dense_edit_mode = modes.get(text, "off")
-        (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
+        getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
             "DENSE_MODE_CHANGED text=%r mode=%s selected_class=%s annotations=%d "
             "dense_path_classes=%s image_loaded=%s",
             text, self.dense_edit_mode,
             getattr(self.selected_annotation, "class_id", None),
             len(self.annotations), sorted(self.dense_paths),
             self.current_image is not None,
-        ))
+        )
         if self.dense_edit_mode == "off":
             message = "Original quad editing is active; dense paths are preserved separately."
         else:
@@ -1267,51 +1267,51 @@ class BorderDetectionSettingsWidget(QWidget):
             self.dense_contour_status.setText(message)
         # The edit mode changes which overlay/handles are drawn, even though
         # no contour geometry changed. Force a cache-bypassing redraw now.
-        (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
+        getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
             "DENSE_MODE_REDRAW_REQUEST mode=%s force_redraw=True",
             self.dense_edit_mode,
-        ))
+        )
         self.update_visualization(force_redraw=True)
 
     def initialize_dense_paths(self):
         """Create independent editable paths from current quad proposals."""
         self.dense_paths = {}
         if self.current_image is None:
-            (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.warning(
+            getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.warning(
                 "DENSE_PATH_INIT_SKIPPED reason=no_current_image annotations=%d",
                 len(self.annotations),
-            ))
+            )
             return
         height, width = self.current_image.shape[:2]
-        (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
+        getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
             "DENSE_PATH_INIT_BEGIN image_size=%sx%s annotations=%d",
             width, height, len(self.annotations),
-        ))
+        )
         for annotation in self.annotations:
             if annotation.class_id not in (0, 1) or not getattr(annotation, "vertices", None):
-                (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.warning(
+                getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.warning(
                     "DENSE_PATH_INIT_SKIPPED_ANNOTATION class=%s has_vertices=%s",
                     annotation.class_id, bool(getattr(annotation, "vertices", None)),
-                ))
+                )
                 continue
             name = "outer_border" if annotation.class_id == 0 else "graphic_border"
             self.dense_paths[annotation.class_id] = EditableContourPath.from_quad(
                 annotation.vertices, width, height, name, annotation.class_id
             )
-            (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
+            getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
                 "DENSE_PATH_INITIALIZED class=%s vertex_count=%d",
                 annotation.class_id, len(self.dense_paths[annotation.class_id].vertices),
-            ))
+            )
         if hasattr(self, "dense_contour_status"):
             self.dense_contour_status.setText(
                 f"Initialized {len(self.dense_paths)} independent dense contour paths from quad proposals. "
                 "They remain unreviewed."
             )
-        (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
+        getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
             "DENSE_PATH_INIT_COMPLETE classes=%s vertex_counts=%s",
             sorted(self.dense_paths),
             {key: len(path.vertices) for key, path in self.dense_paths.items()},
-        ))
+        )
 
     def draw_dense_vertex_handles(self, image, path: EditableContourPath, color, selected: bool):
         """Draw high-contrast handles for every vertex on the selected dense path."""
@@ -1884,19 +1884,19 @@ class BorderDetectionSettingsWidget(QWidget):
         """Handle canvas click events with proper coordinate conversion - FIXED: accepts coordinates from studio"""
         try:
             if self.current_image is None:
-                (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.warning(
+                getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.warning(
                     "CANVAS_CLICK_REJECTED reason=no_current_image x=%.2f y=%.2f",
                     canvas_x, canvas_y,
-                ))
+                )
                 return False
 
-            (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
+            getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
                 "CANVAS_CLICK_RECEIVED x=%.2f y=%.2f mode=%s selected_class=%s "
                 "annotations=%d dense_path_classes=%s",
                 canvas_x, canvas_y, self.dense_edit_mode,
                 getattr(self.selected_annotation, "class_id", None),
                 len(self.annotations), sorted(self.dense_paths),
-            ))
+            )
 
             # Studio will pass image coordinates directly (already transformed)
             # TODO Phase 6: Rename params to image_x, image_y when refactoring to handle_click
@@ -1913,24 +1913,24 @@ class BorderDetectionSettingsWidget(QWidget):
             if getattr(self, "dense_edit_mode", "off") != "off" and self.selected_annotation:
                 path = self.dense_paths.get(self.selected_annotation.class_id)
                 if path is None:
-                    (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.error(
+                    getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.error(
                         "DENSE_CLICK_REJECTED reason=missing_path selected_class=%s available=%s",
                         self.selected_annotation.class_id, sorted(self.dense_paths),
-                    ))
+                    )
                     return False
                 point = (img_x, img_y)
                 if self.dense_edit_mode == "insert":
                     segment, distance, projection = path.nearest_segment(point)
-                    (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
+                    getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
                         "INSERT_NEAREST_SEGMENT segment=%s distance_px=%.3f "
                         "projection=(%.3f,%.3f) vertex_count=%d",
                         segment, distance, projection[0], projection[1], len(path.vertices),
-                    ))
+                    )
                     if distance > 18.0:
-                        (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.warning(
+                        getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.warning(
                             "INSERT_REJECTED reason=outside_hit_tolerance distance_px=%.3f tolerance_px=18.0",
                             distance,
-                        ))
+                        )
                         self.dense_contour_status.setText(
                             "Click closer to the selected contour edge to insert a vertex."
                         )
@@ -1943,10 +1943,10 @@ class BorderDetectionSettingsWidget(QWidget):
                         self.dense_contour_status.setText(str(exc))
                         return True
                     self._bump_annotation_version()
-                    (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
+                    getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
                         "INSERT_SUCCEEDED segment=%s new_vertex_count=%d annotation_version=%d",
                         segment, len(path.vertices), self.annotation_version,
-                    ))
+                    )
                     self.dense_contour_status.setText(
                         f"Inserted vertex; {len(path.vertices)} points. Save Dense Contours to create a sidecar."
                     )
@@ -2030,19 +2030,19 @@ class BorderDetectionSettingsWidget(QWidget):
 
         except Exception as e:
             import traceback
-            (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.exception("CANVAS_CLICK_FAILED"))
+            getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.exception("CANVAS_CLICK_FAILED")
             self.logger.error(f"Canvas click error: {e}")
             self.logger.error(f"Traceback: {traceback.format_exc()}")
             return False
     
     def handle_click(self, image_x: float, image_y: float) -> bool:
         """Interface contract method - delegates to on_canvas_click for now"""
-        (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
+        getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
             "WIDGET_HANDLE_CLICK image=(%.2f,%.2f) mode=%s",
             image_x, image_y, self.dense_edit_mode,
-        ))
+        )
         handled = self.on_canvas_click(image_x, image_y)
-        (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info("WIDGET_HANDLE_CLICK_RESULT handled=%s", handled))
+        getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info("WIDGET_HANDLE_CLICK_RESULT handled=%s", handled)
         return handled
 
     def on_confidence_changed(self, value):
@@ -2685,7 +2685,7 @@ class BorderDetectionPlugin(BaseAnnotationPlugin):
         self.logger = logging.getLogger("ModularAnnotationStudio.BorderDetectionPlugin")
         self.logger.setLevel(logging.DEBUG)
         self.diagnostics_logger = _border_diagnostics_logger()
-        (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info("PLUGIN_INITIALIZED plugin_id=%s", hex(id(self))))
+        getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info("PLUGIN_INITIALIZED plugin_id=%s", hex(id(self)))
 
         # Core state
         self.current_image = None
@@ -2722,15 +2722,15 @@ class BorderDetectionPlugin(BaseAnnotationPlugin):
     
     def handle_click(self, image_x: float, image_y: float) -> bool:
         """Delegate to settings widget - Interface contract method"""
-        (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
+        getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
             "PLUGIN_HANDLE_CLICK image=(%.2f,%.2f) widget_present=%s",
             image_x, image_y, self.settings_widget is not None,
-        ))
+        )
         if self.settings_widget:
             handled = self.settings_widget.handle_click(image_x, image_y)
-            (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info("PLUGIN_HANDLE_CLICK_RESULT handled=%s", handled))
+            getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info("PLUGIN_HANDLE_CLICK_RESULT handled=%s", handled)
             return handled
-        (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.error("PLUGIN_HANDLE_CLICK_FAILED reason=no_settings_widget"))
+        getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.error("PLUGIN_HANDLE_CLICK_FAILED reason=no_settings_widget")
         return False
     
     def handle_drag(self, image_x: float, image_y: float) -> bool:
