@@ -866,5 +866,6 @@ controls without scroll at 2560×1440, scroll still works when small.
 - Added source regression assertions in
   `tests/dataset/test_dual_quad_dataset_studio.py`.
 - Branch: `feature/dataset-studio-verification-views`; see ADR 0020.
-  CI and native GUI acceptance: PENDING. No segmentation GT or trainer
-  support is claimed.
+  Dataset Integrity 48678002366, Phoenix Dataset Handoff 48678002370 and
+  Project Memory Integrity 48678002388: PASSED. Native GUI acceptance is
+  pending. No segmentation GT or trainer support is claimed.
