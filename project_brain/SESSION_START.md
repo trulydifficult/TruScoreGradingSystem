@@ -1,3 +1,11 @@
+
+
+**PR #6 follow-up correction (2026-12-10):** the actual auto-detection
+`run_detection()` path was missing `initialize_dense_paths()` after
+creating YOLO quad annotations. It now initializes the independent editable
+paths before redraw/publication. Detection diagnostics/errors are routed to
+the dedicated Border Detection log file, not terminal output. Regression
+coverage added. CI and native Qt acceptance remain to be verified.
 # NEW SESSION START HERE — TruScore active project state
 
 **Snapshot: 2026-12-11.** Always fetch the latest remote HEAD and CI before work; historical SHAs below identify evidence, not permanent HEAD. PR #1 targets `main` and is not merged. This is the sole current session snapshot; older details live in [history/SESSION_START_ARCHIVE_THROUGH_2026-10-19.md](history/SESSION_START_ARCHIVE_THROUGH_2026-10-19.md) and [HANDOFF.md](HANDOFF.md). Follow this page over older next-step notes.
