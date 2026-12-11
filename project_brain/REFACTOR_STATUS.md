@@ -920,5 +920,6 @@ Historical comparison found active quad editing is the only current
 editable border geometry; the legacy calibration stores rectangles and
 older detection modules are bbox/geometric-fallback systems. No reusable
 dense contour editor was recovered. Existing annotation and data formats
-were not changed. CI pending; UI editor, receipt and model adapters remain
-not implemented.
+were not changed. Head `391c0dad3a3eda51f7c5e1deabd7f93cdf896f97` passed Dataset Integrity 48688001419 (70 tests)
+and Project Memory Integrity 48688001625. UI editor, receipt and model
+adapters remain not implemented.
