@@ -52,6 +52,40 @@ from shared.essentials.button_styles import (
 from modules.dataset_studio.flowlayout import FlowLayout
 from shared.dataset_tools.dataset_analysis import analyze_project_dataset
 
+class DualContourMaskExportWorker(QThread):
+    """Background export of reviewed native-resolution dual-contour masks."""
+    export_completed = pyqtSignal(dict)
+    export_failed = pyqtSignal(str)
+
+    def __init__(self, images, annotation_root, output_dir):
+        super().__init__()
+        self.images = list(images)
+        self.annotation_root = Path(annotation_root)
+        self.output_dir = Path(output_dir)
+        self.logger = setup_truscore_logging(
+            "DatasetStudio.DualContourMaskExport", "dataset_studio.log"
+        )
+
+    def run(self):
+        try:
+            from shared.dataset_tools.dual_contour_mask_export import (
+                discover_reviewed_dual_contour_items,
+                export_reviewed_dual_contour_dataset,
+            )
+            items = discover_reviewed_dual_contour_items(
+                self.images, self.annotation_root
+            )
+            self.logger.info(
+                "Reviewed dual-contour preflight accepted %d of %d images",
+                len(items), len(self.images),
+            )
+            result = export_reviewed_dual_contour_dataset(items, self.output_dir)
+            self.export_completed.emit(result)
+        except Exception as exc:
+            self.logger.exception("Reviewed dual-contour mask export failed")
+            self.export_failed.emit(str(exc))
+
+
 class ConversionWorker(QThread):
     """Background thread for YOLO to COCO conversion to keep UI responsive"""
     progress_updated = pyqtSignal(int)
@@ -2174,6 +2208,53 @@ class TruScoreDatasetFrame(QFrame):
         dest_h_layout.addWidget(browse_dest_btn)
         dest_layout.addLayout(dest_h_layout)
         
+        # Reviewed dense-contour export is a separate path from YOLO bbox COCO.
+        contour_export_frame = QFrame()
+        contour_export_frame.setStyleSheet(f"""
+            QFrame {{
+                background-color: {TruScoreTheme.NEURAL_GRAY};
+                border: 1px solid {TruScoreTheme.QUANTUM_GREEN};
+                border-radius: 8px;
+                margin: 6px 0px;
+                padding: 10px;
+            }}
+        """)
+        contour_export_layout = QVBoxLayout(contour_export_frame)
+        contour_export_title = QLabel("High-Resolution Dual-Contour Segmentation")
+        contour_export_title.setFont(QFont("Permanent Marker", 11))
+        contour_export_title.setStyleSheet(f"color: {TruScoreTheme.QUANTUM_GREEN};")
+        contour_export_layout.addWidget(contour_export_title)
+
+        contour_export_desc = QLabel(
+            "Exports two independent native-resolution masks and COCO instances. "
+            "Every imported image must have complete dense contours and a current "
+            "SHA-bound review receipt. This creates segmentation labels; it does "
+            "not start training or mark the dataset training-ready."
+        )
+        contour_export_desc.setWordWrap(True)
+        contour_export_desc.setStyleSheet(f"color: {TruScoreTheme.GHOST_WHITE};")
+        contour_export_layout.addWidget(contour_export_desc)
+
+        self.export_dual_contour_btn = QPushButton(
+            "Export Reviewed Dual-Contour Masks"
+        )
+        self.export_dual_contour_btn.setFixedHeight(38)
+        self.export_dual_contour_btn.setStyleSheet(get_quantum_button_style())
+        self.export_dual_contour_btn.clicked.connect(
+            self.export_reviewed_dual_contour_masks
+        )
+        contour_export_layout.addWidget(self.export_dual_contour_btn)
+
+        self.dual_contour_export_status_label = QLabel(
+            "No reviewed dual-contour export has been created."
+        )
+        self.dual_contour_export_status_label.setWordWrap(True)
+        self.dual_contour_export_status_label.setStyleSheet(
+            f"color: {TruScoreTheme.GHOST_WHITE};"
+        )
+        contour_export_layout.addWidget(self.dual_contour_export_status_label)
+        export_layout.addWidget(contour_export_frame)
+
         # Training Export Section
         training_export_frame = QFrame()
         training_export_frame.setStyleSheet(f"""
@@ -4266,6 +4347,109 @@ Proceed with export?
             self.logger.exception("Dataset Studio Phoenix handoff failed: %s", exc)
             QMessageBox.critical(self, "Phoenix Handoff Blocked", str(exc))
             return None
+
+    def export_reviewed_dual_contour_masks(self):
+        """Export only complete, currently reviewed dense contours as masks."""
+        from PyQt6.QtWidgets import QFileDialog
+
+        if not getattr(self, "images", None):
+            QMessageBox.warning(
+                self, "No Images", "Import the exact exported card images first."
+            )
+            return
+
+        initial = str(Path.home())
+        if hasattr(self, "export_path_label"):
+            proposed = Path(self.export_path_label.text()).expanduser()
+            if proposed.is_dir():
+                initial = str(proposed)
+        parent = QFileDialog.getExistingDirectory(
+            self, "Choose Parent Folder for New Segmentation Dataset", initial
+        )
+        if not parent:
+            return
+
+        config = getattr(self, "current_config", {})
+        configured_name = (
+            config.get("name") if isinstance(config, dict)
+            else getattr(config, "name", None)
+        )
+        project_name = configured_name or getattr(self, "project_name", "TruScore")
+        safe_name = "".join(
+            character for character in str(project_name)
+            if character.isalnum() or character in "-_"
+        ) or "TruScore"
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        output_dir = Path(parent) / f"{safe_name}_DualContour_{timestamp}"
+        if output_dir.exists():
+            QMessageBox.warning(
+                self, "Dataset Already Exists",
+                f"Refusing to overwrite an existing dataset:\n{output_dir}"
+            )
+            return
+
+        reply = QMessageBox.question(
+            self,
+            "Export Reviewed Segmentation Dataset",
+            f"Validate a current SHA-bound review receipt for every imported image, "
+            f"then create two native-resolution masks per image?\n\n"
+            f"Images: {len(self.images)}\nDestination: {output_dir}\n\n"
+            "This creates segmentation ground truth but does not split the dataset "
+            "or start Phoenix training.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+
+        annotation_root = (
+            Path(__file__).resolve().parents[2] / "shared" / "annotations"
+        )
+        self.export_dual_contour_btn.setEnabled(False)
+        self.dual_contour_export_status_label.setText(
+            "Checking exact image hashes, complete contours and review receipts..."
+        )
+        worker = DualContourMaskExportWorker(
+            self.images, annotation_root, output_dir
+        )
+        worker.export_completed.connect(self._on_dual_contour_export_completed)
+        worker.export_failed.connect(self._on_dual_contour_export_failed)
+        worker.finished.connect(worker.deleteLater)
+        self._dual_contour_export_worker = worker
+        worker.start()
+
+    def _on_dual_contour_export_completed(self, result):
+        self.export_dual_contour_btn.setEnabled(True)
+        output = result["output_dir"]
+        self.dual_contour_export_status_label.setText(
+            f"Exported {result['image_count']} images, "
+            f"{result['mask_count']} masks and "
+            f"{result['annotation_count']} COCO instances. "
+            "Segmentation ground truth: YES. Training-ready: NO."
+        )
+        self.update_status(f"Reviewed dual-contour dataset exported: {output}")
+        QMessageBox.information(
+            self,
+            "Dual-Contour Export Complete",
+            f"Images: {result['image_count']}\n"
+            f"Binary masks: {result['mask_count']}\n"
+            f"COCO instances: {result['annotation_count']}\n\n"
+            f"Dataset: {output}\n\n"
+            "The output contains reviewed segmentation ground truth. "
+            "Train/validation/test splitting and Phoenix training are not "
+            "yet connected to this export.",
+        )
+        self._dual_contour_export_worker = None
+
+    def _on_dual_contour_export_failed(self, message):
+        self.export_dual_contour_btn.setEnabled(True)
+        self.dual_contour_export_status_label.setText(
+            f"Export blocked: {message}"
+        )
+        QMessageBox.warning(
+            self, "Dual-Contour Export Blocked",
+            f"No dataset was published.\n\n{message}"
+        )
+        self._dual_contour_export_worker = None
 
     def export_to_trainer(self):
         """Open the validated dataset in the existing standalone Phoenix Trainer."""
