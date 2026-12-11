@@ -123,6 +123,15 @@ def _point_in_polygon(point, polygon) -> bool:
         j = i
     return inside
 
+def _closed_paths_intersect(first, second) -> bool:
+    for i, a in enumerate(first):
+        b = first[(i + 1) % len(first)]
+        for j, c in enumerate(second):
+            d = second[(j + 1) % len(second)]
+            if _segments_intersect(a, b, c, d):
+                return True
+    return False
+
 
 def _validate_side_arcs(contour: dict, count: int) -> None:
     corners = contour.get("corners")
@@ -257,7 +266,9 @@ def validate_dual_contour_record(record: Any, image_path: str | Path) -> dict:
     ]
     outer, graphic = validated
     if outer["status"] == "complete" and graphic["status"] == "complete":
-        if not all(_point_in_polygon(point, outer["vertices"]) for point in graphic["vertices"]):
+        if (_closed_paths_intersect(outer["vertices"], graphic["vertices"])
+                or not all(_point_in_polygon(point, outer["vertices"])
+                           for point in graphic["vertices"])):
             raise DualContourError("Graphic contour must lie strictly inside the physical card contour")
 
     if record.get("segmentation_ground_truth") is not False:
