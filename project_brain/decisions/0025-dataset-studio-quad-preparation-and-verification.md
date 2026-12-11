@@ -19,7 +19,10 @@ human review before mask export.
 ### Labels tab preparation
 
 - Importing matching `dual_contour_proposal_v1` JSON labels triggers a
-  background Dataset Studio worker for the currently loaded images.
+  background Dataset Studio worker for the currently loaded images. Importing
+  images after labels, or selecting the contour pipeline after both data sets
+  are loaded, also starts preparation. A new import during an active worker
+  schedules a follow-up pass using the latest image/label set.
 - The worker indexes imported proposal JSON once by case-folded image stem,
   rejects duplicate/ambiguous matches, and validates the exact exported image
   filename, dimensions, SHA-256 and both source quads before conversion.
