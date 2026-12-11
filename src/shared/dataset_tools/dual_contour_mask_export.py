@@ -8,6 +8,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import shutil
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -165,3 +168,177 @@ def build_reviewed_dual_contour_instances(
             "segmentation_ground_truth": True,
         },
     }
+
+
+def export_reviewed_dual_contour_dataset(items, output_dir: str | Path) -> dict:
+    """Publish a self-contained immutable COCO dataset from reviewed sidecars.
+
+    Each item is a mapping with candidate and review_record. Images are copied
+    byte-for-byte; two binary PNG masks are written per image and the COCO JSON
+    contains the corresponding independent polygon instances. Existing
+    destination directories are never overwritten. Work is staged in a hidden
+    sibling directory and published by one directory rename.
+    """
+    if not isinstance(items, (list, tuple)) or not items:
+        raise DualContourMaskExportError("At least one reviewed image is required")
+    destination = Path(output_dir).expanduser().resolve()
+    if not destination.name or destination == destination.parent:
+        raise DualContourMaskExportError("A dedicated dataset output directory is required")
+
+    # Preflight every receipt and reject ambiguous filenames before creating
+    # output. This pass holds no full-resolution masks in memory.
+    seen_names = set()
+    for index, item in enumerate(items):
+        if not isinstance(item, dict) or set(item) != {"candidate", "review_record"}:
+            raise DualContourMaskExportError(
+                f"Dataset item {index} must contain candidate and review_record"
+            )
+        candidate = item["candidate"]
+        if not isinstance(candidate, dict) or candidate.get("kind") != "dual_contour_v1":
+            raise DualContourMaskExportError(
+                f"Dataset item {index} is not a dual_contour_v1 sidecar"
+            )
+        try:
+            spec = validate_attestation(item["review_record"], candidate)
+            record = load_dual_contour_record(spec["annotation_path"], spec["image_path"])
+        except (AnnotationReviewError, DualContourError, OSError, ValueError) as exc:
+            raise DualContourMaskExportError(
+                f"Dataset item {index} failed reviewed-source preflight: {exc}"
+            ) from exc
+        if not record["geometry_complete"]:
+            raise DualContourMaskExportError(
+                f"Dataset item {index} does not contain both complete contours"
+            )
+        name_key = spec["image_path"].name.casefold()
+        if name_key in seen_names:
+            raise DualContourMaskExportError(
+                f"Duplicate exported image filename in dataset: {spec['image_path'].name}"
+            )
+        seen_names.add(name_key)
+
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = destination.parent / ("." + destination.name + ".publish.lock")
+    try:
+        lock_stream = lock_path.open("x", encoding="utf-8")
+    except FileExistsError as exc:
+        raise DualContourMaskExportError(
+            f"Another dataset publication is active or a stale lock exists: {lock_path}"
+        ) from exc
+
+    staging = None
+    try:
+        if destination.exists():
+            raise DualContourMaskExportError(
+                f"Refusing to overwrite an existing dataset: {destination}"
+            )
+        staging = Path(tempfile.mkdtemp(
+            prefix="." + destination.name + ".staging-",
+            dir=str(destination.parent),
+        ))
+        images_dir = staging / "images"
+        outer_masks_dir = staging / "masks" / "outer_border"
+        graphic_masks_dir = staging / "masks" / "graphic_border"
+        images_dir.mkdir(parents=True)
+        outer_masks_dir.mkdir(parents=True)
+        graphic_masks_dir.mkdir(parents=True)
+
+        coco_images = []
+        coco_annotations = []
+        mask_manifest = []
+        categories = [
+            {"id": 1, "name": "outer_border", "supercategory": "card_border"},
+            {"id": 2, "name": "graphic_border", "supercategory": "card_border"},
+        ]
+
+        for index, item in enumerate(items, start=1):
+            fragment = build_reviewed_dual_contour_instances(
+                item["candidate"], item["review_record"],
+                image_id=index, annotation_id_start=(index - 1) * 2 + 1,
+            )
+            image_name = fragment["image"]["file_name"]
+            source_image = Path(item["candidate"]["image_path"]).resolve(strict=True)
+            copied_image = images_dir / image_name
+            shutil.copy2(source_image, copied_image)
+            copied_digest = hashlib.sha256(copied_image.read_bytes()).hexdigest()
+            if copied_digest != fragment["image"]["sha256"]:
+                raise DualContourMaskExportError(
+                    f"Exported image changed during publication: {image_name}"
+                )
+
+            mask_paths = {}
+            for component, mask, target_dir in (
+                ("outer_border", fragment["masks"]["outer_border"], outer_masks_dir),
+                ("graphic_border", fragment["masks"]["graphic_border"], graphic_masks_dir),
+            ):
+                mask_name = image_name + ".png"
+                mask_path = target_dir / mask_name
+                mask.save(mask_path, format="PNG", optimize=False)
+                mask_paths[component] = str(mask_path.relative_to(staging))
+
+            image_record = dict(fragment["image"])
+            image_record["file_name"] = str(Path("images") / image_name)
+            coco_images.append(image_record)
+            coco_annotations.extend(fragment["annotations"])
+            mask_manifest.append({
+                "image_id": index,
+                "image_file": image_record["file_name"],
+                "masks": mask_paths,
+                "annotation_sha256": fragment["provenance"]["annotation_sha256"],
+                "review_record_sha256": fragment["provenance"]["review_record_sha256"],
+            })
+
+        coco = {
+            "info": {
+                "description": "TruScore reviewed dual-contour segmentation dataset",
+                "version": "1.0",
+                "source_schema": "dual_contour_v1",
+                "annotation_geometry": "reviewed_native_pixel_contours",
+                "mask_rasterization": "Pillow polygon fill at native resolution with rounded source vertices",
+                "segmentation_ground_truth": True,
+                "training_ready": False,
+            },
+            "licenses": [],
+            "images": coco_images,
+            "annotations": coco_annotations,
+            "categories": categories,
+        }
+        annotation_path = staging / "annotations.json"
+        annotation_path.write_text(
+            json.dumps(coco, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+        (staging / "mask_manifest.json").write_text(
+            json.dumps(mask_manifest, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        annotation_digest = hashlib.sha256(annotation_path.read_bytes()).hexdigest()
+
+        if destination.exists():
+            raise DualContourMaskExportError(
+                f"Refusing to overwrite an existing dataset: {destination}"
+            )
+        os.rename(staging, destination)
+        staging = None
+        return {
+            "output_dir": destination,
+            "annotation_file": destination / "annotations.json",
+            "image_count": len(coco_images),
+            "annotation_count": len(coco_annotations),
+            "mask_count": len(mask_manifest) * 2,
+            "annotations_sha256": annotation_digest,
+            "segmentation_ground_truth": True,
+            "training_ready": False,
+        }
+    except DualContourMaskExportError:
+        raise
+    except Exception as exc:
+        raise DualContourMaskExportError(
+            f"Could not publish reviewed dual-contour dataset: {exc}"
+        ) from exc
+    finally:
+        if staging is not None:
+            shutil.rmtree(staging, ignore_errors=True)
+        lock_stream.close()
+        try:
+            lock_path.unlink()
+        except FileNotFoundError:
+            pass
