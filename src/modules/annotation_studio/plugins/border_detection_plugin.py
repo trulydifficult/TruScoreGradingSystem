@@ -2865,6 +2865,98 @@ class BorderDetectionPlugin(BaseAnnotationPlugin):
             return self.settings_widget.has_annotations()
         return False
     
+    def _restore_saved_card_annotations(self, image_path: str, image_data: np.ndarray) -> bool:
+        """Restore this card's saved quad and dense contours before considering YOLO."""
+        source = Path(image_path)
+        root = Path(__file__).resolve().parents[3] / "shared" / "annotations"
+        proposal_path = root / "dual_contour_proposals" / f"{source.stem}.json"
+        if not proposal_path.is_file():
+            return False
+
+        import hashlib
+        proposal = json.loads(proposal_path.read_text(encoding="utf-8"))
+        source_sha = hashlib.sha256(source.read_bytes()).hexdigest()
+        expected_source_sha = proposal.get("source_image_sha256") or proposal.get("image_sha256")
+        if source_sha != expected_source_sha:
+            raise ValueError("Saved proposal belongs to a different source image; automatic YOLO replacement was paused")
+
+        from shared.dataset_tools.annotation_export_paths import resolve_exported_image_path
+        exported = resolve_exported_image_path(root, source.name)
+        combined_label = root / "combined_dual_class" / "labels" / f"{source.stem}.txt"
+        if not exported.is_file() or not combined_label.is_file():
+            raise ValueError("Saved proposal exists, but its matching exported image or combined labels are missing")
+
+        self.load_existing_labels(
+            exported, image_data, combined_label,
+            proposal_path=proposal_path, external_label_mode=False,
+        )
+        widget = self.settings_widget
+        widget.current_image_path = str(source)
+        widget.external_label_mode = False
+        if hasattr(widget, "run_detection_btn"):
+            widget.run_detection_btn.setEnabled(True)
+
+        # Dense contours are immutable revisions. Select the newest revision
+        # matching both the exact source scan and exact exported JPEG.
+        sidecar_dir = root / "dual_contour_ground_truth"
+        candidates = sorted(
+            sidecar_dir.glob(f"{source.stem}.*.json") if sidecar_dir.is_dir() else (),
+            key=lambda item: item.stat().st_mtime_ns,
+            reverse=True,
+        )
+        expected_image_sha = proposal.get("image_sha256")
+        restored_sidecar = None
+        for candidate in candidates:
+            try:
+                raw = json.loads(candidate.read_text(encoding="utf-8"))
+                if (raw.get("source_image_sha256") != expected_source_sha
+                        or raw.get("image_sha256") != expected_image_sha):
+                    continue
+                from shared.dataset_tools.dual_contour_ground_truth import load_dual_contour_record
+                load_dual_contour_record(candidate, exported)
+                paths = {}
+                height, width = image_data.shape[:2]
+                for contour in raw["contours"]:
+                    class_id = contour["class_id"]
+                    paths[class_id] = EditableContourPath(
+                        width=width,
+                        height=height,
+                        vertices=[tuple(point) for point in contour["vertices"]],
+                        corners=contour["corners"],
+                        name=contour["name"],
+                        class_id=class_id,
+                        initialization_source=contour["initialization_source"],
+                        human_reviewed=contour["human_reviewed"],
+                    )
+                if set(paths) != {0, 1}:
+                    raise ValueError("Saved dense contour sidecar does not contain both border classes")
+                widget.dense_paths = paths
+                widget._dense_path_source_quads = {
+                    ann.class_id: tuple(
+                        tuple(float(value) for value in point)
+                        for point in ann.vertices
+                    )
+                    for ann in widget.annotations
+                }
+                widget._dense_paths_dirty = False
+                widget._bump_annotation_version()
+                widget.update_visualization(force_redraw=True)
+                restored_sidecar = candidate
+                break
+            except Exception as exc:
+                self.logger.warning("Skipped unusable dense contour revision %s: %s", candidate, exc)
+
+        self.logger.info(
+            "Restored saved annotation card %s; dense_sidecar=%s",
+            source.name, restored_sidecar.name if restored_sidecar else "none",
+        )
+        if hasattr(widget, "status_label"):
+            widget.status_label.setText(
+                "Saved borders and dense contours restored"
+                if restored_sidecar else "Saved borders restored; no dense contour revision yet"
+            )
+        return True
+
     def on_image_changed(self, image_path: str, image_data: np.ndarray):
         """Queue inference only for fresh-detection batches, not imported labels."""
         self.logger.info(f"on_image_changed called with image: {image_path}")
@@ -2882,6 +2974,14 @@ class BorderDetectionPlugin(BaseAnnotationPlugin):
             widget.external_label_mode = True
             if hasattr(widget, "run_detection_btn"):
                 widget.run_detection_btn.setEnabled(False)
+            return
+        try:
+            if self._restore_saved_card_annotations(image_path, image_data):
+                return
+        except Exception as exc:
+            self.logger.error("Saved annotations could not be restored for %s: %s", image_path, exc)
+            if hasattr(widget, "status_label"):
+                widget.status_label.setText("Saved annotation restore failed; automatic YOLO replacement paused")
             return
         widget.external_label_mode = False
         if hasattr(widget, "run_detection_btn"):
@@ -2966,7 +3066,7 @@ class BorderDetectionPlugin(BaseAnnotationPlugin):
             "image_path": exported,
         }
 
-    def load_existing_labels(self, image_path, image_data, label_path, proposal_path=None):
+    def load_existing_labels(self, image_path, image_data, label_path, proposal_path=None, *, external_label_mode: bool = True):
         """Populate two REAL editable quads from existing YOLO labels, without AI."""
         from modules.annotation_studio.existing_label_sessions import parse_combined_yolo
         import hashlib
@@ -3002,7 +3102,7 @@ class BorderDetectionPlugin(BaseAnnotationPlugin):
 
         widget._auto_request_token = getattr(widget, "_auto_request_token", 0) + 1
         widget._completed_detection_token = widget._auto_request_token
-        widget.external_label_mode = True
+        widget.external_label_mode = external_label_mode
         self.current_image = image_data
         widget.current_image = image_data
         widget.current_image_path = str(image_path)
@@ -3016,10 +3116,12 @@ class BorderDetectionPlugin(BaseAnnotationPlugin):
         widget.dragging_border = False
         widget.dragging_dense_vertex = None
         if hasattr(widget, "run_detection_btn"):
-            widget.run_detection_btn.setEnabled(False)
+            widget.run_detection_btn.setEnabled(not external_label_mode)
         if hasattr(widget, "status_label"):
             widget.status_label.setText(
                 "Existing labels loaded: outer + graphic (YOLO disabled)"
+                if external_label_mode else
+                "Saved border annotations restored"
             )
         widget._bump_annotation_version()
         widget.update_visualization()
