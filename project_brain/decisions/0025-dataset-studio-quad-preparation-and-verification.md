@@ -1,7 +1,7 @@
 # ADR 0025 — Dataset Studio quad preparation and verification review
 
 Date: 2026-12-11
-Status: IMPLEMENTED; CI VERIFIED AT PR #6 HEAD 2f0795b; NATIVE OPERATOR ACCEPTANCE PENDING
+Status: SUPERSEDED BY ADR 0026 (2026-12-11); retained as historical record of the initial automatic-preparation design
 Follows: ADR 0020, ADR 0021, ADR 0023 and ADR 0024
 Traceability: BORDER-01, DATASET-SEG-01, FACT-01, FACT-02
 
