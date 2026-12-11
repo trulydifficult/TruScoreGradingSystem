@@ -1338,6 +1338,9 @@ class ModularAnnotationStudio(QMainWindow):
             self.image_label.setPixmap(scaled_pixmap)
             
         except Exception as e:
+            diagnostics = self._get_border_diagnostics_logger()
+            if diagnostics:
+                diagnostics.exception("STUDIO_QUICK_REDRAW_FAILED")
             self.logger.error(f"Quick redraw error: {e}")
     
     def display_current_image(self):
@@ -2327,6 +2330,9 @@ class ModularAnnotationStudio(QMainWindow):
                 self.update_magnifier(canvas_x, canvas_y)
 
         except Exception as e:
+            diagnostics = self._get_border_diagnostics_logger()
+            if diagnostics:
+                diagnostics.exception("STUDIO_MOUSE_MOVE_FAILED")
             self.logger.error(f"Mouse move handling failed: {e}")
 
     def on_image_mouse_release(self, event):
@@ -2373,6 +2379,9 @@ class ModularAnnotationStudio(QMainWindow):
                 self._magnifier_locked_center = None
 
         except Exception as e:
+            diagnostics = self._get_border_diagnostics_logger()
+            if diagnostics:
+                diagnostics.exception("STUDIO_MOUSE_RELEASE_FAILED")
             self.logger.error(f"Mouse release handling failed: {e}")
 
     def on_plugin_selected(self, plugin_name):
