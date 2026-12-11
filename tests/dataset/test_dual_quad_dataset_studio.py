@@ -164,6 +164,8 @@ def test_dual_contour_conversion_is_explicitly_operator_initiated():
     assert "dual_quad_preparation_status_label" in dataset
     assert "preparation_completed.connect" in dataset
     assert "class DualContourMaskPreviewWorker(QThread)" in dataset
+    assert 'self.generate_dual_masks_btn.setEnabled(False)' in dataset
+    assert 'summary.get("generated", 0) + summary.get("existing", 0) > 0' in dataset
 
 
 def test_label_analysis_marks_quad_distinct_from_coco():
