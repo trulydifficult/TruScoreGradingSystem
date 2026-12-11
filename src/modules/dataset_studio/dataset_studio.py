@@ -717,6 +717,8 @@ class TruScoreDatasetFrame(QFrame):
                 
                 # Auto-save project after initial configuration
                 self.save_project_progress()
+                # Project selection may happen after images and labels were loaded.
+                self._start_dual_quad_preparation()
             else:
                 self.current_pipeline = None
                 print("No pipeline configuration available")
