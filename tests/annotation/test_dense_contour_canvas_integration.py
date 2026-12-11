@@ -318,7 +318,7 @@ def test_space_export_persists_dense_contours_before_returning_success():
         PLUGIN.read_text(encoding="utf-8"), methods["auto_create_training_labels"]
     )
     assert "self._sync_dense_paths_from_quad_edits()" in source
-    assert "if save_dense:" in source
+    assert "if save_dense and self._dense_paths_dirty:" in source
     assert "self._write_dense_contour_sidecar(notify=False)" in source
     assert source.index("os.replace(temp, output)") < source.index("_write_dense_contour_sidecar")
 
