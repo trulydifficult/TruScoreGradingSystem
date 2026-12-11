@@ -668,6 +668,7 @@ class BorderDetectionSettingsWidget(QWidget):
             return annotated_image
             
         except Exception as e:
+            self.diagnostics_logger.exception("OVERLAY_RENDER_FAILED")
             self.logger.error(f"draw_overlay failed: {e}")
             return image
 
@@ -676,6 +677,10 @@ class BorderDetectionSettingsWidget(QWidget):
         try:
             # Prevent infinite loops - CRITICAL
             if hasattr(self, '_updating_visualization') and self._updating_visualization:
+                if force_redraw:
+                    self.diagnostics_logger.warning(
+                        "REDRAW_SKIPPED reason=reentrant_update force_redraw=True"
+                    )
                 return
 
             self._updating_visualization = True
@@ -2025,6 +2030,7 @@ class BorderDetectionSettingsWidget(QWidget):
 
         except Exception as e:
             import traceback
+            self.diagnostics_logger.exception("CANVAS_CLICK_FAILED")
             self.logger.error(f"Canvas click error: {e}")
             self.logger.error(f"Traceback: {traceback.format_exc()}")
             return False
