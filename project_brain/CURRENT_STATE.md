@@ -1,3 +1,14 @@
+## 2026-12-11 — Border Detection interaction diagnostics (PR #6)
+
+The repeated Insert Vertex failure is not yet explained by existing logs.
+A file-only diagnostic logger writes to
+`src/Logs/border_detection_debug.log`. It records Studio mouse dispatch
+and forced-redraw decisions, plus plugin mode changes, dense-path
+initialization, overlay state and insertion decisions. It does not attach a
+console handler. The magnifier viewport, pixel crop, crosshair and live
+precision-target behavior are deliberately untouched. Native Qt retest must
+capture a mode switch and a click before a behavioral fix is selected.
+
 ## 2026-12-11 — Dense contour redraw and insertion correction (PR #6)
 
 Operator testing found that switching to Insert Vertex did not make the
