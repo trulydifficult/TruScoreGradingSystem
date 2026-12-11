@@ -934,3 +934,8 @@ movement, safe intermediate removal, nearest vertex/segment queries and
 component serialization. Semantic corner indices and side arcs remain
 stable; invalid edits roll back; successful edits clear `human_reviewed`.
 See ADR 0022. Qt canvas controls/overlays and sidecar writing remain pending.
+
+
+Gate 2a source/test head `6e3d5192907a83ff93de79f8ea3dfa163b1be70f` passed Dataset Integrity 48688655794
+(78 tests) and Project Memory Integrity 48688655817. Native Qt editor
+integration remains pending.
