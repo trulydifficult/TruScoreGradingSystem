@@ -280,3 +280,17 @@ def test_quad_conversion_is_idempotent_and_preserves_existing_dense_sidecar(tmp_
     assert second["path"] == first["path"]
     assert second["path"].read_bytes() == before
     assert len(list(output_dir.glob("*.json"))) == 1
+
+
+
+def test_verification_requires_explicit_sha_bound_review_before_mask_export():
+    dataset = STUDIO.read_text(encoding="utf-8")
+    review = (ROOT / "src/shared/dataset_tools/annotation_review.py").read_text(encoding="utf-8")
+    assert "REVIEW & APPROVE BOTH CONTOURS" in dataset
+    assert "save_attestation(" in dataset
+    assert '("outer_border", "graphic_border")' in dataset
+    assert "inspect_candidate(candidate)" in dataset
+    assert "validate_attestation(receipt, candidate)" in dataset
+    assert "annotation_review_v1" in review
+    assert "HUMAN REVIEW REQUIRED" in dataset
+    assert "Prepared:" in dataset
