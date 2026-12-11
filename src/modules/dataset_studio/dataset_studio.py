@@ -3099,6 +3099,15 @@ class TruScoreDatasetFrame(QFrame):
                 "Dual-contour preparation deferred: import the matching exported images first"
             )
             return
+        if not getattr(self, "imported_labels", None):
+            if hasattr(self, "dual_quad_preparation_status_label"):
+                self.dual_quad_preparation_status_label.setText(
+                    "Dual-contour preparation: waiting for quad proposal labels."
+                )
+            self.logger.info(
+                "Dual-contour preparation deferred: import the quad proposal labels first"
+            )
+            return
         worker = getattr(self, "dual_quad_preparation_worker", None)
         if worker is not None and worker.isRunning():
             self._dual_quad_preparation_rerun_requested = True
