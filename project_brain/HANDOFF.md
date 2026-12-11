@@ -2290,3 +2290,7 @@ Operator confirmed explicit Labels conversion and mask generation succeeded. Nat
 
 ### Native Verification acceptance — 2026-12-11
 Operator tested 50 images and labels, confirmed existing masks rediscovered after restart without conversion or generation, detail opacity and preview working, grid mask overlays visible at default 50%. Initial grid slider was compressed by header layout. Commit 2973010 moved opacity to a separate row within the header; operator confirmed the fix worked. Native visual acceptance of the requested controls is complete. Pixel-level alignment regression, stale-mask hash binding and latest CI evidence remain outstanding. Next priority: review/approval and dataset export to Phoenix, followed by actual corpus training. No corpus training claimed.
+
+
+### Dataset-wide approval and exclusion — 2026-12-11
+Operator requested one approval for all included prepared cards, with opt-in exclusion in the Verification header. Commits fe8af46, 2463897 and 79c302f implement batch approval, membership-bound export gating, non-destructive exclusion, project exclusion-path serialization, restore-all and stale queue guards. All five CI workflows passed at 79c302f. Native GUI behavior, project reload through the enterprise loader, mask content freshness and actual corpus export remain unverified. Approval is session-local; original images, sidecars and masks are retained. Next: native acceptance on a small subset, including exclusion, restore, restart and export. No training claimed.
