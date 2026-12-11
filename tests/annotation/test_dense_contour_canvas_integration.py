@@ -6,6 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 PLUGIN = ROOT / "src/modules/annotation_studio/plugins/border_detection_plugin.py"
+STUDIO = ROOT / "src/modules/annotation_studio/modular_annotation_studio.py"
 
 
 def _widget_methods():
@@ -141,3 +142,53 @@ def test_dense_edit_overlay_draws_high_contrast_handles_for_selected_path():
     assert "draw_dense_vertex_handles" in overlay
     assert "radius = 10 if is_corner else 7" in handles
     assert "dark halo" in handles.lower()
+
+
+
+def test_border_diagnostics_logger_writes_only_to_its_own_file():
+    tree = ast.parse(PLUGIN.read_text(encoding="utf-8"))
+    helper = next(
+        node for node in tree.body
+        if isinstance(node, ast.FunctionDef) and node.name == "_border_diagnostics_logger"
+    )
+    source = ast.get_source_segment(PLUGIN.read_text(encoding="utf-8"), helper)
+    assert "logging.FileHandler" in source
+    assert "propagate = False" in source
+    assert "border_detection_debug.log" in source
+    assert "StreamHandler" not in source
+
+
+def test_studio_records_border_mouse_dispatch_to_dedicated_logger():
+    tree = ast.parse(STUDIO.read_text(encoding="utf-8"))
+    studio = next(
+        node for node in tree.body
+        if isinstance(node, ast.ClassDef) and node.name == "ModularAnnotationStudio"
+    )
+    methods = {
+        node.name: node for node in studio.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    }
+    source = ast.get_source_segment(
+        STUDIO.read_text(encoding="utf-8"), methods["on_image_mouse_press"]
+    )
+    assert "_get_border_diagnostics_logger" in source
+    assert "STUDIO_MOUSE_PRESS" in source
+    assert "STUDIO_CLICK_DISPATCH_RESULT" in source
+
+
+def test_plugin_records_dense_mode_overlay_and_insert_decisions():
+    methods = _widget_methods()
+    mode_source = ast.get_source_segment(
+        PLUGIN.read_text(encoding="utf-8"), methods["set_dense_edit_mode"]
+    )
+    overlay_source = ast.get_source_segment(
+        PLUGIN.read_text(encoding="utf-8"), methods["draw_overlay"]
+    )
+    click_source = ast.get_source_segment(
+        PLUGIN.read_text(encoding="utf-8"), methods["on_canvas_click"]
+    )
+    assert "DENSE_MODE_CHANGED" in mode_source
+    assert "OVERLAY_STATE" in overlay_source
+    assert "INSERT_NEAREST_SEGMENT" in click_source
+    assert "INSERT_REJECTED" in click_source
+    assert "INSERT_SUCCEEDED" in click_source
