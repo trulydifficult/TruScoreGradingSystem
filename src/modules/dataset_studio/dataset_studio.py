@@ -1375,7 +1375,7 @@ class TruScoreDatasetFrame(QFrame):
                 if quad_file is not None:
                     record = load_dual_quad_label(quad_file, image_path)
                     self._draw_dual_quad_overlay(
-                        pixmap, record, target_size, display_line_width=1.5
+                        pixmap, record, target_size, display_line_width=1.0
                     )
             except (OSError, ValueError) as error:
                 self.logger.warning("Thumbnail source annotation unavailable for %s: %s",
