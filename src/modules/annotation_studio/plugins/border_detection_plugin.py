@@ -798,7 +798,7 @@ class BorderDetectionSettingsWidget(QWidget):
                 dense_path.vertices
                 if getattr(self, "dense_edit_mode", "off") != "off" and dense_path is not None
                 else getattr(annotation, "vertices", None)
-            ))
+            )
             if visible_vertices:
                 poly = np.rint(np.asarray(visible_vertices) * zoom_factor).astype(np.int32)
                 cv2.polylines(image, [poly], True, color, thickness)
