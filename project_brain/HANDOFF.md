@@ -2121,3 +2121,12 @@ after frame borders and margins and scales to the label's contents rectangle.
 
 No source geometry, image, JSON, proposal, or label was modified. CI and
 operator retest of this latest patch are pending.
+
+
+Latest visual patch/test head
+`8fd7c1d7ac0464766a47161176d17da1e899153e` passed all three workflows:
+Dataset Integrity 48684064789, Phoenix Dataset Handoff 48684064662, and
+Project Memory Integrity 48684064708. The first test run caught an obsolete
+source-string assertion after consolidating polygon drawing into a shared
+renderer; the assertion was updated to test the shared method, and the latest
+run is green. Operator must retest the visual change in Qt.
