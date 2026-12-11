@@ -347,7 +347,7 @@ def export_reviewed_dual_contour_dataset(items, output_dir: str | Path) -> dict:
         # Keep the COCO summary aligned with the authoritative dataset contract.
         coco["info"]["training_ready"] = split_manifest is not None
         annotation_path.write_text(
-            json.dumps(coco, indent=2, sort_keys=True) + "\\n",
+            json.dumps(coco, indent=2, sort_keys=True) + "\n",
             encoding="utf-8",
         )
         annotation_digest = hashlib.sha256(annotation_path.read_bytes()).hexdigest()
