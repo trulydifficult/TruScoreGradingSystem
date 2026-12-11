@@ -82,3 +82,13 @@ source annotations and a generated-mask pane with an independent Mask 1/2
 selector. The latter truthfully says NOT GENERATED; no synthetic masks,
 bbox conversion, trainer or Phoenix changes were introduced. Source
 regression test added. CI and native GUI acceptance are pending.
+
+
+### Latest operator visual feedback — 2026-12-10
+
+Latest screenshot: remove gaps between verification cards, use the available
+cell width rather than leaving extra internal padding, and reduce contour
+weight further. Latest patch sets Verification FlowLayout spacing to zero,
+fills the 57px usable width of each 65px cell, restores image height to 81px,
+and reduces cyan/magenta strokes to 1.0px grid / 1.25px preview with a subtle
+dark under-stroke. CI and operator retest pending.
