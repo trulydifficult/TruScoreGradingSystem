@@ -2074,11 +2074,12 @@ class TruScoreDatasetFrame(QFrame):
                 border-radius: 8px;
             }}
         """)
-        header_frame.setFixedHeight(50)
+        header_frame.setMinimumHeight(90)
         layout.addWidget(header_frame)
         
-        header_layout = QHBoxLayout(header_frame)
+        header_layout = QVBoxLayout(header_frame)
         header_layout.setContentsMargins(10, 5, 10, 5)
+        header_layout.setSpacing(4)
         
         # Title
         title_label = QLabel("Image/Label Verification")
@@ -2086,10 +2087,11 @@ class TruScoreDatasetFrame(QFrame):
         title_label.setStyleSheet(f"color: {TruScoreTheme.NEON_CYAN};")
         header_layout.addWidget(title_label)
         
-        header_layout.addStretch()
+        controls = QHBoxLayout()
+        header_layout.addLayout(controls)
         
         # One global selector governs every thumbnail.
-        header_layout.addWidget(QLabel("Thumbnail view:"))
+        controls.addWidget(QLabel("Thumbnail view:"))
         self.verification_grid_view_combo = QComboBox()
         self.verification_grid_view_combo.addItems([
             "Original Annotations",
@@ -2104,20 +2106,29 @@ class TruScoreDatasetFrame(QFrame):
         self.verification_grid_view_combo.currentIndexChanged.connect(
             self.set_verification_grid_view
         )
-        header_layout.addWidget(self.verification_grid_view_combo)
-        header_layout.addWidget(QLabel("Opacity:"))
+        controls.addWidget(self.verification_grid_view_combo)
+        opacity_row = QHBoxLayout()
+        opacity_row.addWidget(QLabel("Opacity:"))
         self.verification_grid_opacity = QSlider(Qt.Orientation.Horizontal)
         self.verification_grid_opacity.setRange(0, 100)
         self.verification_grid_opacity.setValue(50)
         self.verification_grid_opacity.setEnabled(False)
         self.verification_grid_opacity.valueChanged.connect(self._verification_grid_opacity_changed)
-        header_layout.addWidget(self.verification_grid_opacity)
+        self.verification_grid_opacity.setMinimumWidth(120)
+        opacity_row.addWidget(self.verification_grid_opacity, 1)
+        opacity_value = QLabel("50%")
+        opacity_value.setMinimumWidth(38)
+        self.verification_grid_opacity.valueChanged.connect(
+            lambda value: opacity_value.setText(f"{value}%"))
+        opacity_row.addWidget(opacity_value)
+        header_layout.addLayout(opacity_row)
 
         # Status info
         self.verification_status_label = QLabel("No matches to verify")
-        self.verification_status_label.setFont(QFont("Permanent Marker", 12))
+        self.verification_status_label.setFont(QFont("Arial", 10))
+        self.verification_status_label.setWordWrap(True)
         self.verification_status_label.setStyleSheet(f"color: {TruScoreTheme.GHOST_WHITE};")
-        header_layout.addWidget(self.verification_status_label)
+        controls.addWidget(self.verification_status_label, 1)
 
     def setup_verification_flow_grid(self, layout):
         """Setup verification FlowLayout grid - like Images tab but for verification"""
