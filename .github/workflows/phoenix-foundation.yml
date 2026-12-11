@@ -32,7 +32,9 @@ jobs:
             src/modules/main_window/main_window.py
             src/shared/essentials
             scripts/verify_phoenix_backend.py
-            scripts/create_phoenix_vit_smoke_dataset.py
+            scripts/create_phoenix_vit_smoke_dataset.py \
+            scripts/verify_dual_contour_trainer.py
+            scripts/verify_dual_contour_trainer.py
             tests/phoenix
             tests/fixtures/detectron2/coco_20_image_test.zip
             20image/yolo
