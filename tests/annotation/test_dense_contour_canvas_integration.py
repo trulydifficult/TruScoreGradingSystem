@@ -68,7 +68,9 @@ def test_dense_sidecar_is_hash_bound_immutable_and_never_training_ready():
     assert "image_sha256" in save_source
     assert "segmentation_ground_truth" in save_source
     assert "training_ready" in save_source
-    assert 'output_path.open("x"' in save_source
+    assert "NamedTemporaryFile" in save_source
+    assert "os.link(temporary_path, output_path)" in save_source
+    assert "os.replace" not in save_source
     assert "dual_contour_ground_truth" in save_source
 
 
