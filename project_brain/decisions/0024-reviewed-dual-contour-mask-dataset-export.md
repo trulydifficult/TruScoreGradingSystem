@@ -63,13 +63,14 @@ rejection and no-overwrite behavior. The Dataset Studio export action and
 background worker are source-wired; native Qt acceptance and real
 operator-reviewed corpus export remain pending.
 
-A newly confirmed blocker for safe splitting: the current dense sidecar writer
-sets physical_card_id to null, and the validator permits that. Before any
-train/validation/test split, the operator must have a reliable way to assign
-the same physical-card ID to front and back images. Never infer this from
-filenames or use image-level random splitting. Verification-tab mask display,
-grouped splitting, the real high-resolution RGB trainer and held-out boundary
-metrics remain pending.
+A newly confirmed requirement for safe splitting: derive identity only from
+the operator-confirmed exact six-digit `_a`/`_b` filename convention. The
+strict parser and sidecar/export checks are implemented. Legacy/nonmatching
+names may still be annotated/exported but have no derived ID and must be
+rejected by the future splitter unless explicitly identified. Never use
+image-level random splitting. Verification-tab mask display, grouped
+splitting, the real high-resolution RGB trainer and held-out boundary metrics
+remain pending.
 
 ## Physical-card identity follow-up
 
