@@ -2100,3 +2100,24 @@ The earlier Dataset Integrity failure was on the prior head
 `6a97b04`; its source assertion was corrected and the newer run passed.
 CI verifies source contracts and integration integrity only. Native Qt
 layout/interaction acceptance is still required. PR #3 remains draft.
+
+
+## 2026-12-10 — Dataset Studio operator feedback and legibility patch
+
+Operator confirmed that renaming exported images away from their original
+basenames broke source JSON pairing; restoring original names yielded 25/25
+recognized labels and restored contours in both Verification grid and detail
+preview. This is consistent with the immutable source-image hash/basename
+matching contract; preserve source pairs.
+
+Operator then reported both contours were too thin and verification
+thumbnails touched/overran the right cell edge. On
+`feature/dataset-studio-verification-views`, the follow-up patch introduces
+one shared native-source overlay renderer that computes stroke widths for
+the final display size (2.5 px grid, 3.5 px detail), adds dark under-strokes,
+and uses electric cyan (physical edge) plus vivid magenta (graphic border).
+The verification image child is reduced to fit the true inner card width
+after frame borders and margins and scales to the label's contents rectangle.
+
+No source geometry, image, JSON, proposal, or label was modified. CI and
+operator retest of this latest patch are pending.
