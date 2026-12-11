@@ -367,3 +367,13 @@ Latest follow-up patch changes contour rendering to display-scale widths with
 high-contrast cyan/magenta and dark outline, and reduces the verification
 thumbnail child dimensions to fit inside the card's actual inner area. CI and
 operator retest of this patch are pending. See ADR 0020.
+
+
+Latest contour-legibility/cell-fit source and regression-test head
+`8fd7c1d7ac0464766a47161176d17da1e899153e` passed:
+- Dataset Integrity — 48684064789.
+- Phoenix Dataset Handoff — 48684064662.
+- Project Memory Integrity — 48684064708.
+
+The updated display-scale stroke and thumbnail sizing still require operator
+visual retest in native Qt.
