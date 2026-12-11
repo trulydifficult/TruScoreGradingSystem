@@ -3081,12 +3081,11 @@ class BorderDetectionPlugin(BaseAnnotationPlugin):
             )
             sidecar_dir = base / "dual_contour_ground_truth"
             matching = []
-            for sidecar in sorted(sidecar_dir.glob("*.json")) if sidecar_dir.is_dir() else ():
+            sidecars = sorted(sidecar_dir.glob("*.json")) if sidecar_dir.is_dir() else ()
+            for sidecar in sidecars:
                 try:
                     dense = load_dual_contour_record(sidecar, exported)
                 except (DualContourError, OSError, ValueError):
-                    continue
-                if dense["source_image_sha256"] != record.get("source_image_sha256"):
                     continue
                 if not dense["geometry_complete"]:
                     continue
