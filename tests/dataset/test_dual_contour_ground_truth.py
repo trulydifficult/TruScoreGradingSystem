@@ -194,3 +194,43 @@ def test_source_record_cannot_self_certify_training_or_masks(tmp_path):
     record["training_ready"] = True
     with pytest.raises(DualContourError, match="self-certify"):
         validate_dual_contour_record(record, image)
+
+
+def test_rejects_graphic_edges_that_cross_a_concave_outer_boundary(tmp_path):
+    record, image = _fixture(tmp_path)
+    outer = record["contours"][0]
+    outer["vertices"] = [
+        [10, 10], [40, 10], [40, 70], [80, 70], [80, 10],
+        [110, 10], [110, 60], [110, 110], [60, 110],
+        [10, 110], [10, 60],
+    ]
+    outer["corners"] = {
+        "top_left": 0, "top_right": 5, "bottom_right": 7, "bottom_left": 9,
+    }
+    outer["side_arcs"] = {
+        "top": [0, 5], "right": [5, 7],
+        "bottom": [7, 9], "left": [9, 0],
+    }
+    record["contours"][1] = {
+        "name": "graphic_border", "class_id": 1,
+        "status": "complete", "closed": True,
+        "vertices": [[20, 30], [100, 30], [100, 60], [20, 60]],
+        "corners": {
+            "top_left": 0, "top_right": 1,
+            "bottom_right": 2, "bottom_left": 3,
+        },
+        "side_arcs": {
+            "top": [0, 1], "right": [1, 2],
+            "bottom": [2, 3], "left": [3, 0],
+        },
+        "initialization_source": "manual_trace", "human_reviewed": False,
+    }
+    with pytest.raises(DualContourError, match="strictly inside"):
+        validate_dual_contour_record(record, image)
+
+
+def test_rejects_unrecognized_face_value(tmp_path):
+    record, image = _fixture(tmp_path)
+    record["face"] = []
+    with pytest.raises(DualContourError, match="face must be"):
+        validate_dual_contour_record(record, image)
