@@ -81,7 +81,7 @@ real approved masks exist. The widened detail preview is side-by-side:
 source annotations and a generated-mask pane with an independent Mask 1/2
 selector. The latter truthfully says NOT GENERATED; no synthetic masks,
 bbox conversion, trainer or Phoenix changes were introduced. Source
-regression test added. CI and native GUI acceptance are pending.
+regression test added. Native Qt GUI acceptance has now been confirmed by the operator; see ADR 0020. Masks remain NOT GENERATED.
 
 
 ### Latest operator visual feedback — 2026-12-10
@@ -91,7 +91,7 @@ cell width rather than leaving extra internal padding, and reduce contour
 weight further. Latest patch sets Verification FlowLayout spacing to zero,
 fills the 57px usable width of each 65px cell, restores image height to 81px,
 and reduces cyan/magenta strokes to 1.0px grid / 1.25px preview with a subtle
-dark under-stroke. CI and operator retest pending.
+dark under-stroke. Native Qt visual acceptance confirmed by operator. See ADR 0020.
 
 
 ## 2026-12-10 — Dense dual-contour source contract (Gate 1)
@@ -106,4 +106,4 @@ was found. Added read-only `dual_contour_v1` validation in
 `src/shared/dataset_tools/dual_contour_ground_truth.py` and deterministic
 synthetic tests. This is structural validation only: no writer/UI, review
 receipt integration, masks, conversion or Phoenix training. Existing
-proposals and data remain untouched. CI pending.
+proposals and data remain untouched. Head `391c0dad3a3eda51f7c5e1deabd7f93cdf896f97` passed Dataset Integrity 48688001419 (70 tests) and Project Memory Integrity 48688001625.
