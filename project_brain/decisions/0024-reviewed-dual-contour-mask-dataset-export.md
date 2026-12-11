@@ -70,3 +70,15 @@ the same physical-card ID to front and back images. Never infer this from
 filenames or use image-level random splitting. Verification-tab mask display,
 grouped splitting, the real high-resolution RGB trainer and held-out boundary
 metrics remain pending.
+
+## Physical-card identity follow-up
+
+The operator confirmed filenames of exactly six digits plus `_a` (front) or
+`_b` (back). PR #6 adds strict parsing and sidecar/export identity checks.
+A front-only physical card is a valid dataset member; the presence of a back
+is not required. Nonconforming legacy filenames remain supported for
+annotation and export but have no derived identity, and therefore cannot be
+included in a future leakage-safe split until identity is supplied. The
+splitter must group by the six-digit physical-card ID, keep any available
+front/back pair together, and reject unknown IDs rather than splitting by
+image. Existing scans are not renamed or modified.
