@@ -1274,6 +1274,9 @@ class PhoenixTrainer:
             or dataset_config.get("dataset_type", ""),
             "pipeline": job.get("pipeline")
             or dataset_config.get("pipeline", ""),
+            "model_key": dataset_config.get("model_key"),
+            "input_channels": dataset_config.get("input_channels"),
+            "target_channels": dataset_config.get("target_channels"),
             "output_format": dataset_config.get("export_format", ""),
             "output_dir": dpg.get_value("output_dir"),
             "epochs": dpg.get_value("epochs"),
@@ -1349,6 +1352,14 @@ class PhoenixTrainer:
             elif hardware_hint == "cpu":
                 config["device"] = "cpu"
 
+        # Queue-published trainer defaults are explicit and reproducible.
+        # They are merged after UI values; dataset identity/path remain owned by
+        # the active queue worker and cannot be redirected by a saved preset.
+        if saved_training:
+            config.update(saved_training)
+        config["dataset_path"] = str(dataset_path)
+        config["model_type"] = job["model_type"]
+        config["model_key"] = dataset_config.get("model_key")
         return config
 
     def create_trainer(self, model_type: str, config: dict):
