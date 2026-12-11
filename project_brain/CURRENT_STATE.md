@@ -28,9 +28,12 @@ IoU, and atomic resumable checkpoints. Dataset Studio can publish a separate
 copy of a split-ready reviewed export into Phoenix pending with an explicit
 model key and training defaults; the original export remains unchanged.
 Phoenix passes the model key through to the exact trainer registry route.
-CI compilation and registry tests are being added/checked now. Remaining
-acceptance: actual queue launch on the operator machine, real reviewed-corpus
-training, held-out test evaluation, and verification-tab mask inspection.
+The trainer verifies source-image SHA-256 values and card-group split
+integrity, then evaluates the untouched test split once after training and
+writes test_metrics.json without using it for model selection. Queue preflight
+rejects mismatched model keys, invalid contracts or empty splits. Remaining
+acceptance: actual queue launch on the operator machine, reviewed-corpus
+training, and verification-tab mask inspection.
 Photometric-stereo training remains a separate modality/task. See ADR 0024.
 
 ## 2026-12-11 — Completed-batch review navigation correction (PR #6)
