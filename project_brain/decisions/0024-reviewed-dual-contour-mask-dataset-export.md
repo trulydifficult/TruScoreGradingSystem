@@ -66,14 +66,19 @@ operator-reviewed corpus export remain pending.
 A newly confirmed requirement for safe splitting: derive identity only from
 the operator-confirmed exact six-digit `_a`/`_b` filename convention. The
 strict parser and sidecar/export checks are implemented. A deterministic
-physical-card split utility now assigns whole six-digit card groups to
+physical-card split utility assigns whole six-digit card groups to
 train/validation/test, permits front-only cards, rejects missing/conflicting
 identity, duplicate sides and fewer than three distinct cards, and is
-independent of input row order. Annotation Integrity CI passed 177 tests at
-PR #6 head `8c0433dfb0218a2596308c482619ce6da44e652a`. The split utility is
-not yet wired into Dataset Studio/Phoenix. Verification-tab mask display,
-split-manifest integration, the dedicated high-resolution RGB two-output
-trainer and held-out boundary metrics remain pending.
+independent of input row order. The reviewed-mask exporter now invokes it and
+persists split_manifest.json when its preconditions are met. It also writes
+dataset_contract.json declaring native-resolution RGB input, two independent
+binary mask targets, physical-card grouping, split readiness and the current
+training-readiness blocker. If split preconditions fail, the export remains
+available as ground truth but records the blocker and does not invent a split.
+The contract deliberately remains training_ready=false until a compatible
+Phoenix trainer and queue handoff are implemented. Verification-tab mask
+display, the dedicated RGB two-output trainer, queue execution and held-out
+boundary metrics remain pending.
 
 ## Physical-card identity follow-up
 
