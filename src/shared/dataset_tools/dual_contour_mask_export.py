@@ -373,9 +373,9 @@ def export_reviewed_dual_contour_dataset(items, output_dir: str | Path) -> dict:
                 "note": "RGB-only task; multimodal datasets declare additional modalities separately.",
             },
             "segmentation_ground_truth": True,
-            "training_ready": False,
+            "training_ready": split_manifest is not None,
             "training_readiness_reason": (
-                "A compatible dual-contour Phoenix trainer is not registered yet."
+                "RGB dual-contour Phoenix trainer is registered; dataset can be queued."
                 if split_manifest else
                 "A valid physical-card-grouped train/validation/test split is not available: "
                 + str(split_block_reason)
@@ -404,7 +404,7 @@ def export_reviewed_dual_contour_dataset(items, output_dir: str | Path) -> dict:
             "split_manifest": destination / "split_manifest.json" if split_manifest else None,
             "dataset_contract": destination / "dataset_contract.json",
             "segmentation_ground_truth": True,
-            "training_ready": False,
+            "training_ready": split_manifest is not None,
         }
     except DualContourMaskExportError:
         raise
