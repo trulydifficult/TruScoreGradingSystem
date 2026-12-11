@@ -2819,7 +2819,7 @@ class BorderDetectionPlugin(BaseAnnotationPlugin):
                     and getattr(target, "_completed_detection_token", None) != token
                     and not getattr(target, "external_label_mode", False))
                 else None
-            )),
+            ),
         )
 
     def get_review_candidate(self):
