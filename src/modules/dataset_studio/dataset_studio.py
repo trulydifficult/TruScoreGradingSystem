@@ -720,6 +720,9 @@ class TruScoreDatasetFrame(QFrame):
         
         # Initialize core data storage
         self.images = []
+        self._excluded_paths = set()
+        self._exclusion_selection = set()
+        self._approved_membership = None
         self.labels = {}
         self.image_label_map = {}
         self.quality_scores = {}
@@ -737,6 +740,8 @@ class TruScoreDatasetFrame(QFrame):
         """🚨 CRITICAL: Set project configuration for pipeline compatibility checking"""
         try:
             self.current_config = project_data
+            self._excluded_paths = set((project_data or {}).get("excluded_paths", []))
+            self._approved_membership = None
             if project_data and 'pipeline' in project_data:
                 self.current_pipeline = project_data['pipeline']
                 print(f"Pipeline set for compatibility checking: {self.current_pipeline}")
@@ -1385,7 +1390,7 @@ class TruScoreDatasetFrame(QFrame):
                 
                 # Create verification image card
                 verification_card = VerificationImageCard(image_path, has_label, self)
-                verification_card.clicked.connect(lambda path=image_path: self.show_verification_preview(path))
+                verification_card.clicked.connect(self._verification_card_clicked)
                 
                 # Add to flow layout
                 self.verification_flow_layout.addWidget(verification_card)
@@ -1413,6 +1418,7 @@ class TruScoreDatasetFrame(QFrame):
                     self.verification_status_label.setText(
                         f"Verified: {self.verification_matched_count}/{total_images} images have labels"
                     )
+                self.verification_review_btn.setEnabled(bool(self.images) and self._approved_membership is None and getattr(self, "current_pipeline", None) in CONTOUR_PIPELINES)
                 self.logger.info(f"Verification tab loaded {total_images} images progressively - {self.verification_matched_count} have labels")
                 
         except Exception as e:
@@ -1669,86 +1675,123 @@ class TruScoreDatasetFrame(QFrame):
             return False, f"REVIEW RECEIPT INVALID/STALE: {error}"
         return True, f"HUMAN REVIEWED — receipt {receipt_path.name}"
 
-    def review_selected_dual_contours(self):
-        """Create an explicit SHA-bound review receipt from Verification."""
-        from PyQt6.QtWidgets import QInputDialog
-        from shared.dataset_tools.dual_quad_dataset import (
-            find_dual_contour_for_image, DualQuadDatasetError,
-        )
-        from shared.dataset_tools.annotation_review import (
-            save_attestation, AnnotationReviewError,
-        )
+    def _invalidate_dataset_approval(self):
+        self._approved_membership = None
+        self._last_dual_contour_export_path = None
+        if hasattr(self, "queue_dual_contour_btn"):
+            self.queue_dual_contour_btn.setEnabled(False)
+        if hasattr(self, "verification_review_btn"):
+            self.verification_review_btn.setText("APPROVE ALL PREPARED CARDS")
+            self.verification_review_btn.setEnabled(bool(self.images))
 
-        image_path = getattr(self, "selected_verification_image", None)
-        if not image_path:
-            QMessageBox.warning(self, "No image selected", "Select a prepared card first.")
+    def _toggle_exclusion_mode(self, enabled):
+        self._exclusion_selection.clear()
+        for card in self.verification_image_widgets:
+            card.filename_label.setStyleSheet("color: #ccc; border: none;")
+        self.confirm_exclusion_btn.setVisible(enabled)
+        self.confirm_exclusion_btn.setEnabled(False)
+        self.confirm_exclusion_btn.setText("Confirm Exclusion (0)")
+
+    def _verification_card_clicked(self, image_path):
+        if not self.exclusion_mode.isChecked():
+            self.show_verification_preview(image_path)
             return
-        sidecar_dir = PROJECT_ROOT / "src" / "shared" / "annotations" / "dual_contour_ground_truth"
-        try:
-            sidecar = find_dual_contour_for_image(image_path, sidecar_dir)
+        key = str(Path(image_path).resolve())
+        if key in self._exclusion_selection:
+            self._exclusion_selection.remove(key)
+        else:
+            self._exclusion_selection.add(key)
+        for card in self.verification_image_widgets:
+            if str(Path(card.image_path).resolve()) == key:
+                card.filename_label.setStyleSheet(
+                    "color: white; background: #b32636;" if key in self._exclusion_selection
+                    else "color: #ccc; border: none;")
+        count = len(self._exclusion_selection)
+        self.confirm_exclusion_btn.setText(f"Confirm Exclusion ({count})")
+        self.confirm_exclusion_btn.setEnabled(bool(count))
+
+    def _confirm_exclusion(self):
+        selected = set(self._exclusion_selection)
+        if not selected:
+            return
+        if QMessageBox.question(self, "Confirm Exclusion",
+                f"Exclude {len(selected)} selected images and their targets from this dataset? Original files will remain on disk.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            return
+        self._excluded_paths.update(selected)
+        self.images[:] = [p for p in self.images if str(Path(p).resolve()) not in selected]
+        for card in list(self.image_cards):
+            if str(Path(card.image_path).resolve()) in selected:
+                self.flow_layout.removeWidget(card)
+                self.image_cards.remove(card)
+                card.deleteLater()
+        self.coco_annotations = {}
+        self.labels_data = {}
+        self._invalidate_dataset_approval()
+        self.exclusion_mode.setChecked(False)
+        self.selected_verification_image = None
+        self.verification_preview_label.setText("Click a card to inspect")
+        self._update_verification_mask_placeholder()
+        self.save_project_progress()
+        self.logger.info("Excluded %d images from active dataset; original files preserved", len(selected))
+        self.populate_verification_tab()
+
+    def _dataset_review_candidates(self):
+        from shared.dataset_tools.dual_quad_dataset import find_dual_contour_for_image
+        from shared.dataset_tools.annotation_review import inspect_candidate
+        root = PROJECT_ROOT / "src" / "shared" / "annotations" / "dual_contour_ground_truth"
+        candidates = []
+        for image in self.images:
+            sidecar = find_dual_contour_for_image(image, root)
             if sidecar is None:
-                QMessageBox.warning(
-                    self, "Contours not prepared",
-                    "Import the matching quad labels in the Labels tab first.",
-                )
-                return
-            candidate = {
-                "kind": "dual_contour_v1",
-                "annotation_path": str(sidecar),
-                "image_path": str(Path(image_path)),
-            }
-            reviewed, message = self._dual_contour_review_state(candidate)
-        except (DualQuadDatasetError, AnnotationReviewError, OSError, ValueError) as error:
-            self.logger.exception("Dual-contour review preflight failed")
-            QMessageBox.warning(self, "Review preflight failed", str(error))
-            return
-        if reviewed:
-            QMessageBox.information(self, "Already reviewed", message)
-            return
-        answer = QMessageBox.question(
-            self, "Confirm contour review",
-            "Have you visually inspected BOTH displayed contours and confirmed "
-            "that the physical card boundary and printed graphic boundary are "
-            "accurate and suitable for native-resolution mask generation?",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        if answer != QMessageBox.StandardButton.Yes:
-            return
-        reviewer, accepted = QInputDialog.getText(
-            self, "Reviewer identification", "Enter reviewer name or ID:"
-        )
-        if not accepted or not reviewer.strip():
-            return
+                raise ValueError(f"Missing prepared contours: {image}")
+            candidate = {"kind": "dual_contour_v1", "annotation_path": str(sidecar),
+                         "image_path": str(image)}
+            spec = inspect_candidate(candidate)
+            for component in ("outer_border", "graphic_border"):
+                if not self._dual_contour_preview_mask_path(image, component).is_file():
+                    raise ValueError(f"Missing preview mask: {image} ({component})")
+            candidates.append((candidate, spec["annotation_sha256"]))
+        if not candidates:
+            raise ValueError("No prepared images")
+        return candidates
+
+    def _dataset_membership_signature(self, candidates):
+        return tuple(sorted((str(Path(c["image_path"]).resolve()), digest)
+                            for c, digest in candidates))
+
+    def review_selected_dual_contours(self):
+        """Approve the entire active dataset in one explicit operation."""
+        from shared.dataset_tools.annotation_review import save_attestation
         try:
-            receipt = save_attestation(
-                candidate, reviewer,
-                ("outer_border", "graphic_border"),
-                notes="Explicit dual-contour review completed in Dataset Studio Verification.",
-            )
+            candidates = self._dataset_review_candidates()
+            if QMessageBox.question(self, "Approve All Prepared Cards",
+                    f"Confirm both contours for all {len(candidates)} included images?",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+                return
+            self._invalidate_dataset_approval()
+            for candidate, _ in candidates:
+                reviewed, _ = self._dual_contour_review_state(candidate)
+                if not reviewed:
+                    save_attestation(candidate, "Dataset Studio operator",
+                        ("outer_border", "graphic_border"),
+                        notes="Explicit dataset-wide approval in Verification.")
+            self._approved_membership = self._dataset_membership_signature(candidates)
+            self.verification_review_btn.setText("ALL PREPARED CARDS APPROVED")
             self.verification_review_btn.setEnabled(False)
-            self.verification_review_btn.setText("BOTH CONTOURS REVIEWED")
-            self.verification_info_label.setText(
-                self.verification_info_label.text() + f"\nHUMAN REVIEWED — {receipt.name}"
-            )
-            self.logger.info("Dual-contour review receipt created in Verification: %s", receipt)
-            QMessageBox.information(
-                self, "Review saved",
-                "Both contours have a current SHA-bound review receipt. "
-                "This does not itself export masks or start training.",
-            )
-        except (AnnotationReviewError, OSError, ValueError) as error:
-            self.logger.exception("Dual-contour Verification review failed")
-            QMessageBox.warning(self, "Review not saved", str(error))
+            self.logger.info("Dataset-wide approval completed for %d images", len(candidates))
+        except Exception as error:
+            self.logger.exception("Dataset-wide approval failed")
+            QMessageBox.warning(self, "Approval blocked", str(error))
 
     def show_verification_preview(self, image_path):
         """Show source annotations beside the honest generated-mask status."""
         try:
             self._verification_detail_layers.clear()
             self.selected_verification_image = image_path
-            if hasattr(self, "verification_review_btn"):
-                self.verification_review_btn.setEnabled(False)
-                self.verification_review_btn.setText("REVIEW & APPROVE BOTH CONTOURS")
+
             
             # Load and display the image
             pixmap = QPixmap(str(image_path))
@@ -1788,11 +1831,7 @@ class TruScoreDatasetFrame(QFrame):
                         "image_path": str(Path(image_path)),
                     }
                     reviewed, review_message = self._dual_contour_review_state(candidate)
-                    self.verification_review_btn.setEnabled(not reviewed)
-                    self.verification_review_btn.setText(
-                        "BOTH CONTOURS REVIEWED" if reviewed
-                        else "REVIEW & APPROVE BOTH CONTOURS"
-                    )
+
                     message = (
                         f"{Path(image_path).name}\n"
                         "Prepared dual_contour_v1: outer (cyan), graphic (magenta)\n"
@@ -1804,7 +1843,6 @@ class TruScoreDatasetFrame(QFrame):
                     )
                 except (DualQuadDatasetError, OSError, ValueError) as error:
                     self.logger.warning("Dual-contour preview unavailable: %s", error)
-                    self.verification_review_btn.setEnabled(False)
                     message = (
                         f"{Path(image_path).name}\n"
                         f"Dense-contour verification FAILED: {error}\n"
@@ -2085,7 +2123,18 @@ class TruScoreDatasetFrame(QFrame):
         title_label = QLabel("Image/Label Verification")
         title_label.setFont(QFont("Permanent Marker", 16))
         title_label.setStyleSheet(f"color: {TruScoreTheme.NEON_CYAN};")
-        header_layout.addWidget(title_label)
+        title_row = QHBoxLayout()
+        title_row.addWidget(title_label)
+        title_row.addStretch()
+        self.exclusion_mode = QCheckBox("Exclusion Mode")
+        self.exclusion_mode.toggled.connect(self._toggle_exclusion_mode)
+        title_row.addWidget(self.exclusion_mode)
+        self.confirm_exclusion_btn = QPushButton("Confirm Exclusion (0)")
+        self.confirm_exclusion_btn.setVisible(False)
+        self.confirm_exclusion_btn.setEnabled(False)
+        self.confirm_exclusion_btn.clicked.connect(self._confirm_exclusion)
+        title_row.addWidget(self.confirm_exclusion_btn)
+        header_layout.addLayout(title_row)
         
         controls = QHBoxLayout()
         header_layout.addLayout(controls)
@@ -2245,7 +2294,7 @@ class TruScoreDatasetFrame(QFrame):
         self.verification_info_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         preview_layout.addWidget(self.verification_info_label)
 
-        self.verification_review_btn = QPushButton("REVIEW & APPROVE BOTH CONTOURS")
+        self.verification_review_btn = QPushButton("APPROVE ALL PREPARED CARDS")
         self.verification_review_btn.setEnabled(False)
         self.verification_review_btn.clicked.connect(self.review_selected_dual_contours)
         self.verification_review_btn.setStyleSheet(get_quantum_button_style())
@@ -2834,10 +2883,12 @@ class TruScoreDatasetFrame(QFrame):
             if valid_paths:
                 # Add to dataset
                 existing_paths = set(str(Path(p).resolve()) for p in self.images)
-                new_paths = [p for p in valid_paths if str(Path(p).resolve()) not in existing_paths]
+                new_paths = [p for p in valid_paths if str(Path(p).resolve()) not in existing_paths
+                             and str(Path(p).resolve()) not in self._excluded_paths]
                 
                 if new_paths:
                     self.images.extend(new_paths)
+                    self._invalidate_dataset_approval()
                     self.coco_annotations = {}  # Invalidate old conversion on dataset change
                     self.labels_data = {}  # Invalidate cached label mapping
                     
@@ -4094,6 +4145,7 @@ Path: {label_info['path']}
                 'image_count': len(self.images) if hasattr(self, 'images') else 0,
                 'label_count': len(self.imported_labels) if hasattr(self, 'imported_labels') else 0,
                 # 🚨 CRITICAL: Add data_path to enable "Load Existing Project" to find images/labels
+                'excluded_paths': sorted(self._excluded_paths),
                 'data_path': self.current_config.get('data_path', None)
             }
             
@@ -4846,6 +4898,14 @@ Proceed with export?
             QMessageBox.warning(
                 self, "No Images", "Import the exact exported card images first."
             )
+            return
+
+        try:
+            candidates = self._dataset_review_candidates()
+            if self._approved_membership != self._dataset_membership_signature(candidates):
+                raise ValueError("Approve all prepared cards in Verification before exporting.")
+        except Exception as error:
+            QMessageBox.warning(self, "Export blocked", str(error))
             return
 
         initial = str(Path.home())
