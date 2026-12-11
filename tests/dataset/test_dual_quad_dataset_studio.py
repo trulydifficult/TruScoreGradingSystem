@@ -323,3 +323,40 @@ def test_dense_sidecar_discovery_rejects_physical_card_identity_conflict(tmp_pat
     record["physical_card_id"] = "000124"
     result["path"].write_text(json.dumps(record), encoding="utf-8")
     assert find_dual_contour_for_image(image, output_dir) is None
+
+
+def test_mask_grid_availability_tracks_generated_files(tmp_path):
+    class Item:
+        enabled = True
+        def setEnabled(self, value):
+            self.enabled = value
+        def isEnabled(self):
+            return self.enabled
+
+    items = [Item(), Item(), Item()]
+    combo = SimpleNamespace(model=lambda: SimpleNamespace(item=lambda i: items[i]),
+                            currentIndex=lambda: 0)
+    studio = SimpleNamespace(
+        verification_grid_view_combo=combo, images=[Path("card.jpg")],
+        _dual_contour_preview_mask_path=lambda p, c: tmp_path / c / p.name)
+    refresh = _method("_refresh_verification_mask_modes")
+    refresh(studio)
+    assert not items[1].enabled and not items[2].enabled
+    (tmp_path / "outer_border").mkdir()
+    (tmp_path / "outer_border" / "card.jpg").touch()
+    refresh(studio)
+    assert items[1].enabled and not items[2].enabled
+
+
+def test_overlay_controls_and_cache_wiring():
+    dataset = STUDIO.read_text(encoding="utf-8")
+    for control in ("verification_grid_opacity", "verification_detail_opacity"):
+        assert f"self.{control}.setRange(0, 100)" in dataset
+        assert f"self.{control}.setValue(50)" in dataset
+    assert "painter.setOpacity(opacity / 100.0)" in dataset
+    assert "result = source.copy()" in dataset
+    assert "self._verification_layers.get(key)" in dataset
+    assert "self._verification_detail_layers.get(key)" in dataset
+    assert "imported.image_label.pixmap()" in dataset
+    assert "self._verification_layers.clear()" in dataset
+    assert "self._verification_detail_layers.clear()" in dataset
