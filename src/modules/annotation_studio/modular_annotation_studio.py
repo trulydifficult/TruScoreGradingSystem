@@ -147,6 +147,7 @@ class ModularAnnotationStudio(QMainWindow):
     
     def __init__(self, parent=None):
         super().__init__(parent)
+        self._application_logger = logger
         self.logger = logger
         self.diagnostics_logger = logging.getLogger("TruScore.BorderDetectionDiagnostics")
         self.diagnostics_logger.setLevel(logging.DEBUG)
@@ -2388,14 +2389,19 @@ class ModularAnnotationStudio(QMainWindow):
                 self.logger.debug(f"Ignoring empty plugin selection during refresh")
                 return
                 
-            self.logger.info(f"Plugin selected (already loaded by panel): {plugin_name}")
-            
             # CRITICAL FIX: Don't load plugin again! Just get the already-loaded instance
             # The plugin_panel.load_selected_plugin() already loaded it
             plugin = None
             if hasattr(self, 'plugin_manager') and self.plugin_manager:
                 plugin = self.plugin_manager.loaded_plugins.get(plugin_name)
-            
+
+            # Keep all Studio activity file-only while Border Detection is active.
+            if type(plugin).__name__ == "BorderDetectionPlugin":
+                self.logger = self.diagnostics_logger
+            else:
+                self.logger = getattr(self, "_application_logger", self.logger)
+            self.logger.info(f"Plugin selected (already loaded by panel): {plugin_name}")
+
             if not plugin:
                 self.logger.warning(f"Plugin {plugin_name} not found in loaded_plugins - was it loaded by panel?")
                 return
@@ -2583,6 +2589,10 @@ class ModularAnnotationStudio(QMainWindow):
 
             # Create plugin instance
             self.current_plugin = plugin_class()
+            if type(self.current_plugin).__name__ == "BorderDetectionPlugin":
+                self.logger = self.diagnostics_logger
+            else:
+                self.logger = getattr(self, "_application_logger", self.logger)
 
             # Create StudioContext if using new interface
             from modules.annotation_studio.plugins.base_plugin import StudioContext
