@@ -756,7 +756,8 @@ class TruScoreDatasetFrame(QFrame):
                 self.update_status(f"Project configured: {project_data.get('name', 'Unnamed')}")
                 
                 # Auto-save project after initial configuration
-                self.save_project_progress()
+                if not project_data.get("_restoring"):
+                    self.save_project_progress()
             else:
                 self.current_pipeline = None
                 print("No pipeline configuration available")
@@ -4181,6 +4182,28 @@ Path: {label_info['path']}
         except Exception as e:
             print(f"Error updating status: {e}")
     
+    def load_project_data(self, data_path=None):
+        """Restore explicit membership only; never infer it from a directory."""
+        config = self.current_config
+        if "image_paths" not in config or "label_paths" not in config:
+            raise ValueError("Legacy project has no exact membership manifest. Recover the selected files from an export or reselect them; no directory scan was performed.")
+        images = [Path(p).resolve() for p in config["image_paths"]]
+        labels = [Path(p).resolve() for p in config["label_paths"]]
+        if len(set(images)) != len(images) or len(set(labels)) != len(labels):
+            raise ValueError("Duplicate paths in saved project membership")
+        missing = [str(p) for p in images + labels if not p.is_file()]
+        if missing:
+            raise ValueError(f"Missing {len(missing)} saved files; first: {missing[0]}")
+        if self.images or self.imported_labels:
+            raise ValueError("Restore requires an empty dataset workspace")
+        self.images = [p for p in images if str(p) not in self._excluded_paths]
+        self._process_label_files(labels)
+        if len(self.imported_labels) != len(labels):
+            raise ValueError("Not all saved labels could be restored; project file preserved")
+        self.load_images_into_flow_layout(self.images)
+        config.pop("_restoring", None)
+        self.logger.info("Restored exact project membership: %d images, %d labels", len(self.images), len(labels))
+
     def save_project_progress(self):
         """Save current project state to recent projects (enterprise workflow)"""
         try:
@@ -4188,6 +4211,8 @@ Path: {label_info['path']}
             if not hasattr(self, 'current_config') or not self.current_config:
                 return
                 
+            if self.current_config.get('_restoring'):
+                return
             # Get project data
             project_data = {
                 'name': self.current_config.get('name', 'Dataset Project'),
@@ -4204,6 +4229,8 @@ Path: {label_info['path']}
                 'image_count': len(self.images) if hasattr(self, 'images') else 0,
                 'label_count': len(self.imported_labels) if hasattr(self, 'imported_labels') else 0,
                 # 🚨 CRITICAL: Add data_path to enable "Load Existing Project" to find images/labels
+                'image_paths': [str(Path(p).resolve()) for p in self.images],
+                'label_paths': [str(Path(item['path']).resolve()) for item in self.imported_labels],
                 'excluded_paths': sorted(self._excluded_paths),
                 'data_path': self.current_config.get('data_path', None)
             }
@@ -4220,8 +4247,19 @@ Path: {label_info['path']}
             # Save project file
             project_file = project_dir / f"{project_name}.json"
             import json
-            with open(project_file, 'w') as f:
-                json.dump(project_data, f, indent=2)
+            import tempfile
+            import os
+            temporary = None
+            try:
+                with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=project_dir, delete=False) as f:
+                    temporary = Path(f.name)
+                    json.dump(project_data, f, indent=2)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(temporary, project_file)
+            finally:
+                if temporary is not None:
+                    temporary.unlink(missing_ok=True)
             
             # GURU ABSORPTION: Project Progress Save Event
             self.guru.absorb_dataset_event('project_progress_saved', {
