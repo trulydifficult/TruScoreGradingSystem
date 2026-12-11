@@ -363,6 +363,8 @@ class BorderDetectionSettingsWidget(QWidget):
         self.annotations = []  # List of BorderAnnotation objects
         self.dense_paths: Dict[int, EditableContourPath] = {}
         self.dense_edit_mode = "off"
+        # Quad snapshots let dense mode detect edits made while Original Quad is active.
+        self._dense_path_source_quads: Dict[int, tuple] = {}
         self.selected_annotation = None
         self.rotation_angle = 0.0
         self.zoom_level = 1.0
@@ -1246,7 +1248,14 @@ class BorderDetectionSettingsWidget(QWidget):
             "Move Vertex": "move",
             "Remove Vertex": "remove",
         }
-        self.dense_edit_mode = modes.get(text, "off")
+        next_mode = modes.get(text, "off")
+        previous_mode = getattr(self, "dense_edit_mode", "off")
+        # Original Quad edits live on BorderAnnotation. Bring only those newer
+        # quad edits into dense paths when entering dense mode; switching among
+        # Insert/Move/Remove must retain the user's dense contour work.
+        if previous_mode == "off" and next_mode != "off":
+            self._sync_dense_paths_from_quad_edits()
+        self.dense_edit_mode = next_mode
         getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
             "DENSE_MODE_CHANGED text=%r mode=%s selected_class=%s annotations=%d "
             "dense_path_classes=%s image_loaded=%s",
@@ -1273,9 +1282,41 @@ class BorderDetectionSettingsWidget(QWidget):
         )
         self.update_visualization(force_redraw=True)
 
+    def _sync_dense_paths_from_quad_edits(self):
+        """Refresh dense proposals only when their source quad changed in Original Quad mode."""
+        if self.current_image is None:
+            return
+        height, width = self.current_image.shape[:2]
+        source_quads = getattr(self, "_dense_path_source_quads", {})
+        for annotation in self.annotations:
+            class_id = annotation.class_id
+            path = self.dense_paths.get(class_id)
+            if path is None or not getattr(annotation, "vertices", None):
+                continue
+            current_quad = tuple(
+                tuple(float(value) for value in point)
+                for point in annotation.vertices
+            )
+            previous_quad = source_quads.get(class_id)
+            if previous_quad is None:
+                source_quads[class_id] = current_quad
+                continue
+            if current_quad == previous_quad:
+                continue
+            name = "outer_border" if class_id == 0 else "graphic_border"
+            self.dense_paths[class_id] = EditableContourPath.from_quad(
+                annotation.vertices, width, height, name, class_id
+            )
+            source_quads[class_id] = current_quad
+            getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
+                "DENSE_PATH_SYNCED_FROM_QUAD class=%s vertex_count=%d",
+                class_id, len(self.dense_paths[class_id].vertices),
+            )
+
     def initialize_dense_paths(self):
         """Create independent editable paths from current quad proposals."""
         self.dense_paths = {}
+        self._dense_path_source_quads = {}
         if self.current_image is None:
             getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.warning(
                 "DENSE_PATH_INIT_SKIPPED reason=no_current_image annotations=%d",
@@ -1297,6 +1338,10 @@ class BorderDetectionSettingsWidget(QWidget):
             name = "outer_border" if annotation.class_id == 0 else "graphic_border"
             self.dense_paths[annotation.class_id] = EditableContourPath.from_quad(
                 annotation.vertices, width, height, name, annotation.class_id
+            )
+            self._dense_path_source_quads[annotation.class_id] = tuple(
+                tuple(float(value) for value in point)
+                for point in annotation.vertices
             )
             getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
                 "DENSE_PATH_INITIALIZED class=%s vertex_count=%d",
