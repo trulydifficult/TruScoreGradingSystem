@@ -1,7 +1,7 @@
 # ADR 0024 — Reviewed dual-contour mask dataset export
 
 Date: 2026-12-11
-Status: SOURCE AND CI VERIFIED; DATASET STUDIO INTEGRATION PENDING
+Status: SOURCE AND CI VERIFIED; EXPORT ACTION WIRED; NATIVE GUI AND REAL-CORPUS ACCEPTANCE PENDING
 Follows: ADR 0021, ADR 0022 and ADR 0023
 Traceability: BORDER-01, FACT-01, FACT-02, DATASET-SEG-01
 
@@ -51,13 +51,22 @@ GUI, verification preview, project persistence or Phoenix Queue.
 
 ## Verification and limits
 
-At head bc576b9777a93ef19c2e0b0848d472bacc70dd86:
-- Annotation Integrity passed: 159 tests.
-- Dataset Integrity passed.
-- Project Memory Integrity passed.
+At PR #6 head 1afbac8378f47a7426bac3dbd1ea465c3abd1df6:
+- Annotation Integrity passed: 162 tests (run 48720715659).
+- Dataset Integrity passed (run 48720715692).
+- Phoenix Dataset Handoff passed (run 48720715590).
+- Project Memory Integrity passed (run 48720715715).
 
 Synthetic fixtures verify two full-resolution masks, independent COCO
 polygons, provenance, image copying, manifest paths, duplicate-name
-rejection and no-overwrite behavior. No real operator-reviewed corpus has
-yet been exported. Native Dataset Studio acceptance, grouped train/validation/
-test splitting, model training and held-out boundary metrics remain pending.
+rejection and no-overwrite behavior. The Dataset Studio export action and
+background worker are source-wired; native Qt acceptance and real
+operator-reviewed corpus export remain pending.
+
+A newly confirmed blocker for safe splitting: the current dense sidecar writer
+sets physical_card_id to null, and the validator permits that. Before any
+train/validation/test split, the operator must have a reliable way to assign
+the same physical-card ID to front and back images. Never infer this from
+filenames or use image-level random splitting. Verification-tab mask display,
+grouped splitting, the real high-resolution RGB trainer and held-out boundary
+metrics remain pending.
