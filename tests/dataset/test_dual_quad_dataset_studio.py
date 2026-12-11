@@ -167,7 +167,8 @@ def test_model_selections_and_verification_are_wired_to_live_ui_sources():
         assert name in pipeline
         assert name in legacy
     assert 'find_quad_for_image(' in dataset
-    assert 'painter.drawPolygon(QPolygonF([' in dataset
+    assert 'def _draw_dual_quad_overlay(' in dataset
+    assert 'painter.drawPolygon(polygon)' in dataset
     assert 'load_dual_quad_label(quad_file, image_path)' in dataset
     assert 'self.verification_info_label.setText(message)' in dataset
     assert 'self.verification_preview_label.setScaledContents(False)' in dataset
