@@ -13,6 +13,7 @@ on:
       - "src/shared/dataset_tools/dual_contour_mask_export.py"
       - "src/shared/dataset_tools/dual_contour_editor.py"
       - "src/shared/dataset_tools/physical_card_identity.py"
+      - "src/shared/dataset_tools/dual_contour_split.py"
       - "src/shared/dataset_tools/annotation_export_paths.py"
       - "tools/audit_dual_quad_exports.py"
       - "tests/annotation/**"
@@ -52,6 +53,7 @@ jobs:
             src/shared/dataset_tools/dual_contour_mask_export.py
             src/shared/dataset_tools/dual_contour_editor.py
             src/shared/dataset_tools/physical_card_identity.py
+            src/shared/dataset_tools/dual_contour_split.py
             src/shared/dataset_tools/annotation_export_paths.py
             tests/annotation
             tools/audit_dual_quad_exports.py
