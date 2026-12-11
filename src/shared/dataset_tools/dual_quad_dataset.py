@@ -256,3 +256,27 @@ def convert_dual_quad_to_contour_v1(label_path, image_path, output_dir):
         if temporary is not None:
             temporary.unlink(missing_ok=True)
     return {"status": status, "path": output, "image": image}
+
+
+
+def find_dual_contour_for_image(image_path, sidecar_dir):
+    """Find one valid dense sidecar for an exact exported image filename."""
+    from .dual_contour_ground_truth import load_dual_contour_record
+
+    image = Path(image_path)
+    root = Path(sidecar_dir)
+    matches = []
+    for candidate in sorted(root.glob("*.json")) if root.is_dir() else ():
+        try:
+            record = json.loads(candidate.read_text(encoding="utf-8"))
+            if record.get("schema") != "dual_contour_v1" or record.get("image_file") != image.name:
+                continue
+            load_dual_contour_record(candidate, image)
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            continue
+        matches.append(candidate)
+    if len(matches) > 1:
+        raise DualQuadDatasetError(
+            f"Multiple valid dual_contour_v1 sidecars match {image.name}"
+        )
+    return matches[0] if matches else None
