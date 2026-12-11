@@ -33,8 +33,10 @@ any mask preview.
 
 ### Labels — action 2: generate outer and graphic masks
 
-- Only after conversion, the operator explicitly clicks
-  **GENERATE OUTER & GRAPHIC MASKS** and confirms a second prompt.
+- The mask action starts disabled. It becomes available only after the
+  conversion operation reports at least one generated or already-existing
+  valid sidecar. The operator then explicitly clicks **GENERATE OUTER &
+  GRAPHIC MASKS** and confirms a second prompt.
 - The operation validates the exact image/sidecar pair, requires both
   contours to be complete, and rasterizes each contour independently into
   a native-resolution 8-bit grayscale PNG.
