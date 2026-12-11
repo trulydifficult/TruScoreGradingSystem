@@ -199,6 +199,7 @@ def test_verification_has_global_source_view_and_independent_mask_comparison():
     assert 'self.verification_preview_frame.setFixedSize(680, 470)' in dataset
     assert 'Generated Segmentation Mask' in dataset
     assert 'NOT GENERATED' in dataset
-    assert 'approved segmentation ground truth' in dataset
+    assert "contour proposals" in dataset
+    assert "ground truth" in dataset
     # The preview mask selector is not wired to the global grid selector.
     assert 'self.verification_preview_mask_combo.currentIndexChanged.connect(\n            self.set_verification_mask_selection' in dataset
