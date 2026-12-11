@@ -1599,21 +1599,16 @@ class EnterpriseDatasetStudio(QMainWindow):
             )
     
     def _do_load_project_data(self, data_path: str):
-        """Load images and labels from project data directory (called after delay)"""
-        print(f"DEBUG: _do_load_project_data called with: {data_path}")
-        if hasattr(self, 'dataset_studio_view') and self.dataset_studio_view:
-            print(f"DEBUG: dataset_studio_view exists")
-            if hasattr(self.dataset_studio_view, 'dataset_frame') and self.dataset_studio_view.dataset_frame:
-                print(f"DEBUG: dataset_frame exists, calling load_project_data")
-                self.logger.info(f"Calling load_project_data on dataset_frame with: {data_path}")
-                self.dataset_studio_view.dataset_frame.load_project_data(data_path)
-            else:
-                print(f"DEBUG: dataset_frame NOT available")
-                self.logger.error("dataset_frame not available in dataset_studio_view")
-        else:
-            print(f"DEBUG: dataset_studio_view NOT available")
-            self.logger.error("dataset_studio_view not available for loading data")
+        """Contain restoration errors at the Qt callback boundary."""
+        from PyQt6.QtWidgets import QMessageBox
+        try:
+            frame = self.dataset_studio_view.dataset_frame
+            frame.load_project_data(data_path)
+        except Exception as error:
+            self.logger.exception("Project data restoration failed")
+            QMessageBox.warning(self, "Project restoration blocked", str(error))
     
+
     def save_project_data(self, project_config: ProjectConfig):
         """Save project data to projects directory"""
         try:
