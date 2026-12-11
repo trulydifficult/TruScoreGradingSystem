@@ -1162,6 +1162,7 @@ class TruScoreDatasetFrame(QFrame):
         self.generate_dual_masks_btn.setFixedHeight(40)
         self.generate_dual_masks_btn.setStyleSheet(get_quantum_button_style())
         self.generate_dual_masks_btn.clicked.connect(self._start_dual_contour_mask_preview)
+        self.generate_dual_masks_btn.setEnabled(False)
         conversion_layout.addWidget(self.generate_dual_masks_btn)
     
     def create_coco_labels_subtab(self):
@@ -3186,7 +3187,9 @@ class TruScoreDatasetFrame(QFrame):
 
     def _on_dual_quad_preparation_completed(self, summary):
         self.convert_dual_contours_btn.setEnabled(True)
-        self.generate_dual_masks_btn.setEnabled(True)
+        self.generate_dual_masks_btn.setEnabled(
+            summary.get("generated", 0) + summary.get("existing", 0) > 0
+        )
         self.logger.info("Manual dual-contour conversion summary: %s", summary)
         summary_text = (
             "Dual-contour conversion complete: "
@@ -3276,9 +3279,11 @@ class TruScoreDatasetFrame(QFrame):
                     f"Pipeline: {pipeline_name}\n\n"
                     f"Recognized labels: {compatible_count}\n"
                     f"Incompatible/invalid labels: {incompatible_count}\n\n"
-                    "Import the matching exported JPEGs. Labels prepares "
-                    "dual_contour_v1 sidecars; inspect and explicitly review both "
-                    "contours in Verification before using Export/Analysis. "
+                    "Import the matching exported JPEGs, then explicitly choose "
+                    "CONVERT LABELS → DUAL CONTOURS in the Labels tab. After that "
+                    "operation completes, choose GENERATE OUTER & GRAPHIC MASKS. "
+                    "Compare the source contours and both saved masks in Verification, "
+                    "then explicitly review both contours before Export/Analysis. "
                     "Recognized proposals are not automatically approved ground truth. "
                     "Phoenix queue eligibility is checked against the exported dataset contract."
                 )
