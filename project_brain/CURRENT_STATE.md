@@ -1,3 +1,17 @@
+## 2026-12-10 — Automatic dense contour initialization correction (PR #6)
+
+The operator log showed that mouse dispatch and Insert mode worked, but the
+active auto-detection path left `dense_paths` empty. Root cause: the
+production `run_detection()` routine populated quad annotations but did
+not call `initialize_dense_paths()`; the legacy detection and saved-label
+paths already did. The Border Detection plugin now initializes independent
+editable paths from the detected quads before redraw/publication. Detection
+activity, per-detection details and exceptions now go only to the dedicated
+file-backed `src/Logs/border_detection_debug.log` logger; detection prints
+and the extra AnnotationStudio exception route were removed. The generic
+Studio and magnifier code were not changed. Regression test added; CI status
+and native Qt retest must be checked separately.
+
 ## 2026-12-11 — Border Detection interaction diagnostics (PR #6)
 
 The repeated Insert Vertex failure is not yet explained by existing logs.
