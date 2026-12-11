@@ -18,6 +18,7 @@ from PIL import Image, ImageChops, ImageDraw
 
 from .annotation_review import AnnotationReviewError, validate_attestation
 from .dual_contour_ground_truth import DualContourError, load_dual_contour_record
+from .physical_card_identity import parse_physical_card_filename
 
 
 class DualContourMaskExportError(ValueError):
@@ -72,6 +73,18 @@ def build_reviewed_dual_contour_instances(
         raise DualContourMaskExportError(
             f"Reviewed dense-contour preflight failed: {exc}"
         ) from exc
+
+    identity = parse_physical_card_filename(spec["image_path"].name)
+    if identity is not None:
+        if (validated["physical_card_id"] is not None
+                and validated["physical_card_id"] != identity["physical_card_id"]):
+            raise DualContourMaskExportError(
+                "Sidecar physical_card_id conflicts with the validated image filename"
+            )
+        if validated["face"] not in {"unknown", identity["face"]}:
+            raise DualContourMaskExportError(
+                "Sidecar face conflicts with the validated image filename side"
+            )
 
     if not validated["geometry_complete"]:
         raise DualContourMaskExportError(
@@ -147,8 +160,11 @@ def build_reviewed_dual_contour_instances(
         "width": validated["width"],
         "height": validated["height"],
         "sha256": image_digest,
-        "physical_card_id": validated["physical_card_id"],
-        "face": validated["face"],
+        "physical_card_id": (
+            identity["physical_card_id"] if identity is not None
+            else validated["physical_card_id"]
+        ),
+        "face": identity["face"] if identity is not None else validated["face"],
     }
     return {
         "image": image_record,
