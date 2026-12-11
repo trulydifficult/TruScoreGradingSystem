@@ -5,9 +5,13 @@
 creating YOLO quad annotations. It now initializes the independent editable
 paths before redraw/publication. Detection diagnostics/errors are routed to
 the dedicated Border Detection log file, not terminal output. Regression
-coverage added. The shared review registry now preflights complete dense
-sidecars and SHA-binds receipts to both sidecar and exported image bytes;
-CI and native Qt acceptance remain to be verified.
+coverage added. The shared review registry preflights complete dense sidecars and SHA-binds
+receipts to both sidecar and exported image bytes. The generic Annotation
+Studio review dialog can record those receipts. Dataset Studio now exposes
+an Export Reviewed Dual-Contour Masks action backed by the native-resolution
+PNG/COCO exporter. Current PR #6 CI passed 162 Annotation Integrity tests
+plus Dataset Integrity, Phoenix Dataset Handoff and Project Memory Integrity.
+Native Qt acceptance and real-corpus export remain pending.
 
 ## 2026-12-11 — Batch-completion review navigation correction (PR #6)
 
@@ -95,8 +99,9 @@ The earlier data commit `20b5df6` includes card094 (1571×2174, 0°) with two fi
 2. Gate 1 of the dense contour contract is implemented on `feature/dual-contour-ground-truth-contract`: read-only `dual_contour_v1` schema validator and deterministic tests for native-pixel provenance, ordered dense paths, semantic corners/side arcs, partial/unavailable/ambiguous states, self-intersection, nesting and non-self-certified training state. See ADR 0021. PR #4 is open draft; head `391c0dad3a3eda51f7c5e1deabd7f93cdf896f97` passed Dataset Integrity 48688001419 (70 tests) and Project Memory Integrity 48688001625.
 3. Gate 2a is implemented on `feature/annotation-dense-contour-editor`: Qt-independent `EditableContourPath` supports safe insertion, movement and removal of intermediate vertices while preserving semantic corners and side arcs; invalid edits roll back and any successful edit clears human review. See ADR 0022. PR #5 is open draft; latest head `e299ac589a82755cc78706965f1a0c11bc7ea0c8` passed Dataset Integrity 48688776939 (78 tests) and Project Memory Integrity 48688776999.
 4. Gate 2b includes the dense canvas, immutable sidecars, redraw/insertion correction and SHA-bound review preflight for complete `dual_contour_v1` records. The receipt binds exact sidecar and exported-image bytes; partial/unavailable contours are rejected. Focused tests and workflow integration are added; CI and native Qt acceptance remain pending. PR #6 remains draft; see ADR 0023.
-5. Wire the reviewed mask exporter (ADR 0024) into Dataset Studio's review/export and Verification UI; then implement physical-card-grouped splits and connect the RGB segmentation trainer.
-6. Validate real reviewed-corpus export, physical-card-grouped train/validation/test splits, Phoenix model contracts/training and held-out boundary/station benchmarks. Audit 24-station geometry after source and historical review.
+5. Complete the Dataset Studio mask workflow: add actual generated-mask display/inspection to the Verification workspace and perform native Qt acceptance of review receipt creation and mask export. The Export/Analysis action is already wired; do not duplicate it.
+6. Resolve physical-card identity before any split. The current dense sidecar writer sets physical_card_id=null, so front/back grouping is not yet possible. Add an explicit, operator-confirmed identity workflow; never infer identity from filenames or split by image.
+7. Implement deterministic physical-card-grouped train/validation/test splitting, then connect the real high-resolution RGB dual-contour segmentation trainer. Validate on real reviewed data and held-out boundary/station metrics. Audit 24-station geometry after source and historical review.
 
 Operator may continue annotating during development. Future splits must group physical-card identity to prevent front/back leakage. Report eligible/excluded/train/validation/test counts by physical card; never assume a fixed 550-card dataset.
 
