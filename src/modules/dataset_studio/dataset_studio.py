@@ -52,6 +52,57 @@ from shared.essentials.button_styles import (
 from modules.dataset_studio.flowlayout import FlowLayout
 from shared.dataset_tools.dataset_analysis import analyze_project_dataset
 
+class DualQuadPreparationWorker(QThread):
+    """Prepare missing dual_contour_v1 sidecars from imported quad labels."""
+    preparation_completed = pyqtSignal(dict)
+
+    def __init__(self, images, imported_labels, annotation_root):
+        super().__init__()
+        self.images = list(images)
+        self.imported_labels = list(imported_labels)
+        self.annotation_root = Path(annotation_root)
+        self.logger = setup_truscore_logging(
+            "DatasetStudio.DualQuadPreparation", "dataset_studio.log"
+        )
+
+    def run(self):
+        from shared.dataset_tools.dual_quad_dataset import (
+            find_quad_for_image, convert_dual_quad_to_contour_v1,
+            DualQuadDatasetError,
+        )
+        summary = {"generated": 0, "existing": 0, "skipped": 0, "invalid": 0}
+        for image_path in self.images:
+            try:
+                proposal = find_quad_for_image(image_path, self.imported_labels)
+                if proposal is None:
+                    summary["skipped"] += 1
+                    continue
+                result = convert_dual_quad_to_contour_v1(
+                    proposal, image_path,
+                    self.annotation_root / "dual_contour_ground_truth",
+                )
+                summary[result["status"]] += 1
+            except (DualQuadDatasetError, OSError, ValueError) as exc:
+                summary["invalid"] += 1
+                self.logger.warning(
+                    "Dual-contour preparation needs attention for %s: %s",
+                    Path(image_path).name, exc,
+                )
+            except Exception:
+                summary["invalid"] += 1
+                self.logger.exception(
+                    "Unexpected dual-contour preparation failure for %s",
+                    Path(image_path).name,
+                )
+        self.logger.info(
+            "Dual-contour label preparation complete: generated=%d existing=%d "
+            "skipped=%d invalid=%d",
+            summary["generated"], summary["existing"],
+            summary["skipped"], summary["invalid"],
+        )
+        self.preparation_completed.emit(summary)
+
+
 class DualContourMaskExportWorker(QThread):
     """Background export of reviewed native-resolution dual-contour masks."""
     export_completed = pyqtSignal(dict)
@@ -2859,6 +2910,10 @@ class TruScoreDatasetFrame(QFrame):
                 self._show_pipeline_compatibility_report(compatible_count, incompatible_count, self.current_pipeline)
             
             self.update_status(f"Imported {processed_count} label files")
+
+            # Quad proposals are the initializer for the canonical dense
+            # sidecars. Prepare them in the background as part of Labels import.
+            self._start_dual_quad_preparation()
             
             # Conversion metadata is no longer current when source labels change.
             if processed_count > 0:
@@ -2876,6 +2931,45 @@ class TruScoreDatasetFrame(QFrame):
         except Exception as e:
             print(f"Error processing label files: {e}")
     
+    def _start_dual_quad_preparation(self):
+        """Idempotently prepare missing dense contour sidecars for this project."""
+        from shared.dataset_tools.dual_quad_dataset import CONTOUR_PIPELINES
+
+        if getattr(self, "current_pipeline", None) not in CONTOUR_PIPELINES:
+            return
+        if not getattr(self, "images", None):
+            self.logger.info(
+                "Dual-contour preparation deferred: import the matching exported images first"
+            )
+            return
+        worker = getattr(self, "dual_quad_preparation_worker", None)
+        if worker is not None and worker.isRunning():
+            self.logger.info("Dual-contour preparation already running; current import is queued for next refresh")
+            return
+        annotation_root = PROJECT_ROOT / "src" / "shared" / "annotations"
+        self.dual_quad_preparation_worker = DualQuadPreparationWorker(
+            self.images, self.imported_labels, annotation_root
+        )
+        self.dual_quad_preparation_worker.preparation_completed.connect(
+            self._on_dual_quad_preparation_completed
+        )
+        self.dual_quad_preparation_worker.start()
+        self.logger.info(
+            "Started Labels-tab dual-contour preparation for %d images",
+            len(self.images),
+        )
+
+    def _on_dual_quad_preparation_completed(self, summary):
+        self.logger.info("Labels-tab dual-contour preparation summary: %s", summary)
+        self.update_status(
+            "Dual contours prepared: "
+            f"{summary['generated']} generated, {summary['existing']} already present, "
+            f"{summary['skipped']} without quad labels, {summary['invalid']} need attention"
+        )
+        # Refresh Verification only after the preparation worker has finished.
+        if hasattr(self, "verification_image_widgets"):
+            self.populate_verification_tab()
+
     def _show_pipeline_compatibility_report(self, compatible_count, incompatible_count, pipeline_name):
         """Show pipeline compatibility report to user"""
         try:
