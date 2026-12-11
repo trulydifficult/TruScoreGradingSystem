@@ -4414,6 +4414,8 @@ Proceed with export?
             Path(__file__).resolve().parents[2] / "shared" / "annotations"
         )
         self.export_dual_contour_btn.setEnabled(False)
+        self.queue_dual_contour_btn.setEnabled(False)
+        self._last_dual_contour_export_path = None
         self.dual_contour_export_status_label.setText(
             "Checking exact image hashes, complete contours and review receipts..."
         )
