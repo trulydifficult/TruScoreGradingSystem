@@ -899,3 +899,26 @@ patch sets verification FlowLayout spacing to zero, expands image width to
 the 57px usable inner width of the 65px card and image height to 81px, and
 reduces visible strokes to 1.0px grid / 1.25px detail with a subtle dark
 under-stroke. Cyan and magenta are unchanged. CI and Qt retest pending.
+
+
+## 2026-12-10 — Dense dual-contour source contract (Gate 1)
+
+Operator has accepted Dataset Studio Verification in native Qt after
+25/25 image/label matches and final visual screenshot. See ADR 0020.
+
+New stacked branch `feature/dual-contour-ground-truth-contract` adds
+`src/shared/dataset_tools/dual_contour_ground_truth.py` and
+`tests/dataset/test_dual_contour_ground_truth.py`. The validator preserves
+two separate native-pixel ordered paths, semantic corner indices, four
+side-arc ranges, explicit complete/partial/unavailable/ambiguous states,
+source-image SHA/dimensions/rotation/face metadata, and strict geometry/
+nesting checks. It never certifies segmentation ground truth or training
+readiness; a separate immutable source-hash-bound review receipt remains
+required.
+
+Historical comparison found active quad editing is the only current
+editable border geometry; the legacy calibration stores rectangles and
+older detection modules are bbox/geometric-fallback systems. No reusable
+dense contour editor was recovered. Existing annotation and data formats
+were not changed. CI pending; UI editor, receipt and model adapters remain
+not implemented.
