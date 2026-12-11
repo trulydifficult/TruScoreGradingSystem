@@ -2167,6 +2167,12 @@ class BorderDetectionSettingsWidget(QWidget):
             studio = None
             if hasattr(self, 'studio') and self.studio:
                 studio = self.studio
+            if (studio is not None
+                    and abs(getattr(studio, "rotation_angle", 0.0)) > 0.001
+                    and hasattr(studio, "save_rotated_image")
+                    and not studio.save_rotated_image()):
+                self.logger.error("Cannot export annotations because the rotated source image was not saved")
+                return False
             
             # Get image path from studio
             image_path = None
