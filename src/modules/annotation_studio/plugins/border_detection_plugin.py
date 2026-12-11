@@ -351,9 +351,9 @@ class BorderDetectionSettingsWidget(QWidget):
         super().__init__(parent)
 
         # Setup logging with the same system as the studio
-        self.logger = logging.getLogger("ModularAnnotationStudio.BorderDetectionSettings")
-        self.logger.setLevel(logging.DEBUG)
         self.diagnostics_logger = _border_diagnostics_logger()
+        # Every Border Detection message goes to the dedicated file-only logger.
+        self.logger = self.diagnostics_logger
         getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info("SETTINGS_WIDGET_INITIALIZED widget_id=%s", hex(id(self)))
 
         # Core state management
@@ -2697,9 +2697,9 @@ class BorderDetectionPlugin(BaseAnnotationPlugin):
         super().__init__()
 
         # Setup logging - use same naming convention as studio
-        self.logger = logging.getLogger("ModularAnnotationStudio.BorderDetectionPlugin")
-        self.logger.setLevel(logging.DEBUG)
         self.diagnostics_logger = _border_diagnostics_logger()
+        # Every Border Detection message goes to the dedicated file-only logger.
+        self.logger = self.diagnostics_logger
         getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info("PLUGIN_INITIALIZED plugin_id=%s", hex(id(self)))
 
         # Core state
@@ -3513,7 +3513,7 @@ def create_border_annotation_from_detection(detection_result, class_names: List[
             metadata={}
         )
     except Exception as e:
-        print(f"Error creating border annotation: {e}")
+        _border_diagnostics_logger().exception("BORDER_ANNOTATION_CREATION_FAILED")
         return None
 
 def validate_border_annotation(annotation: BorderAnnotation, image_width: int, image_height: int) -> bool:
@@ -3550,7 +3550,7 @@ def export_annotations_to_yolo(annotations: List[BorderAnnotation], image_width:
                 f.write(yolo_line + '\n')
         return True
     except Exception as e:
-        print(f"Error exporting to YOLO: {e}")
+        _border_diagnostics_logger().exception("YOLO_ANNOTATION_EXPORT_FAILED")
         return False
 
 def load_annotations_from_yolo(yolo_path: str, image_width: int, image_height: int,
@@ -3565,7 +3565,7 @@ def load_annotations_from_yolo(yolo_path: str, image_width: int, image_height: i
                     ann = BorderAnnotation.from_yolo(line, image_width, image_height, class_names)
                     annotations.append(ann)
     except Exception as e:
-        print(f"Error loading YOLO annotations: {e}")
+        _border_diagnostics_logger().exception("YOLO_ANNOTATION_LOAD_FAILED")
 
     return annotations
 
