@@ -159,6 +159,8 @@ def test_labels_import_starts_background_quad_preparation_and_refreshes_verifica
     assert "self._start_dual_quad_preparation()" in dataset
     assert "self.populate_verification_tab()" in dataset
     assert "dataset_studio.log" in dataset
+    assert "dual_quad_preparation_status_label" in dataset
+    assert "preparation_completed.connect" in dataset
 
 
 def test_label_analysis_marks_quad_distinct_from_coco():
