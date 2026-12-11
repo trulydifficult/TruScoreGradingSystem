@@ -106,8 +106,9 @@ training sampler uses 512x512 patches and masks padded edge pixels out of
 loss/metrics. Validation reports separate outer and
 graphic Dice/IoU plus their means. The trainer verifies source-image SHA-256
 and rejects physical-card groups crossing split boundaries. After model
-selection it evaluates the untouched test split once and writes
-test_metrics.json. Checkpoints are written atomically and contain the shared
+selection it restores the best validation checkpoint, evaluates the
+untouched test split once, and writes test_metrics.json tied to that checkpoint.
+Checkpoints are written atomically and contain the shared
 resumable trainer state.
 
 Dataset Studio exposes an explicit queue action after a split-ready export.
