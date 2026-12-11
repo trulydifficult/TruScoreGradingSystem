@@ -168,6 +168,8 @@ def main() -> int:
             "outer_dice", "graphic_dice", "outer_iou", "graphic_iou"
         )):
             raise RuntimeError("Held-out test report is missing independent contour metrics.")
+        if persisted_metrics.get("selected_checkpoint") != str(output / "best_model.pth"):
+            raise RuntimeError("Held-out test metrics were not tied to the best validation checkpoint.")
 
         backend = "ROCm" if getattr(torch.version, "hip", None) else (
             "CUDA" if torch.cuda.is_available() else "CPU"
