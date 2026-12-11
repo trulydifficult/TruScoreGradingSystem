@@ -278,4 +278,4 @@ def test_dataset_export_persists_grouped_split_for_three_physical_cards(tmp_path
     contract = json.loads((output / "dataset_contract.json").read_text(encoding="utf-8"))
     assert contract["split_manifest"] == "split_manifest.json"
     assert contract["split_ready"] is True
-    assert contract["training_ready"] is False
+    assert contract["training_ready"] is True
