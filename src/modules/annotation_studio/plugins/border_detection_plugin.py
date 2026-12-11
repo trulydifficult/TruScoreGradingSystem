@@ -2391,6 +2391,7 @@ class BorderDetectionSettingsWidget(QWidget):
 
     def run_detection(self, source="manual"):
         """Run real YOLO once; expose request origin and busy state."""
+        diagnostics_logger = getattr(self, "diagnostics_logger", None) or _border_diagnostics_logger()
         if source not in ("manual", "auto"):
             source = "manual"
         if getattr(self, "external_label_mode", False):
@@ -2398,7 +2399,7 @@ class BorderDetectionSettingsWidget(QWidget):
                 self.status_label.setText("Existing-label mode: YOLO inference disabled")
             return False
         if getattr(self, "_detecting", False):
-            self.logger.info("Skipped overlapping %s detection: %s",
+            diagnostics_logger.info("Skipped overlapping %s detection: %s",
                              source, getattr(self, "current_image_path", None))
             return False
         self._detecting = True
@@ -2409,7 +2410,7 @@ class BorderDetectionSettingsWidget(QWidget):
             self.status_label.setText(f"Detecting... ({source})")
         if hasattr(self, "run_detection_btn"):
             self.run_detection_btn.setEnabled(False)
-        self.logger.info("YOLO %s detection starting: %s", source, request_path)
+        diagnostics_logger.info("YOLO %s detection starting: %s", source, request_path)
         try:
             if QApplication.instance() is not None:
                 QApplication.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
@@ -2419,31 +2420,31 @@ class BorderDetectionSettingsWidget(QWidget):
             # Method 1: Check if settings widget has model directly
             if hasattr(self, 'model') and self.model:
                 yolo_model = self.model
-                self.logger.debug("Using model from settings widget")
+                diagnostics_logger.debug("Using model from settings widget")
             # Method 2: Check main plugin
             elif hasattr(self, 'main_plugin') and self.main_plugin:
                 if hasattr(self.main_plugin, 'model') and self.main_plugin.model:
                     yolo_model = self.main_plugin.model
-                    self.logger.debug("Using model from main plugin")
+                    diagnostics_logger.debug("Using model from main plugin")
 
             if not yolo_model or not hasattr(yolo_model, 'predict'):
                 # The user may click Run Detection before the initialization
                 # timer has loaded the real checkpoint. Never use a dummy model.
                 if not self.load_model():
-                    self.logger.error("Cannot detect borders: no real YOLO model loaded")
+                    diagnostics_logger.error("Cannot detect borders: no real YOLO model loaded")
                     if hasattr(self, 'status_label'):
                         self.status_label.setText("Detection unavailable: model failed to load")
                     return False
                 yolo_model = self.model
             
             if self.current_image is None:
-                self.logger.warning("No current image for detection")
+                diagnostics_logger.warning("No current image for detection")
                 if hasattr(self, 'status_label'):
                     self.status_label.setText("Detection unavailable: no card loaded")
                 return False
 
             image_h, image_w = self.current_image.shape[:2]
-            self.logger.info(
+            diagnostics_logger.info(
                 "YOLO %s source image size %dx%d; model controls its own preprocessing",
                 source, image_w, image_h
             )
@@ -2454,7 +2455,7 @@ class BorderDetectionSettingsWidget(QWidget):
             # Run YOLO model inference using main plugin's model
             results = yolo_model(self.current_image, conf=confidence_value)
 
-            self.logger.info("YOLO inference returned %d result batches for %s",
+            diagnostics_logger.info("YOLO inference returned %d result batches for %s",
                              len(results), self.current_image_path)
             # Clear previous annotations
             self.annotations = []
@@ -2485,7 +2486,18 @@ class BorderDetectionSettingsWidget(QWidget):
                         )
                         self.annotations.append(annotation)
 
-                        print(f"Detection: {class_names.get(cls)} at ({x1:.0f},{y1:.0f})-({x2:.0f},{y2:.0f}) conf={conf:.3f}")
+                        diagnostics_logger.info(
+                            "YOLO_DETECTION class=%s bounds=(%.0f,%.0f)-(%.0f,%.0f) confidence=%.3f",
+                            cls, x1, y1, x2, y2, conf,
+                        )
+
+            # Dense paths are independent editable proposals derived from the
+            # detected quads. Keep the original BorderAnnotation objects intact.
+            self.initialize_dense_paths()
+            diagnostics_logger.info(
+                "YOLO_DENSE_PATHS_READY annotation_count=%d classes=%s",
+                len(self.annotations), sorted(self.dense_paths),
+            )
 
             outer_count = sum(ann.class_id == 0 for ann in self.annotations)
             graphic_count = sum(ann.class_id == 1 for ann in self.annotations)
@@ -2494,9 +2506,8 @@ class BorderDetectionSettingsWidget(QWidget):
                     f"Detection: {outer_count} outer / {graphic_count} graphic"
                     if self.annotations else "Detection: 0 boxes — check model/confidence"
                 )
-            self.logger.info("Two-class YOLO prediction count: outer=%d, graphic=%d; image=%s",
+            diagnostics_logger.info("Two-class YOLO prediction count: outer=%d, graphic=%d; image=%s",
                              outer_count, graphic_count, self.current_image_path)
-            print(f"✅ Detection found {len(self.annotations)} borders")
 
             # AUTO-SELECT OUTER BORDER (class 0) by default like original
             for annotation in self.annotations:
@@ -2515,28 +2526,23 @@ class BorderDetectionSettingsWidget(QWidget):
             self.detection_completed.emit(self.annotations)
 
             self._completed_detection_token = request_token
-            self.logger.info("YOLO %s detection returned %d boxes: %s",
+            diagnostics_logger.info("YOLO %s detection returned %d boxes: %s",
                              source, len(self.annotations), request_path)
             return True
 
         except Exception as e:
-            self.logger.error(f"YOLO detection failed: {e}", exc_info=True)
-            # The Studio is launched as a subprocess with stderr piped.
-            # The widget's differently named logger does not necessarily
-            # reach AnnotationStudio's log file. Persist the full traceback
-            # through the existing file-backed application logger as well.
-            logging.getLogger("AnnotationStudio").exception(
-                "Border YOLO detection failed for %s", self.current_image_path
+            diagnostics_logger.error(f"YOLO detection failed: {e}", exc_info=True)
+            diagnostics_logger.exception(
+                "YOLO_DETECTION_FAILED image=%s", self.current_image_path
             )
             if hasattr(self, 'status_label'):
                 self.status_label.setText(f"Detection error: {type(e).__name__} (see log)")
-            print(f"❌ Detection failed: {e}")
             return False
         finally:
             self._detecting = False
             if hasattr(self, "run_detection_btn"):
                 self.run_detection_btn.setEnabled(True)
-            self.logger.info("YOLO %s request duration %.3fs: %s",
+            diagnostics_logger.info("YOLO %s request duration %.3fs: %s",
                              source, time.monotonic() - started_at, request_path)
 
     def save_dense_contours(self):
