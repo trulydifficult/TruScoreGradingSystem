@@ -1,6 +1,6 @@
 # TruScore Project Memory — Document Index and Authority Map
 
-Reviewed: 2026-12-11 (PR #6 dense-contour SHA-bound review preflight added; CI and native Qt acceptance pending)
+Reviewed: 2026-12-11 (PR #6 reviewed dual-contour mask/COCO exporter added; CI passed, Dataset Studio integration pending)
 Repository: trulydifficult/TruScoreGradingSystem
 Active development branch: feature/annotation-dense-contour-canvas (stacked on PR #5, PR #4 and operator-accepted Dataset Studio Verification PR #3)
 Protocol: decisions/0010-authoritative-memory-and-session-recovery.md
@@ -147,6 +147,9 @@ the conflict instead of merging claims silently.
   opt-in insert/move/remove canvas modes, immutable sidecars, redraw/insertion
   correction and SHA-bound preflight for complete dense-contour review receipts.
   CI and native Qt retest pending.
+- [0024 — Reviewed dual-contour mask dataset export](decisions/0024-reviewed-dual-contour-mask-dataset-export.md):
+  validated review receipts gate two native-resolution binary masks and true
+  COCO polygon instances; batch export is immutable and not yet wired to Studio.
 - [0022 — Safe dense contour editing primitives](decisions/0022-safe-dense-contour-editing-primitives.md):
   Qt-independent insertion/movement/removal operations preserve semantic
   corners and side arcs; canvas integration remains pending.
