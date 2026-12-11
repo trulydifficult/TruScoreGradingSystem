@@ -889,3 +889,13 @@ Latest Dataset Studio contour legibility/cell-fit head
 `8fd7c1d7ac0464766a47161176d17da1e899153e`: Dataset Integrity 48684064789,
 Phoenix Dataset Handoff 48684064662, Project Memory Integrity 48684064708
 all PASSED. Native Qt visual retest pending.
+
+
+## 2026-12-10 — Dataset Studio grid spacing and contour weight refinement
+
+Operator's screenshot confirmed the prior right-edge overflow was fixed but
+cell padding and gaps were excessive and contours still too heavy. Latest
+patch sets verification FlowLayout spacing to zero, expands image width to
+the 57px usable inner width of the 65px card and image height to 81px, and
+reduces visible strokes to 1.0px grid / 1.25px detail with a subtle dark
+under-stroke. Cyan and magenta are unchanged. CI and Qt retest pending.
