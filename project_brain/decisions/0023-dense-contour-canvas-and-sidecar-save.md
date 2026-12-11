@@ -1,7 +1,7 @@
 # ADR 0023 — Dense contour canvas editing and immutable sidecars
 
 Date: 2026-12-10
-Status: REDRAW/INSERTION CORRECTION IMPLEMENTED; CI AND NATIVE QT RETEST PENDING
+Status: DENSE REVIEW PREFLIGHT IMPLEMENTED; CI AND NATIVE QT RETEST PENDING
 Follows: ADR 0021 and ADR 0022
 Traceability: BORDER-01, BORDER-04, FACT-01, FACT-02
 
@@ -115,8 +115,25 @@ then press Space to save/export and advance. Dense contours remain available
 as an opt-in exception path for genuinely irregular boundaries. Do not add
 mandatory keyboard modes, extra toolbar steps or a second save workflow.
 
-The next engineering gate is to extend SHA-bound review to complete dense
-contours and implement Dataset Studio adapters that generate two independent
-full-resolution segmentation masks/COCO instances from approved contour
-geometry. Never infer masks from YOLO boxes or treat unreviewed proposal JSON
-as segmentation ground truth.
+## 2026-12-11 — SHA-bound dense contour review preflight
+
+The shared `annotation_review_v1` registry now accepts `dual_contour_v1` as
+well as the existing quad proposal format. Dense review preflight loads the
+sidecar through the canonical validator and permits review only when both
+`outer_border` and `graphic_border` are complete, closed and topologically
+valid. The receipt stores the exact sidecar and exported-image SHA-256
+values, requires explicit confirmation of both components, and remains
+`segmentation_ground_truth=false` / `training_ready=false`. A geometry or
+image byte change makes the receipt stale; same-content receipts remain
+immutable. Focused tests cover receipt validation, partial-path rejection,
+changed sidecar/image rejection and incomplete confirmation.
+
+The Annotation Integrity workflow now includes these tests. CI has not yet
+verified this update. This is shared review preflight only: no operator-facing
+review dialog, Dataset Studio import adapter, mask conversion, bbox-to-mask
+approximation, Phoenix training or 24-station changes are included.
+
+The next engineering gate is the operator-facing review flow and Dataset
+Studio adapters that generate two independent full-resolution segmentation
+masks/COCO instances from approved contour geometry. Never infer masks from
+YOLO boxes or treat unreviewed proposal JSON as segmentation ground truth.
