@@ -1,0 +1,57 @@
+# ADR 0023 — Dense contour canvas editing and immutable sidecars
+
+Date: 2026-12-10
+Status: CANVAS IMPLEMENTATION CI-PASSED; NATIVE QT ACCEPTANCE PENDING
+Follows: ADR 0021 and ADR 0022
+Traceability: BORDER-01, BORDER-04, FACT-01, FACT-02
+
+## Context
+
+The dense source contract (ADR 0021) and Qt-independent edit operations
+(ADR 0022) exist. The active Annotation Studio must expose those operations
+without replacing the accepted quad editor, magnifier, Space-bar export or
+current review behavior.
+
+## Decision
+
+Add an explicit Dense Contour Editing section to the existing
+BorderDetectionSettingsWidget:
+
+- Default mode is Off — Original Quad. Existing quad controls remain the
+  default and their source geometry/YOLO output is not mutated.
+- Opt-in modes: Insert Vertex, Move Vertex, Remove Vertex.
+- Dense paths initialize as separate EditableContourPath instances from
+  the currently loaded outer/graphic quads.
+- In dense mode, canvas and magnifier render the dense paths and editable
+  vertex handles. Semantic corners are protected from removal.
+- Front/Back/Unknown is explicit metadata; default is Front for the
+  current front-side annotation workflow, but the operator can choose.
+- Save Dense Contours is a separate explicit action. It requires a current
+  saved Space-bar image/proposal pair and the existing exact-source check.
+- It writes a new content-hash-versioned `dual_contour_v1` JSON sidecar
+  under `src/shared/annotations/dual_contour_ground_truth/`.
+- Publication uses a temporary file and atomic create-if-absent hard link.
+  Existing revisions are never overwritten.
+- Source and component records remain `human_reviewed=false`,
+  `segmentation_ground_truth=false`, `training_ready=false`.
+
+## Compatibility and preservation
+
+- Dense mode is opt-in; default quad editing and magnifier rendering are
+  unchanged.
+- Space-bar three-target YOLO/proposal export remains unchanged.
+- Existing quad proposal JSON, YOLO labels, images, review receipts and
+  checkpoints are not modified.
+- The sidecar is a separate source record, not a replacement or migration.
+
+## Verification and limits
+
+Annotation Integrity CI passed on head
+`b904aec01d83a09c8acc130ea841852f329d8fc9`: 129 tests passed.
+Source-level tests cover control modes, canvas operations, magnifier routing,
+and atomic sidecar publication. Native Qt interaction and a real sidecar
+save still require operator workstation acceptance.
+
+No dense review receipt, Dataset Studio import/verification adapter, mask
+generation, bbox-to-mask conversion, Phoenix training or 24-station changes
+are included.
