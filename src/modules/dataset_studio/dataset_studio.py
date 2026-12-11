@@ -1334,7 +1334,7 @@ class TruScoreDatasetFrame(QFrame):
         # Width is specified in visible output pixels, then mapped back to
         # source pixels before the native-resolution image is downscaled.
         foreground_width = max(1, round(display_line_width / scale))
-        outline_width = foreground_width + max(1, round(0.8 / scale))
+        outline_width = foreground_width + max(1, round(0.35 / scale))
         painter = QPainter(pixmap)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         for vertices, color in (
