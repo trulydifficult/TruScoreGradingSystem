@@ -1524,6 +1524,9 @@ class TruScoreDatasetFrame(QFrame):
                 if not mask.isNull():
                     painter = QPainter(pixmap)
                     painter.setOpacity(0.72)
+                    painter.setCompositionMode(
+                        QPainter.CompositionMode.CompositionMode_Screen
+                    )
                     painter.drawPixmap(0, 0, mask.scaled(
                         pixmap.size(), Qt.AspectRatioMode.IgnoreAspectRatio,
                         Qt.TransformationMode.FastTransformation))
