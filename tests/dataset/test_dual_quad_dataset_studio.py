@@ -179,7 +179,7 @@ def test_model_selections_and_verification_are_wired_to_live_ui_sources():
         assert name in selector
         assert name in pipeline
         assert name in legacy
-    assert 'find_quad_for_image(' in dataset
+    assert 'convert_dual_quad_to_contour_v1(' in dataset
     assert 'def _draw_dual_quad_overlay(' in dataset
     assert 'painter.drawPolygon(polygon)' in dataset
     assert 'load_dual_contour_record(sidecar, image_path)' in dataset
