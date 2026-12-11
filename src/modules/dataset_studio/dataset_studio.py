@@ -2691,6 +2691,10 @@ class TruScoreDatasetFrame(QFrame):
                     
                     # Save project progress after importing images (enterprise workflow)
                     self.save_project_progress()
+
+                    # Labels may have been imported before their matching images.
+                    # Preparation is background work, so it is safe to start here.
+                    self._start_dual_quad_preparation()
                     
                     # 🚨 TRIGGER: Populate verification tab after image import (DISABLED - causes UI freeze)
                     # if hasattr(self, 'imported_labels') and self.imported_labels:
@@ -3081,7 +3085,11 @@ class TruScoreDatasetFrame(QFrame):
             return
         worker = getattr(self, "dual_quad_preparation_worker", None)
         if worker is not None and worker.isRunning():
-            self.logger.info("Dual-contour preparation already running; current import is queued for next refresh")
+            self._dual_quad_preparation_rerun_requested = True
+            self.logger.info(
+                "Dual-contour preparation already running; a follow-up pass is scheduled "
+                "for the latest imported images and labels"
+            )
             return
         annotation_root = PROJECT_ROOT / "src" / "shared" / "annotations"
         self.dual_quad_preparation_worker = DualQuadPreparationWorker(
@@ -3106,6 +3114,9 @@ class TruScoreDatasetFrame(QFrame):
         # Refresh Verification only after the preparation worker has finished.
         if hasattr(self, "verification_image_widgets"):
             self.populate_verification_tab()
+        if getattr(self, "_dual_quad_preparation_rerun_requested", False):
+            self._dual_quad_preparation_rerun_requested = False
+            self._start_dual_quad_preparation()
 
     def _show_pipeline_compatibility_report(self, compatible_count, incompatible_count, pipeline_name):
         """Show pipeline compatibility report to user"""
