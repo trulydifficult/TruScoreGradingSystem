@@ -1,3 +1,15 @@
+## 2026-12-11 — Completed-batch review navigation (PR #6)
+
+- Completion no longer clears the final loaded image/plugin/magnifier state.
+- The completion flag blocks duplicate Space-bar export only; Previous remains
+  available, and completion resets only after a successful previous-card load.
+- Three regression tests added. Operator-reported focused local pytest suite:
+  **34 passed**; not a CI result. Native Qt acceptance remains pending.
+- UX direction: Original Quad is the normal four-corner-per-border workflow;
+  dense editing remains opt-in for exceptional boundaries. No new shortcut or
+  toolbar workflow planned. Preserve existing exports and prioritize Dataset
+  Studio's true dual-contour mask pipeline.
+
 ## 2026-12-10 — Automatic dense contour initialization correction (PR #6)
 
 - Root cause: production `run_detection()` populated YOLO
