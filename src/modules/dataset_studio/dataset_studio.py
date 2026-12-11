@@ -1342,7 +1342,7 @@ class TruScoreDatasetFrame(QFrame):
         # never make a mismatched quad look verified.
         from shared.dataset_tools.dual_quad_dataset import (
             CONTOUR_PIPELINES, find_quad_for_image, load_dual_quad_label,
-            DualQuadDatasetError,
+            find_dual_contour_for_image, DualQuadDatasetError,
         )
         if getattr(self, "current_pipeline", None) in CONTOUR_PIPELINES:
             try:
@@ -1351,9 +1351,10 @@ class TruScoreDatasetFrame(QFrame):
                 if label is None:
                     return False
                 load_dual_quad_label(label, image_path)
-                return True
+                sidecar_dir = PROJECT_ROOT / "src" / "shared" / "annotations" / "dual_contour_ground_truth"
+                return find_dual_contour_for_image(image_path, sidecar_dir) is not None
             except (DualQuadDatasetError, OSError) as error:
-                self.logger.warning("Dual-quad verification failed: %s", error)
+                self.logger.warning("Dual-contour verification failed: %s", error)
                 return False
 
         # Only count labels explicitly imported/converted into this project.
