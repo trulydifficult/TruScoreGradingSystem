@@ -55,7 +55,7 @@ The earlier data commit `20b5df6` includes card094 (1571×2174, 0°) with two fi
 
 ## NEXT tasks, in order
 
-1. PR #2 CI repairs passed all three workflows on `af9c3e2`; PR #3 Dataset Studio source checks also pass (three workflows above). Next operator gate: pull PR #3 and inspect the Verification tab in the native Qt app; record any layout/interaction issues before enabling mask choices.
+1. PR #3 operator test found filename/hash matching works when image filenames remain paired with their source JSON; all 25 labels then match and annotations display. Latest patch improves contour visibility (cyan/magenta with dark under-stroke, display-scale widths) and fits thumbnails inside the actual cell. Run CI, then operator retest. Keep mask choices disabled until actual approved masks exist.
 2. Complete honest contour ground truth: audit quad-to-edge fidelity, define editable ordered dense contours (including extra points/tracing and partial/missing boundaries), preserve native-pixel coordinates, image hashes, face/class provenance and immutable source records.
 3. Build Dataset Studio model-specific conversion adapters for actual independent masks. Verification must display original annotations and generated masks distinctly; no box-to-mask approximation. Validate source and generated targets before queueing.
 4. Package validated datasets and explicit model configuration for Phoenix; then run real segmentation training and evaluate held-out boundary/station errors and overlays.
