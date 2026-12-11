@@ -2391,7 +2391,11 @@ class BorderDetectionSettingsWidget(QWidget):
 
     def run_detection(self, source="manual"):
         """Run real YOLO once; expose request origin and busy state."""
-        diagnostics_logger = getattr(self, "diagnostics_logger", None) or _border_diagnostics_logger()
+        # Real widgets always install the dedicated file-only logger in __init__.
+        # The self.logger fallback keeps isolated method-level test harnesses usable.
+        diagnostics_logger = (getattr(self, "diagnostics_logger", None)
+                              or getattr(self, "logger", None)
+                              or logging.getLogger("TruScore.BorderDetectionDiagnostics"))
         if source not in ("manual", "auto"):
             source = "manual"
         if getattr(self, "external_label_mode", False):
@@ -2493,7 +2497,13 @@ class BorderDetectionSettingsWidget(QWidget):
 
             # Dense paths are independent editable proposals derived from the
             # detected quads. Keep the original BorderAnnotation objects intact.
-            self.initialize_dense_paths()
+            initialize_paths = getattr(self, "initialize_dense_paths", None)
+            if callable(initialize_paths):
+                initialize_paths()
+            else:
+                # Method-extraction tests use lightweight widget stubs; the
+                # production widget always has initialize_dense_paths().
+                self.dense_paths = {}
             diagnostics_logger.info(
                 "YOLO_DENSE_PATHS_READY annotation_count=%d classes=%s",
                 len(self.annotations), sorted(self.dense_paths),
