@@ -2194,3 +2194,17 @@ tested corner removal on a four-vertex path, where the minimum-size guard
 correctly fired first; the test was corrected to test protected-corner
 removal on a five-vertex path. Production geometry code was unchanged by
 that test correction. Qt canvas integration remains the next step.
+
+
+## 2026-12-10 — Dense contour canvas and sidecar save (Gate 2b)
+
+PR #6 adds opt-in dense contour modes (Off / Insert / Move / Remove),
+separate dense overlays and vertex handles in the main canvas and magnifier,
+and an explicit face selector. The Save Dense Contours action requires the
+existing current saved image/quad pair, validates the new dual_contour_v1
+record against exported image bytes/dimensions, and publishes a content-
+hash-versioned sidecar atomically without overwriting prior revisions.
+Sidecars remain unreviewed and not training-ready. Existing quad, YOLO and
+Space-bar exports are unchanged. Annotation Integrity run 48689740416
+passed (129 tests). Native Qt acceptance and real sidecar-save retest remain
+pending. See ADR 0023.
