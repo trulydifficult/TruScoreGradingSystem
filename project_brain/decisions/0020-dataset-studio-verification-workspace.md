@@ -1,0 +1,51 @@
+# ADR 0020 — Dataset Studio verification workspace views
+
+Date: 2026-12-10
+Status: IMPLEMENTED ON FEATURE BRANCH — CI AND NATIVE GUI ACCEPTANCE PENDING
+Traceability: ADR 0012, ADR 0013, ADR 0018, ADR 0019
+
+## Context
+
+Dataset Studio already imports and validates saved `dual_contour_proposal_v1`
+records against the exact exported JPEG hash, dimensions and native pixel
+coordinates. Verification previously showed a single annotated preview and
+a thumbnail grid with only a label-presence checkmark. The operator requested
+one global thumbnail selector and a detailed side-by-side comparison area.
+
+The proposal schema is not segmentation ground truth. There is no production
+dense-contour approval contract or model-specific mask converter yet.
+
+## Decision
+
+Extend the existing Verification tab; do not replace Dataset Studio or alter
+its import, project, pipeline, export or Phoenix architecture.
+
+- Add one global grid selector with Original Annotations, Mask 1 — Physical
+  Card Edge, and Mask 2 — Printed Graphic Border. One selection is shared by
+  every thumbnail.
+- Original Annotations renders the two independently saved source quads on
+  the exact hash-matched exported JPEG for contour pipelines.
+- The two grid mask choices remain disabled until real approved labels and a
+  model-specific converter exist. They must not be filled with box-derived or
+  synthetic geometry.
+- Widen the detail panel and show Original Annotations beside Generated
+  Segmentation Mask, preserving source aspect ratio.
+- The detail preview has its own Mask 1 / Mask 2 selector, independent of the
+  global grid selector. Until generated targets exist, it displays an explicit
+  NOT GENERATED explanation rather than a fabricated mask.
+- Existing non-contour COCO/YOLO preview paths remain in place.
+
+## Scope and evidence
+
+Implemented on `feature/dataset-studio-verification-views`, based on
+`af9c3e2ea4694e3dbf3c64d74271cf2264b6803d`. Source changes are in
+`src/modules/dataset_studio/dataset_studio.py`; source-contract regression
+coverage is added to `tests/dataset/test_dual_quad_dataset_studio.py`.
+
+CI has not yet run on this feature branch and native Qt workstation acceptance
+has not been performed. This ADR records a source/UI implementation, not
+approval of masks, training readiness, or pixel-level annotation accuracy.
+
+No source images, labels, proposals, review receipts, checkpoints or local
+files were modified or migrated. No conversion, model, trainer or Phoenix
+handoff behavior was changed.
