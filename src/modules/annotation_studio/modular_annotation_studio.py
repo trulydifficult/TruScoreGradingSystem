@@ -35,6 +35,18 @@ except ImportError:  # Fallback for direct execution
     from shared.essentials.truscore_logging import setup_truscore_logging
     logger = setup_truscore_logging("AnnotationStudio", "annotation_studio.log")
 
+
+def _get_border_diagnostics_logger(studio):
+    """Return the file-only Border Detection logger when that plugin owns the canvas."""
+    plugin = getattr(studio, "current_plugin", None)
+    if plugin is None or type(plugin).__name__ != "BorderDetectionPlugin":
+        return None
+    diagnostic_logger = logging.getLogger("TruScore.BorderDetectionDiagnostics")
+    if not any(isinstance(handler, logging.FileHandler) for handler in diagnostic_logger.handlers):
+        return None
+    return diagnostic_logger
+
+
 # Import TruScore essentials
 from shared.essentials.truscore_theme import TruScoreTheme
 from shared.essentials.truscore_logging import setup_truscore_logging
@@ -203,16 +215,6 @@ class ModularAnnotationStudio(QMainWindow):
         
         self.logger.info("Modular Annotation Studio initialized")
     
-    def _get_border_diagnostics_logger(self):
-        """Return the Border Detection file logger when that plugin owns the canvas."""
-        plugin = getattr(self, "current_plugin", None)
-        if plugin is None or type(plugin).__name__ != "BorderDetectionPlugin":
-            return None
-        diagnostic_logger = logging.getLogger("TruScore.BorderDetectionDiagnostics")
-        if not any(isinstance(handler, logging.FileHandler) for handler in diagnostic_logger.handlers):
-            return None
-        return diagnostic_logger
-
     def setup_window(self):
         """Configure main window - sizing for professional two-panel layout"""
         self.setWindowTitle("TruScore Modular Annotation Studio")
@@ -1226,7 +1228,7 @@ class ModularAnnotationStudio(QMainWindow):
         Set force_redraw=True during dragging to skip cache.
         """
         try:
-            diagnostics = self._get_border_diagnostics_logger()
+            diagnostics = _get_border_diagnostics_logger(self)
             if self.original_image is None:
                 if diagnostics and force_redraw:
                     diagnostics.warning("STUDIO_REDRAW_SKIPPED reason=no_original_image force_redraw=True")
@@ -1338,7 +1340,7 @@ class ModularAnnotationStudio(QMainWindow):
             self.image_label.setPixmap(scaled_pixmap)
             
         except Exception as e:
-            diagnostics = self._get_border_diagnostics_logger()
+            diagnostics = _get_border_diagnostics_logger(self)
             if diagnostics:
                 diagnostics.exception("STUDIO_QUICK_REDRAW_FAILED")
             self.logger.error(f"Quick redraw error: {e}")
@@ -2234,7 +2236,7 @@ class ModularAnnotationStudio(QMainWindow):
             
             # MASTER COORDINATE TRANSFORM - Studio does this, not plugin
             image_x, image_y = self.canvas_to_image_coords(canvas_x, canvas_y)
-            diagnostics = self._get_border_diagnostics_logger()
+            diagnostics = _get_border_diagnostics_logger(self)
             if diagnostics:
                 diagnostics.info(
                     "STUDIO_MOUSE_PRESS canvas=(%.2f,%.2f) image=(%.2f,%.2f) "
@@ -2276,7 +2278,7 @@ class ModularAnnotationStudio(QMainWindow):
                     diagnostics.error("STUDIO_CLICK_NOT_DISPATCHED reason=no_click_handler")
 
         except Exception as e:
-            diagnostics = self._get_border_diagnostics_logger()
+            diagnostics = _get_border_diagnostics_logger(self)
             if diagnostics:
                 diagnostics.exception("STUDIO_MOUSE_PRESS_FAILED")
             self.logger.error(f"Mouse press handling failed: {e}")
@@ -2330,7 +2332,7 @@ class ModularAnnotationStudio(QMainWindow):
                 self.update_magnifier(canvas_x, canvas_y)
 
         except Exception as e:
-            diagnostics = self._get_border_diagnostics_logger()
+            diagnostics = _get_border_diagnostics_logger(self)
             if diagnostics:
                 diagnostics.exception("STUDIO_MOUSE_MOVE_FAILED")
             self.logger.error(f"Mouse move handling failed: {e}")
@@ -2353,7 +2355,7 @@ class ModularAnnotationStudio(QMainWindow):
             # MASTER COORDINATE TRANSFORM
             image_x, image_y = self.canvas_to_image_coords(canvas_x, canvas_y)
             
-            diagnostics = self._get_border_diagnostics_logger()
+            diagnostics = _get_border_diagnostics_logger(self)
             if diagnostics and had_active_press:
                 diagnostics.info(
                     "STUDIO_MOUSE_RELEASE canvas=(%.2f,%.2f) image=(%.2f,%.2f)",
@@ -2379,7 +2381,7 @@ class ModularAnnotationStudio(QMainWindow):
                 self._magnifier_locked_center = None
 
         except Exception as e:
-            diagnostics = self._get_border_diagnostics_logger()
+            diagnostics = _get_border_diagnostics_logger(self)
             if diagnostics:
                 diagnostics.exception("STUDIO_MOUSE_RELEASE_FAILED")
             self.logger.error(f"Mouse release handling failed: {e}")
