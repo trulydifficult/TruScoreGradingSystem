@@ -8,6 +8,7 @@ resized; training samples are deterministic 512px crops.
 from __future__ import annotations
 
 import json
+import hashlib
 import math
 import os
 import tempfile
@@ -119,6 +120,7 @@ class DualContourUNetTrainer(BaseTrainer):
         self.training_runtime = None
         self.train_loader = None
         self.val_records: list[dict] = []
+        self.test_records: list[dict] = []
 
     def _read_contract(self) -> tuple[dict, dict, dict]:
         contract_path = self.dataset_path / "dataset_contract.json"
@@ -142,13 +144,14 @@ class DualContourUNetTrainer(BaseTrainer):
             raise ValueError("A physical-card-grouped split manifest is required")
         return contract, split, coco
 
-    def _build_records(self, contract: dict, split: dict, coco: dict) -> tuple[list[dict], list[dict]]:
+    def _build_records(self, contract: dict, split: dict, coco: dict) -> tuple[list[dict], list[dict], list[dict]]:
         manifest_path = self.dataset_path / contract["targets"]["mask_manifest"]
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         masks_by_id = {int(row["image_id"]): row["masks"] for row in manifest}
         assignments = split.get("image_assignments", {})
         images = {int(row["id"]): row for row in coco.get("images", [])}
         records_by_split = {"train": [], "validation": [], "test": []}
+        card_split: dict[str, str] = {}
         if set(assignments) != {str(image_id) for image_id in images}:
             raise ValueError("Split manifest must assign every exported image exactly once")
 
@@ -159,12 +162,22 @@ class DualContourUNetTrainer(BaseTrainer):
             mask_row = masks_by_id.get(image_id)
             if not mask_row:
                 raise ValueError(f"Missing mask manifest entry for image {image_id}")
+            card_id = image.get("physical_card_id")
+            if not isinstance(card_id, str) or len(card_id) != 6 or not card_id.isdigit():
+                raise ValueError(f"Image {image_id} has no valid physical-card identity")
+            previous_split = card_split.setdefault(card_id, split_name)
+            if previous_split != split_name:
+                raise ValueError(f"Physical card {card_id} leaks across dataset splits")
             image_path = (self.dataset_path / image["file_name"]).resolve()
             mask_paths = [
                 (self.dataset_path / mask_row[name]).resolve() for name in _COMPONENTS
             ]
             if not image_path.is_file() or any(not path.is_file() for path in mask_paths):
                 raise FileNotFoundError(f"Image or target mask is missing for image {image_id}")
+            expected_digest = image.get("sha256")
+            actual_digest = hashlib.sha256(image_path.read_bytes()).hexdigest()
+            if not expected_digest or actual_digest != expected_digest:
+                raise ValueError(f"Source image SHA-256 mismatch: {image_path.name}")
             with Image.open(image_path) as source:
                 size = source.size
                 if size != (int(image["width"]), int(image["height"])):
@@ -176,13 +189,19 @@ class DualContourUNetTrainer(BaseTrainer):
                 "image_id": image_id, "physical_card_id": image.get("physical_card_id"),
             })
 
-        if not records_by_split["train"] or not records_by_split["validation"]:
-            raise ValueError("Training and validation splits must both contain images")
-        return records_by_split["train"], records_by_split["validation"]
+        if not all(records_by_split[name] for name in ("train", "validation", "test")):
+            raise ValueError("Train, validation and held-out test splits must all contain images")
+        return (
+            records_by_split["train"],
+            records_by_split["validation"],
+            records_by_split["test"],
+        )
 
     def load_dataset(self):
         contract, split, coco = self._read_contract()
-        train_records, self.val_records = self._build_records(contract, split, coco)
+        train_records, self.val_records, self.test_records = self._build_records(
+            contract, split, coco
+        )
         train_dataset = DualContourPatchDataset(train_records, self.image_size, True)
         self.train_loader = DataLoader(
             train_dataset, batch_size=int(self.config["batch_size"]), shuffle=True,
@@ -280,6 +299,47 @@ class DualContourUNetTrainer(BaseTrainer):
             "outer_iou": float(iou[0]), "graphic_iou": float(iou[1]),
             "mean_dice": float(dice.mean()), "mean_iou": float(iou.mean()),
         }
+
+    def evaluate_test(self):
+        """Evaluate the untouched test cards once, after model selection is over."""
+        self.model.eval()
+        intersections = np.zeros(2, dtype=np.float64)
+        unions = np.zeros(2, dtype=np.float64)
+        predicted_counts = np.zeros(2, dtype=np.float64)
+        target_counts = np.zeros(2, dtype=np.float64)
+        dataset = DualContourPatchDataset(self.test_records, self.image_size, False)
+        loader = DataLoader(dataset, batch_size=1, shuffle=False, num_workers=0)
+        with torch.no_grad():
+            for images, targets in loader:
+                images, targets = images.to(self.device), targets.to(self.device)
+                with self.training_runtime.autocast():
+                    logits = self.model(images)
+                predicted = torch.sigmoid(logits) >= 0.5
+                truth = targets >= 0.5
+                for channel in range(2):
+                    p, t = predicted[:, channel], truth[:, channel]
+                    intersections[channel] += torch.logical_and(p, t).sum().item()
+                    unions[channel] += torch.logical_or(p, t).sum().item()
+                    predicted_counts[channel] += p.sum().item()
+                    target_counts[channel] += t.sum().item()
+        dice = (2 * intersections + 1e-7) / (predicted_counts + target_counts + 1e-7)
+        iou = (intersections + 1e-7) / (unions + 1e-7)
+        return {
+            "outer_dice": float(dice[0]), "graphic_dice": float(dice[1]),
+            "outer_iou": float(iou[0]), "graphic_iou": float(iou[1]),
+            "mean_dice": float(dice.mean()), "mean_iou": float(iou.mean()),
+            "test_image_count": len(self.test_records),
+        }
+
+    def train(self):
+        """Run normal model selection, then report untouched held-out test metrics."""
+        super().train()
+        metrics = self.evaluate_test()
+        report = self.output_dir / "test_metrics.json"
+        report.write_text(json.dumps(metrics, indent=2, sort_keys=True) + "\\n",
+                          encoding="utf-8")
+        self.log(f"Held-out test metrics saved: {report} | {metrics}", "SUCCESS")
+        return metrics
 
     def save_checkpoint(self, filepath: Path):
         filepath = Path(filepath)
