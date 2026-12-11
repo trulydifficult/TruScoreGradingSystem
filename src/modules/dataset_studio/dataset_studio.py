@@ -1529,27 +1529,36 @@ class TruScoreDatasetFrame(QFrame):
     def review_selected_dual_contours(self):
         """Create an explicit SHA-bound review receipt from Verification."""
         from PyQt6.QtWidgets import QInputDialog
-        from shared.dataset_tools.dual_quad_dataset import find_dual_contour_for_image
-        from shared.dataset_tools.annotation_review import save_attestation, AnnotationReviewError
+        from shared.dataset_tools.dual_quad_dataset import (
+            find_dual_contour_for_image, DualQuadDatasetError,
+        )
+        from shared.dataset_tools.annotation_review import (
+            save_attestation, AnnotationReviewError,
+        )
 
         image_path = getattr(self, "selected_verification_image", None)
         if not image_path:
             QMessageBox.warning(self, "No image selected", "Select a prepared card first.")
             return
         sidecar_dir = PROJECT_ROOT / "src" / "shared" / "annotations" / "dual_contour_ground_truth"
-        sidecar = find_dual_contour_for_image(image_path, sidecar_dir)
-        if sidecar is None:
-            QMessageBox.warning(
-                self, "Contours not prepared",
-                "Import the matching quad labels in the Labels tab first.",
-            )
+        try:
+            sidecar = find_dual_contour_for_image(image_path, sidecar_dir)
+            if sidecar is None:
+                QMessageBox.warning(
+                    self, "Contours not prepared",
+                    "Import the matching quad labels in the Labels tab first.",
+                )
+                return
+            candidate = {
+                "kind": "dual_contour_v1",
+                "annotation_path": str(sidecar),
+                "image_path": str(Path(image_path)),
+            }
+            reviewed, message = self._dual_contour_review_state(candidate)
+        except (DualQuadDatasetError, AnnotationReviewError, OSError, ValueError) as error:
+            self.logger.exception("Dual-contour review preflight failed")
+            QMessageBox.warning(self, "Review preflight failed", str(error))
             return
-        candidate = {
-            "kind": "dual_contour_v1",
-            "annotation_path": str(sidecar),
-            "image_path": str(Path(image_path)),
-        }
-        reviewed, message = self._dual_contour_review_state(candidate)
         if reviewed:
             QMessageBox.information(self, "Already reviewed", message)
             return
