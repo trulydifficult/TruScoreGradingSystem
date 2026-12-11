@@ -383,3 +383,33 @@ def test_membership_change_invalidates_approval_and_queue():
     assert studio._approved_membership is None
     assert studio._last_dual_contour_export_path is None
     assert states == [False]
+
+
+def test_export_controls_switch_with_pipeline():
+    class Panel:
+        visible = None
+        def setVisible(self, visible):
+            self.visible = visible
+
+    studio = SimpleNamespace(
+        current_pipeline=next(iter(CONTOUR_PIPELINES)),
+        _contour_export_panel=Panel(), _format_panel=Panel(),
+        _options_panel=Panel(), _training_export_panel=Panel(),
+        main_export_btn=Panel())
+    sync = _method("_sync_export_panels")
+    legacy = (studio._format_panel, studio._options_panel,
+              studio._training_export_panel, studio.main_export_btn)
+    assert sync(studio)
+    assert studio._contour_export_panel.visible
+    assert all(not panel.visible for panel in legacy)
+    studio.current_pipeline = "legacy detection"
+    assert not sync(studio)
+    assert not studio._contour_export_panel.visible
+    assert all(panel.visible for panel in legacy)
+
+
+def test_export_panel_styles_are_scoped_to_named_frames():
+    dataset = STUDIO.read_text(encoding="utf-8")
+    for name in ("export", "format", "options", "destination", "contour_export", "training_export"):
+        assert f'QFrame#{name}Panel' in dataset
+    assert "Preview file presence alone does not certify mask content." in dataset
