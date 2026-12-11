@@ -667,6 +667,14 @@ class VerificationImageCard(QFrame):
     def load_image(self):
         """Load and display the image - match ImageCard behavior exactly"""
         try:
+            if hasattr(self.parent_frame, "render_verification_thumbnail"):
+                pixmap = self.parent_frame.render_verification_thumbnail(
+                    self.image_path, self.image_label.contentsRect().size())
+                if pixmap.isNull():
+                    self.image_label.setText("Mask unavailable")
+                else:
+                    self.image_label.setPixmap(pixmap)
+                return
             pixmap = QPixmap(str(self.image_path))
             if not pixmap.isNull():
                 # Use the single global Verification thumbnail mode.
@@ -1309,6 +1317,8 @@ class TruScoreDatasetFrame(QFrame):
         self.setup_verification_preview_panel(main_h_layout)
         
         self.verification_grid_view = "original_annotations"
+        self._verification_layers = {}
+        self._verification_detail_layers = {}
         # Initialize verification data
         self.verification_image_widgets = []
         self.selected_verification_image = None
@@ -1324,6 +1334,9 @@ class TruScoreDatasetFrame(QFrame):
             self.verification_status_label.setText("No images to verify - import images first")
             return
         
+        self._verification_layers.clear()
+        self._verification_detail_layers.clear()
+        self._refresh_verification_mask_modes()
         self.logger.info(f"Clearing {len(self.verification_image_widgets)} existing verification widgets")
         # Clear existing verification widgets
         for widget in self.verification_image_widgets:
@@ -1470,6 +1483,7 @@ class TruScoreDatasetFrame(QFrame):
         """Apply one global thumbnail view to every card in the grid."""
         modes = {0: "original_annotations", 1: "physical_mask", 2: "graphic_mask"}
         self.verification_grid_view = modes.get(index, "original_annotations")
+        self.verification_grid_opacity.setEnabled(index != 0)
         for card in getattr(self, "verification_image_widgets", []):
             card.load_image()
 
@@ -1511,27 +1525,51 @@ class TruScoreDatasetFrame(QFrame):
             painter.drawPolygon(polygon)
         painter.end()
 
+    def _refresh_verification_mask_modes(self):
+        combo = self.verification_grid_view_combo
+        for index, component in enumerate(("outer_border", "graphic_border"), 1):
+            available = any(self._dual_contour_preview_mask_path(p, component).is_file()
+                            for p in getattr(self, "images", []))
+            combo.model().item(index).setEnabled(available)
+        if not combo.model().item(combo.currentIndex()).isEnabled():
+            combo.setCurrentIndex(0)
+
+    @staticmethod
+    def _blend_verification_layers(source, mask, opacity):
+        result = source.copy()
+        painter = QPainter(result)
+        painter.setOpacity(opacity / 100.0)
+        painter.drawPixmap(0, 0, mask)
+        painter.end()
+        return result
+
+    def _verification_grid_opacity_changed(self, value):
+        if self.verification_grid_view != "original_annotations":
+            for card in self.verification_image_widgets:
+                card.load_image()
+
     def render_verification_thumbnail(self, image_path, target_size):
-        """Render saved source quads; never derive a mask from a quad or box."""
-        pixmap = QPixmap(str(image_path))
-        if pixmap.isNull():
-            return QPixmap()
+        """Render saved masks using cached display-sized layers."""
         if self.verification_grid_view in {"physical_mask", "graphic_mask"}:
             component = ("outer_border" if self.verification_grid_view == "physical_mask"
                          else "graphic_border")
-            mask_path = self._dual_contour_preview_mask_path(image_path, component)
-            if mask_path.is_file():
-                mask = QPixmap(str(mask_path))
-                if not mask.isNull():
-                    painter = QPainter(pixmap)
-                    painter.setOpacity(0.72)
-                    painter.setCompositionMode(
-                        QPainter.CompositionMode.CompositionMode_Screen
-                    )
-                    painter.drawPixmap(0, 0, mask.scaled(
-                        pixmap.size(), Qt.AspectRatioMode.IgnoreAspectRatio,
-                        Qt.TransformationMode.FastTransformation))
-                    painter.end()
+            key = (str(image_path), component, target_size.width(), target_size.height())
+            layers = self._verification_layers.get(key)
+            if layers is None:
+                source = QPixmap(str(image_path))
+                mask = QPixmap(str(self._dual_contour_preview_mask_path(image_path, component)))
+                if source.isNull() or mask.isNull() or source.size() != mask.size():
+                    return QPixmap()
+                source = source.scaled(target_size, Qt.AspectRatioMode.KeepAspectRatio,
+                                       Qt.TransformationMode.SmoothTransformation)
+                mask = mask.scaled(source.size(), Qt.AspectRatioMode.IgnoreAspectRatio,
+                                   Qt.TransformationMode.FastTransformation)
+                layers = (source, mask)
+                self._verification_layers[key] = layers
+            return self._blend_verification_layers(*layers, self.verification_grid_opacity.value())
+        pixmap = QPixmap(str(image_path))
+        if pixmap.isNull():
+            return QPixmap()
         from shared.dataset_tools.dual_quad_dataset import CONTOUR_PIPELINES
         if (self.verification_grid_view == "original_annotations"
                 and getattr(self, "current_pipeline", None) in CONTOUR_PIPELINES):
@@ -1571,14 +1609,22 @@ class TruScoreDatasetFrame(QFrame):
         image_path = getattr(self, "selected_verification_image", None)
         mask_path = self._dual_contour_preview_mask_path(image_path, component) if image_path else None
         if mask_path is not None and mask_path.is_file():
-            pixmap = QPixmap(str(mask_path))
-            if not pixmap.isNull():
-                self.verification_mask_preview_label.setText(
-                    f"{mask_name}\\nPREVIEW — NOT APPROVED GROUND TRUTH")
-                self.verification_mask_preview_label.setPixmap(
-                    pixmap.scaled(self.verification_mask_preview_label.contentsRect().size(),
-                                  Qt.AspectRatioMode.KeepAspectRatio,
-                                  Qt.TransformationMode.SmoothTransformation))
+            key = (str(image_path), component)
+            layers = self._verification_detail_layers.get(key)
+            if layers is None:
+                source = QPixmap(str(image_path))
+                mask = QPixmap(str(mask_path))
+                if not source.isNull() and not mask.isNull() and source.size() == mask.size():
+                    source = source.scaled(self.verification_mask_preview_label.contentsRect().size(),
+                                           Qt.AspectRatioMode.KeepAspectRatio,
+                                           Qt.TransformationMode.SmoothTransformation)
+                    mask = mask.scaled(source.size(), Qt.AspectRatioMode.IgnoreAspectRatio,
+                                       Qt.TransformationMode.FastTransformation)
+                    layers = (source, mask)
+                    self._verification_detail_layers[key] = layers
+            if layers is not None:
+                self.verification_mask_preview_label.setPixmap(self._blend_verification_layers(
+                    *layers, self.verification_detail_opacity.value()))
                 return
         self.verification_mask_preview_label.setPixmap(QPixmap())
         self.verification_mask_preview_label.setText(
@@ -1680,6 +1726,7 @@ class TruScoreDatasetFrame(QFrame):
     def show_verification_preview(self, image_path):
         """Show source annotations beside the honest generated-mask status."""
         try:
+            self._verification_detail_layers.clear()
             self.selected_verification_image = image_path
             if hasattr(self, "verification_review_btn"):
                 self.verification_review_btn.setEnabled(False)
@@ -1749,7 +1796,7 @@ class TruScoreDatasetFrame(QFrame):
                 self.verification_preview_label.setScaledContents(False)
                 self.verification_preview_label.setPixmap(
                     pixmap.scaled(
-                        self.verification_preview_label.size(),
+                        self.verification_preview_label.contentsRect().size(),
                         Qt.AspectRatioMode.KeepAspectRatio,
                         Qt.TransformationMode.SmoothTransformation))
                 self._update_verification_mask_placeholder()
@@ -2034,13 +2081,19 @@ class TruScoreDatasetFrame(QFrame):
         self.verification_grid_view_combo.model().item(1).setEnabled(False)
         self.verification_grid_view_combo.model().item(2).setEnabled(False)
         self.verification_grid_view_combo.setToolTip(
-            "Mask views unlock when approved contour ground truth and a real "
-            "model-specific mask converter are available."
+            "Mask views unlock when generated preview masks are available."
         )
         self.verification_grid_view_combo.currentIndexChanged.connect(
             self.set_verification_grid_view
         )
         header_layout.addWidget(self.verification_grid_view_combo)
+        header_layout.addWidget(QLabel("Opacity:"))
+        self.verification_grid_opacity = QSlider(Qt.Orientation.Horizontal)
+        self.verification_grid_opacity.setRange(0, 100)
+        self.verification_grid_opacity.setValue(50)
+        self.verification_grid_opacity.setEnabled(False)
+        self.verification_grid_opacity.valueChanged.connect(self._verification_grid_opacity_changed)
+        header_layout.addWidget(self.verification_grid_opacity)
 
         # Status info
         self.verification_status_label = QLabel("No matches to verify")
@@ -2105,6 +2158,12 @@ class TruScoreDatasetFrame(QFrame):
         mask_controls.addWidget(self.verification_preview_mask_combo)
         preview_layout.addLayout(mask_controls)
         self.verification_preview_mask = "physical"
+        self.verification_detail_opacity = QSlider(Qt.Orientation.Horizontal)
+        self.verification_detail_opacity.setRange(0, 100)
+        self.verification_detail_opacity.setValue(50)
+        self.verification_detail_opacity.valueChanged.connect(lambda _: self._update_verification_mask_placeholder())
+        mask_controls.addWidget(QLabel("Opacity:"))
+        mask_controls.addWidget(self.verification_detail_opacity)
 
         # Side-by-side comparison keeps both images at the same display scale.
         self.verification_preview_frame = GlassmorphicFrame(
@@ -2143,8 +2202,7 @@ class TruScoreDatasetFrame(QFrame):
         self.verification_mask_preview_label.setWordWrap(True)
         self.verification_mask_preview_label.setStyleSheet(
             f"color: {TruScoreTheme.GHOST_WHITE}; "
-            f"background-color: {TruScoreTheme.VOID_BLACK}; border-radius: 8px; "
-            "padding: 12px;"
+            f"background-color: {TruScoreTheme.VOID_BLACK}; border-radius: 8px;"
         )
         mask_column.addWidget(self.verification_mask_preview_label)
         preview_display_layout.addLayout(mask_column)
