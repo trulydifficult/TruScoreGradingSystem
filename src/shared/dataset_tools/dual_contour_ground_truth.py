@@ -233,11 +233,12 @@ def validate_dual_contour_record(record: Any, image_path: str | Path) -> dict:
         raise DualContourError("Exported image SHA-256 does not match contour source")
     try:
         with Image.open(image) as opened:
-            if opened.size != (width, height):
-                raise DualContourError("Recorded dimensions disagree with exported image")
+            actual_size = opened.size
             opened.verify()
     except (OSError, ValueError) as exc:
         raise DualContourError(f"Invalid exported image: {image}") from exc
+    if actual_size != (width, height):
+        raise DualContourError("Recorded dimensions disagree with exported image")
 
     face = record.get("face")
     if not isinstance(face, str) or face not in {"front", "back", "unknown"}:
