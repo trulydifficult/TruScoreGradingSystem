@@ -57,15 +57,16 @@ The earlier data commit `20b5df6` includes card094 (1571×2174, 0°) with two fi
 
 1. Dataset Studio Verification is now **operator-GUI accepted**: 25/25 labels recognized with original image basenames; source contours display in grid and detail preview; final screenshot accepted compact cells, thumbnail fit, cyan/magenta line weight and side-by-side preview. Visual source/test head `0ef6f9860e7401ad2f28a40250f907aa75c6679a` passed Dataset Integrity 48686525879, Phoenix Dataset Handoff 48686525888 and Project Memory Integrity 48686525870. See ADR 0020.
 2. Gate 1 of the dense contour contract is implemented on `feature/dual-contour-ground-truth-contract`: read-only `dual_contour_v1` schema validator and deterministic tests for native-pixel provenance, ordered dense paths, semantic corners/side arcs, partial/unavailable/ambiguous states, self-intersection, nesting and non-self-certified training state. See ADR 0021. PR #4 is open draft; head `391c0dad3a3eda51f7c5e1deabd7f93cdf896f97` passed Dataset Integrity 48688001419 (70 tests) and Project Memory Integrity 48688001625.
-3. Gate 2: extend the existing Annotation Studio quad editor with intermediate vertex insertion/removal/movement and tracing; preserve existing quad editing, magnifier, YOLO exports and immutable `dual_contour_proposal_v1` records. Save dense contours as separate `dual_contour_v1` sidecars.
-4. Extend SHA-bound review receipts for complete dense contours, then build Dataset Studio adapters for two true independent masks/COCO instances. No box-to-mask approximation.
-5. Only after verified mask conversion, add explicit Phoenix model contracts/training and held-out boundary/station benchmarks. Audit/fix 24-station geometry after source and historical review.
+3. Gate 2a is implemented on `feature/annotation-dense-contour-editor`: Qt-independent `EditableContourPath` supports safe insertion, movement and removal of intermediate vertices while preserving semantic corners and side arcs; invalid edits roll back and any successful edit clears human review. See ADR 0022. PR #5 / CI pending.
+4. Gate 2b: wire these operations into the existing Annotation Studio canvas with explicit dense-contour edit mode and overlays; preserve quad editing, magnifier, YOLO exports and immutable `dual_contour_proposal_v1` records. Save dense contours as separate `dual_contour_v1` sidecars.
+5. Extend SHA-bound review receipts for complete dense contours, then build Dataset Studio adapters for two true independent masks/COCO instances. No box-to-mask approximation.
+6. Only after verified mask conversion, add explicit Phoenix model contracts/training and held-out boundary/station benchmarks. Audit/fix 24-station geometry after source and historical review.
 
 Operator may continue annotating during development. Future splits must group physical-card identity to prevent front/back leakage. Report eligible/excluded/train/validation/test counts by physical card; never assume a fixed 550-card dataset.
 
 ## Required startup references
 
-Read [PROJECT_MEMORY_INDEX.md](PROJECT_MEMORY_INDEX.md), [PROJECT_BOOTSTRAP.md](PROJECT_BOOTSTRAP.md), [PROJECT_MISSION.md](PROJECT_MISSION.md), [PROJECT_REQUIREMENTS.md](PROJECT_REQUIREMENTS.md), [CURRENT_STATE.md](CURRENT_STATE.md), [REFACTOR_STATUS.md](REFACTOR_STATUS.md), relevant ADRs 0012–0021, and [DATASET_TO_PHOENIX_HANDOFF_AUDIT.md](DATASET_TO_PHOENIX_HANDOFF_AUDIT.md). Use [HANDOFF.md](HANDOFF.md) and [CODE_ARCHAEOLOGY.md](CODE_ARCHAEOLOGY.md) for history. Inspect current source/tests and historical/Checkplz implementations before substantial replacements. A passing CI task does not verify an entire module.
+Read [PROJECT_MEMORY_INDEX.md](PROJECT_MEMORY_INDEX.md), [PROJECT_BOOTSTRAP.md](PROJECT_BOOTSTRAP.md), [PROJECT_MISSION.md](PROJECT_MISSION.md), [PROJECT_REQUIREMENTS.md](PROJECT_REQUIREMENTS.md), [CURRENT_STATE.md](CURRENT_STATE.md), [REFACTOR_STATUS.md](REFACTOR_STATUS.md), relevant ADRs 0012–0022, and [DATASET_TO_PHOENIX_HANDOFF_AUDIT.md](DATASET_TO_PHOENIX_HANDOFF_AUDIT.md). Use [HANDOFF.md](HANDOFF.md) and [CODE_ARCHAEOLOGY.md](CODE_ARCHAEOLOGY.md) for history. Inspect current source/tests and historical/Checkplz implementations before substantial replacements. A passing CI task does not verify an entire module.
 
 
 ## 2026-12-10 — Dataset Studio Verification workspace (feature branch)
@@ -107,3 +108,13 @@ was found. Added read-only `dual_contour_v1` validation in
 synthetic tests. This is structural validation only: no writer/UI, review
 receipt integration, masks, conversion or Phoenix training. Existing
 proposals and data remain untouched. Head `391c0dad3a3eda51f7c5e1deabd7f93cdf896f97` passed Dataset Integrity 48688001419 (70 tests) and Project Memory Integrity 48688001625.
+
+
+## 2026-12-10 — Dense contour editing model (Gate 2a)
+
+Branch: `feature/annotation-dense-contour-editor`, stacked on PR #4.
+Added Qt-independent `EditableContourPath` operations for safe intermediate
+vertex insertion, movement and removal; semantic corners and side-arc
+ranges are retained, invalid edits roll back, and any successful edit
+invalidates the human-reviewed flag. See ADR 0022. This does not yet wire
+Qt canvas controls or write sidecars. PR #5 / CI pending.
