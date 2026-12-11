@@ -152,15 +152,18 @@ def test_verification_requires_prepared_dual_contour_sidecar(tmp_path):
         assert check(stub, photo.with_name("card095.jpg")) is False
 
 
-def test_labels_import_starts_background_quad_preparation_and_refreshes_verification():
+def test_dual_contour_conversion_is_explicitly_operator_initiated():
     dataset = STUDIO.read_text(encoding="utf-8")
     assert "class DualQuadPreparationWorker(QThread)" in dataset
     assert "convert_dual_quad_to_contour_v1(" in dataset
-    assert "self._start_dual_quad_preparation()" in dataset
-    assert "self.populate_verification_tab()" in dataset
+    assert "CONVERT LABELS → DUAL CONTOURS" in dataset
+    assert "clicked.connect(self._start_dual_quad_preparation)" in dataset
+    assert "Convert Labels to Dual Contours?" in dataset
+    assert "self._start_dual_quad_preparation()" not in dataset
     assert "dataset_studio.log" in dataset
     assert "dual_quad_preparation_status_label" in dataset
     assert "preparation_completed.connect" in dataset
+    assert "class DualContourMaskPreviewWorker(QThread)" in dataset
 
 
 def test_label_analysis_marks_quad_distinct_from_coco():
@@ -216,7 +219,10 @@ def test_verification_has_global_source_view_and_independent_mask_comparison():
     assert 'self.verification_preview_mask_combo.currentIndexChanged.connect(' in dataset
     assert 'self.verification_preview_frame.setFixedSize(680, 470)' in dataset
     assert 'Generated Segmentation Mask' in dataset
-    assert 'NOT EXPORTED' in dataset
+    assert 'NOT GENERATED' in dataset
+    assert 'GENERATE OUTER & GRAPHIC MASKS' in dataset
+    assert '_dual_contour_preview_mask_path' in dataset
+    assert 'PREVIEW — NOT APPROVED GROUND TRUTH' in dataset
     assert "dual_contour_v1" in dataset
     assert "ground truth" in dataset
     # The preview mask selector is not wired to the global grid selector.
