@@ -365,6 +365,7 @@ class BorderDetectionSettingsWidget(QWidget):
         self.dense_edit_mode = "off"
         # Quad snapshots let dense mode detect edits made while Original Quad is active.
         self._dense_path_source_quads: Dict[int, tuple] = {}
+        self._dense_paths_dirty = False
         self.selected_annotation = None
         self.rotation_angle = 0.0
         self.zoom_level = 1.0
