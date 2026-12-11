@@ -79,3 +79,65 @@ def test_magnifier_uses_dense_path_only_when_dense_mode_is_active():
     source = ast.get_source_segment(PLUGIN.read_text(encoding="utf-8"), methods["draw_magnifier_overlay"])
     assert 'getattr(self, "dense_edit_mode", "off") != "off"' in source
     assert "dense_path.vertices" in source
+
+
+
+def _calls_named(method, name):
+    return [
+        node for node in ast.walk(method)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == name
+    ]
+
+
+def test_switching_dense_modes_forces_plugin_overlay_redraw():
+    methods = _widget_methods()
+    mode_source = ast.get_source_segment(
+        PLUGIN.read_text(encoding="utf-8"), methods["set_dense_edit_mode"]
+    )
+    mode_calls = _calls_named(methods["set_dense_edit_mode"], "update_visualization")
+    assert any(
+        any(keyword.arg == "force_redraw" and isinstance(keyword.value, ast.Constant)
+            and keyword.value.value is True for keyword in call.keywords)
+        for call in mode_calls
+    )
+    redraw_calls = _calls_named(methods["update_visualization"], "quick_redraw_with_rotation")
+    assert any(
+        any(keyword.arg == "force_redraw" and isinstance(keyword.value, ast.Name)
+            and keyword.value.id == "force_redraw" for keyword in call.keywords)
+        for call in redraw_calls
+    )
+    assert "no contour geometry changed" in mode_source.lower()
+
+
+def test_dense_insert_projects_click_onto_nearest_edge_and_checks_hit_tolerance():
+    methods = _widget_methods()
+    click = methods["on_canvas_click"]
+    calls = _calls_named(click, "insert_vertex")
+    assert len(calls) == 1
+    assert any(
+        keyword.arg == "max_distance"
+        and isinstance(keyword.value, ast.Constant)
+        and keyword.value.value == 1.0
+        for keyword in calls[0].keywords
+    )
+    source = ast.get_source_segment(PLUGIN.read_text(encoding="utf-8"), click)
+    assert "segment, distance, projection = path.nearest_segment(point)" in source
+    assert "if distance > 18.0" in source
+    assert "path.insert_vertex(segment, projection" in source
+
+
+def test_dense_edit_overlay_draws_high_contrast_handles_for_selected_path():
+    methods = _widget_methods()
+    overlay = ast.get_source_segment(
+        PLUGIN.read_text(encoding="utf-8"), methods["draw_overlay"]
+    )
+    handles = ast.get_source_segment(
+        PLUGIN.read_text(encoding="utf-8"), methods["draw_dense_vertex_handles"]
+    )
+    assert "dense_active" in overlay
+    assert "is_selected and dense_active" in overlay
+    assert "draw_dense_vertex_handles" in overlay
+    assert "radius = 10 if is_corner else 7" in handles
+    assert "dark halo" in handles.lower()

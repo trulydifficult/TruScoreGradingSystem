@@ -1,3 +1,23 @@
+## 2026-12-11 — Dense contour redraw and insertion correction (PR #6)
+
+- Root cause for invisible vertices on mode selection: the generic Studio
+  quick-redraw cache tracks rotation, selection and annotation geometry
+  version, but not the border plugin's dense edit mode. The plugin switched
+  modes and requested a redraw that reused the old cached overlay.
+- Fix: border plugin `update_visualization(force_redraw=False)` forwards
+  the optional force flag to the Studio's existing generic redraw API;
+  `set_dense_edit_mode` requests a forced redraw. No border-specific state
+  or behavior was added to the generic Studio.
+- Insert Vertex now checks an 18-source-pixel hit tolerance and inserts at
+  the nearest projected point on the contour segment rather than at the
+  raw mouse click.
+- Selected dense-path vertex handles are larger and have a dark contrast
+  halo to remain visible on varied card artwork.
+- New tests cover forced mode redraw, projected insertion and selected-path
+  handle rendering. CI: PENDING. Native Qt retest: PENDING.
+- Existing quad editing, YOLO/Space-bar exports and immutable sidecar
+  semantics remain unchanged. See ADR 0023.
+
 # TruScoreGradingSystem — Refactor Status
 
 Last continuity update: 2026-10-21 (reusable Studio/plugin review receipts; CI-only)

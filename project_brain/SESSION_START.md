@@ -1,6 +1,17 @@
 # NEW SESSION START HERE — TruScore active project state
 
-**Snapshot: 2026-12-10.** Always fetch the latest remote HEAD and CI before work; historical SHAs below identify evidence, not permanent HEAD. PR #1 targets `main` and is not merged. This is the sole current session snapshot; older details live in [history/SESSION_START_ARCHIVE_THROUGH_2026-10-19.md](history/SESSION_START_ARCHIVE_THROUGH_2026-10-19.md) and [HANDOFF.md](HANDOFF.md). Follow this page over older next-step notes.
+**Snapshot: 2026-12-11.** Always fetch the latest remote HEAD and CI before work; historical SHAs below identify evidence, not permanent HEAD. PR #1 targets `main` and is not merged. This is the sole current session snapshot; older details live in [history/SESSION_START_ARCHIVE_THROUGH_2026-10-19.md](history/SESSION_START_ARCHIVE_THROUGH_2026-10-19.md) and [HANDOFF.md](HANDOFF.md). Follow this page over older next-step notes.
+
+## 2026-12-11 — Active dense-contour interaction correction (PR #6)
+
+Active branch: `feature/annotation-dense-contour-canvas`, PR #6.
+Operator testing found that selecting Insert Vertex did not visibly change
+the canvas and point insertion was not usable. The generic Studio redraw cache
+does not include plugin-owned dense edit mode in its cache key. The border
+plugin now requests a forced redraw when its mode changes, projects insertions
+onto the nearest contour segment with an 18-image-pixel hit tolerance, and
+draws larger high-contrast handles for the selected contour. The generic
+Studio remains unchanged. CI and native Qt retest are pending; see ADR 0023.
 
 ## 2026-12-10 — Annotation Studio shared-image export
 
@@ -58,7 +69,7 @@ The earlier data commit `20b5df6` includes card094 (1571×2174, 0°) with two fi
 1. Dataset Studio Verification is now **operator-GUI accepted**: 25/25 labels recognized with original image basenames; source contours display in grid and detail preview; final screenshot accepted compact cells, thumbnail fit, cyan/magenta line weight and side-by-side preview. Visual source/test head `0ef6f9860e7401ad2f28a40250f907aa75c6679a` passed Dataset Integrity 48686525879, Phoenix Dataset Handoff 48686525888 and Project Memory Integrity 48686525870. See ADR 0020.
 2. Gate 1 of the dense contour contract is implemented on `feature/dual-contour-ground-truth-contract`: read-only `dual_contour_v1` schema validator and deterministic tests for native-pixel provenance, ordered dense paths, semantic corners/side arcs, partial/unavailable/ambiguous states, self-intersection, nesting and non-self-certified training state. See ADR 0021. PR #4 is open draft; head `391c0dad3a3eda51f7c5e1deabd7f93cdf896f97` passed Dataset Integrity 48688001419 (70 tests) and Project Memory Integrity 48688001625.
 3. Gate 2a is implemented on `feature/annotation-dense-contour-editor`: Qt-independent `EditableContourPath` supports safe insertion, movement and removal of intermediate vertices while preserving semantic corners and side arcs; invalid edits roll back and any successful edit clears human review. See ADR 0022. PR #5 is open draft; latest head `e299ac589a82755cc78706965f1a0c11bc7ea0c8` passed Dataset Integrity 48688776939 (78 tests) and Project Memory Integrity 48688776999.
-4. Gate 2b is implemented on `feature/annotation-dense-contour-canvas`: opt-in Off/Insert/Move/Remove modes, dense path overlays and vertex handles in canvas/magnifier, front/back/unknown metadata, and atomic content-hash-versioned sidecar save. Existing quad/YOLO/proposal paths remain separate. See ADR 0023. PR #6 is open draft; Annotation Integrity 48689740416 passed (129 tests). Native Qt operator acceptance pending.
+4. Gate 2b source/CI passed at the prior head, but operator testing exposed a mode-switch redraw-cache defect. The border plugin now forces redraw on Off/Insert/Move/Remove changes, inserts at the nearest segment projection, and increases selected-path handle visibility. Generic Studio code is unchanged. New integration regressions added; updated CI and native Qt retest pending. PR #6 remains draft; see ADR 0023.
 5. Extend SHA-bound review receipts for complete dense contours, then build Dataset Studio adapters for two true independent masks/COCO instances. No box-to-mask approximation.
 6. Only after verified mask conversion, add explicit Phoenix model contracts/training and held-out boundary/station benchmarks. Audit/fix 24-station geometry after source and historical review.
 

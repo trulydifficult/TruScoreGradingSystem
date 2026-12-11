@@ -1,3 +1,17 @@
+## 2026-12-11 — Dense contour redraw and insertion correction (PR #6)
+
+Operator testing found that switching to Insert Vertex did not make the
+dense vertices appear. The generic Studio's quick-redraw cache is keyed to
+rotation, selection and annotation geometry version; plugin-owned
+`dense_edit_mode` is not part of that key. The border plugin's mode change
+called the cached redraw without invalidating it. The plugin now requests
+`quick_redraw_with_rotation(force_redraw=True)` through its existing Studio
+reference when the mode changes. Dense insertion also uses the nearest point
+projected onto the selected edge, rejects clicks more than 18 source-image
+pixels from that edge, and draws larger high-contrast handles. The generic
+Studio remains unchanged. New source integration tests added; CI and native
+Qt retest pending. See ADR 0023.
+
 # TruScoreGradingSystem — Current State
 
 Last base implementation review: 2026-10-15

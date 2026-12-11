@@ -2208,3 +2208,29 @@ Sidecars remain unreviewed and not training-ready. Existing quad, YOLO and
 Space-bar exports are unchanged. Annotation Integrity run 48689740416
 passed (129 tests). Native Qt acceptance and real sidecar-save retest remain
 pending. See ADR 0023.
+
+
+
+## 2026-12-11 — Dense contour mode redraw/cache defect and correction
+
+Operator testing found that selecting Insert Vertex did not visibly expose
+the dense vertices and that insertion was not usable. Source inspection
+showed that the Studio's generic quick-redraw cache is keyed to rotation,
+selection and annotation geometry version, but not to plugin-owned
+`dense_edit_mode`. The border plugin changed modes and called the cached
+redraw, so the old overlay could be reused. The click interface itself
+already existed; the earlier hypothesis that the widget lacked
+`handle_click` was incorrect and was not implemented.
+
+The correction remains in the border plugin. Its
+`update_visualization(force_redraw=False)` now forwards the force flag to
+the Studio's existing redraw method, and `set_dense_edit_mode` requests a
+forced redraw. Insert Vertex uses the nearest projected point on the active
+contour segment and enforces an 18-source-pixel hit tolerance. Selected-path
+vertex handles are enlarged and receive a dark contrast halo. The generic
+`modular_annotation_studio.py` is unchanged.
+
+New regression tests cover cache-bypassing mode changes, nearest-segment
+projection and visible selected-path handles. CI and native Qt operator
+retest remain pending; previous 129-test CI does not verify this correction.
+See ADR 0023.

@@ -628,34 +628,34 @@ class BorderDetectionSettingsWidget(QWidget):
             self.logger.error(f"draw_overlay failed: {e}")
             return image
 
-    def update_visualization(self):
-        """Update visualization - 165fps smooth updates for handle dragging"""
+    def update_visualization(self, force_redraw: bool = False):
+        """Refresh the border overlay, optionally bypassing the Studio image cache."""
         try:
             # Prevent infinite loops - CRITICAL
             if hasattr(self, '_updating_visualization') and self._updating_visualization:
                 return
-            
+
             self._updating_visualization = True
 
             if not self.annotations:
                 self._updating_visualization = False
                 return
 
-            # Use LIGHTWEIGHT quick_redraw for 165fps smoothness during drag
+            # Mode changes alter plugin-owned overlay state without changing
+            # geometry. Explicitly bypass the generic Studio's geometry cache
+            # so dense handles appear immediately when an edit mode is chosen.
             if hasattr(self, 'studio') and self.studio:
                 if hasattr(self.studio, 'quick_redraw_with_rotation'):
-                    # Fast path - only rotate + draw overlay
-                    self.studio.quick_redraw_with_rotation()
+                    self.studio.quick_redraw_with_rotation(force_redraw=force_redraw)
                 else:
-                    # Fallback to full redraw
                     self.studio.update_image_with_annotations(self.annotations)
             else:
-                self.logger.error(f"❌ No studio reference! Was set_studio_canvas called?")
-            
+                self.logger.error("No studio reference; cannot refresh border overlay")
+
             self._updating_visualization = False
 
         except Exception as e:
-            self.logger.error(f"Visualization update failed: {e}")
+            self.logger.error("Visualization update failed: %s", e)
             self._updating_visualization = False
 
     def update_statistics(self):
@@ -1186,12 +1186,15 @@ class BorderDetectionSettingsWidget(QWidget):
             message = "Original quad editing is active; dense paths are preserved separately."
         else:
             message = (
-                "Dense contour mode: click an edge to insert, drag a point to move, "
-                "or click an intermediate point to remove. Semantic corners are protected."
+                "Dense contour mode: the selected border's vertices are shown as handles. "
+                "Click an edge to insert, drag a point to move, or click an intermediate "
+                "point to remove. Semantic corners are protected."
             )
         if hasattr(self, "dense_contour_status"):
             self.dense_contour_status.setText(message)
-        self.update_visualization()
+        # The edit mode changes which overlay/handles are drawn, even though
+        # no contour geometry changed. Force a cache-bypassing redraw now.
+        self.update_visualization(force_redraw=True)
 
     def initialize_dense_paths(self):
         """Create independent editable paths from current quad proposals."""
@@ -1213,12 +1216,15 @@ class BorderDetectionSettingsWidget(QWidget):
             )
 
     def draw_dense_vertex_handles(self, image, path: EditableContourPath, color, selected: bool):
+        """Draw high-contrast handles for every vertex on the selected dense path."""
         for index, (x, y) in enumerate(path.vertices):
             is_corner = index in path.corners.values()
-            radius = 7 if is_corner else 4
+            radius = 10 if is_corner else 7
             center = (round(x), round(y))
+            # A dark halo keeps small handles visible over light card stock and art.
+            cv2.circle(image, center, radius + 3, (0, 0, 0), 2)
             cv2.circle(image, center, radius, (255, 255, 255), -1)
-            cv2.circle(image, center, radius, color, 2 if is_corner else 1)
+            cv2.circle(image, center, radius, color, 2)
 
     def create_export_section(self, layout):
         """Export and batch processing controls"""
@@ -1800,9 +1806,16 @@ class BorderDetectionSettingsWidget(QWidget):
                     return False
                 point = (img_x, img_y)
                 if self.dense_edit_mode == "insert":
-                    segment, distance, _ = path.nearest_segment(point)
+                    segment, distance, projection = path.nearest_segment(point)
+                    if distance > 18.0:
+                        self.dense_contour_status.setText(
+                            "Click closer to the selected contour edge to insert a vertex."
+                        )
+                        return True
                     try:
-                        path.insert_vertex(segment, point, max_distance=18.0)
+                        # Use the exact nearest point on the contour segment,
+                        # not the slightly offset mouse position.
+                        path.insert_vertex(segment, projection, max_distance=1.0)
                     except DualContourError as exc:
                         self.dense_contour_status.setText(str(exc))
                         return True

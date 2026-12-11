@@ -1,7 +1,7 @@
 # ADR 0023 — Dense contour canvas editing and immutable sidecars
 
 Date: 2026-12-10
-Status: CANVAS IMPLEMENTATION CI-PASSED; NATIVE QT ACCEPTANCE PENDING
+Status: REDRAW/INSERTION CORRECTION IMPLEMENTED; CI AND NATIVE QT RETEST PENDING
 Follows: ADR 0021 and ADR 0022
 Traceability: BORDER-01, BORDER-04, FACT-01, FACT-02
 
@@ -55,3 +55,33 @@ save still require operator workstation acceptance.
 No dense review receipt, Dataset Studio import/verification adapter, mask
 generation, bbox-to-mask conversion, Phoenix training or 24-station changes
 are included.
+
+
+
+## 2026-12-11 — Dense mode redraw-cache defect and insertion refinement
+
+Operator testing found that switching to Insert Vertex did not visibly
+show dense handles. The generic Studio's quick-redraw cache compares image
+rotation, selected annotation and annotation geometry version. It does not
+know about the border plugin's `dense_edit_mode`, by design. The plugin's
+mode change called the ordinary cached redraw, which could therefore reuse
+the old quad-only overlay.
+
+The correction belongs to the border plugin, not the generic Studio:
+`update_visualization(force_redraw=False)` forwards the optional flag to
+the Studio's existing `quick_redraw_with_rotation` method, and
+`set_dense_edit_mode` requests `force_redraw=True`. This keeps all
+border-specific state and rendering inside the Border Detection plugin.
+
+Insertion is also made geometrically precise: the handler obtains the
+nearest segment projection, rejects clicks more than 18 source-image
+pixels from the selected contour, and inserts the projected point rather
+than the raw mouse coordinate. Selected dense-path vertex handles are
+enlarged and outlined with a dark halo for contrast.
+
+Regression tests cover forced redraw on mode changes, the projected
+insertion/hit-tolerance contract and selected-path handle rendering.
+The prior 129-test CI run predates this correction. Updated CI and native
+Qt end-to-end acceptance remain pending. The original quad editor, YOLO
+labels, Space-bar proposal export and immutable unreviewed sidecar
+semantics are unchanged.

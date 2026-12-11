@@ -144,8 +144,9 @@ the conflict instead of merging claims silently.
   appearance and 25/25 source-pair verification were operator-accepted.
 
 - [0023 — Dense contour canvas and sidecar save](decisions/0023-dense-contour-canvas-and-sidecar-save.md):
-  opt-in insert/move/remove canvas modes, dense overlays/magnifier and
-  immutable hash-versioned sidecars; native Qt acceptance pending.
+  opt-in insert/move/remove canvas modes and immutable sidecars; includes
+  the 2026-12-11 redraw-cache/insertion correction. CI and native Qt retest
+  pending.
 - [0022 — Safe dense contour editing primitives](decisions/0022-safe-dense-contour-editing-primitives.md):
   Qt-independent insertion/movement/removal operations preserve semantic
   corners and side arcs; canvas integration remains pending.
