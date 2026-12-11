@@ -1,7 +1,7 @@
 # ADR 0022 — Safe dense contour editing primitives
 
 Date: 2026-12-10
-Status: PURE GEOMETRY EDITOR PRIMITIVES IMPLEMENTED; QT CANVAS INTEGRATION PENDING
+Status: PURE GEOMETRY EDITOR PRIMITIVES IMPLEMENTED AND CI-PASSED; QT CANVAS INTEGRATION PENDING
 Follows: ADR 0021
 Traceability: BORDER-01, FACT-01
 
@@ -45,8 +45,8 @@ YOLO exports and proposal files remain unchanged.
 
 Deterministic tests cover initialization, insertion, movement, removal,
 semantic corner protection, closing-segment selection, failed-edit rollback,
-review invalidation and component serialization. Dataset Integrity CI is
-pending for this branch.
+review invalidation and component serialization. Head `6e3d5192907a83ff93de79f8ea3dfa163b1be70f` passed Dataset Integrity run 48688655794 (78 tests) and
+Project Memory Integrity run 48688655817. This is source/test evidence only.
 
 ## Next
 
