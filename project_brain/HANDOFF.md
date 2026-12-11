@@ -2286,3 +2286,7 @@ remain pending. No corpus annotations or images were changed.
 
 ### Verification overlay follow-up — 2026-12-11
 Operator confirmed explicit Labels conversion and mask generation succeeded. Native Verification showed disabled grid mask modes and unequal preview scale. Screenshot supported the padding discrepancy. Commit c591464 enables available mask modes, adds independent 0–100% opacity controls (50% default), removes unequal padding and caches display-sized mask/source layers. No dataset files changed. Shared Images-tab thumbnail reuse, cache lifecycle, missing-mask behavior, regression tests and native GUI acceptance remain to be verified; do not claim training readiness or completed training from this change alone.
+
+
+### Native Verification acceptance — 2026-12-11
+Operator tested 50 images and labels, confirmed existing masks rediscovered after restart without conversion or generation, detail opacity and preview working, grid mask overlays visible at default 50%. Initial grid slider was compressed by header layout. Commit 2973010 moved opacity to a separate row within the header; operator confirmed the fix worked. Native visual acceptance of the requested controls is complete. Pixel-level alignment regression, stale-mask hash binding and latest CI evidence remain outstanding. Next priority: review/approval and dataset export to Phoenix, followed by actual corpus training. No corpus training claimed.
