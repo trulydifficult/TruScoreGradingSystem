@@ -55,17 +55,17 @@ The earlier data commit `20b5df6` includes card094 (1571×2174, 0°) with two fi
 
 ## NEXT tasks, in order
 
-1. PR #3 operator test found filename/hash matching works when image filenames remain paired with their source JSON; all 25 labels then match and annotations display. Latest patch improves contour visibility (cyan/magenta with dark under-stroke, display-scale widths) and fits thumbnails inside the actual cell. Latest source/test head `8fd7c1d7ac0464766a47161176d17da1e899153e` passed Dataset Integrity 48684064789, Phoenix Dataset Handoff 48684064662, and Project Memory Integrity 48684064708. Next: operator pull/retest visual patch; keep mask choices disabled until actual approved masks exist.
-2. Complete honest contour ground truth: audit quad-to-edge fidelity, define editable ordered dense contours (including extra points/tracing and partial/missing boundaries), preserve native-pixel coordinates, image hashes, face/class provenance and immutable source records.
-3. Build Dataset Studio model-specific conversion adapters for actual independent masks. Verification must display original annotations and generated masks distinctly; no box-to-mask approximation. Validate source and generated targets before queueing.
-4. Package validated datasets and explicit model configuration for Phoenix; then run real segmentation training and evaluate held-out boundary/station errors and overlays.
-5. Audit/fix 24-station geometry only after source and historical-code review, with deterministic synthetic and real-card tests.
+1. Dataset Studio Verification is now **operator-GUI accepted**: 25/25 labels recognized with original image basenames; source contours display in grid and detail preview; final screenshot accepted compact cells, thumbnail fit, cyan/magenta line weight and side-by-side preview. Visual source/test head `0ef6f9860e7401ad2f28a40250f907aa75c6679a` passed Dataset Integrity 48686525879, Phoenix Dataset Handoff 48686525888 and Project Memory Integrity 48686525870. See ADR 0020.
+2. Gate 1 of the dense contour contract is implemented on `feature/dual-contour-ground-truth-contract`: read-only `dual_contour_v1` schema validator and deterministic tests for native-pixel provenance, ordered dense paths, semantic corners/side arcs, partial/unavailable/ambiguous states, self-intersection, nesting and non-self-certified training state. See ADR 0021. CI and PR are pending.
+3. Gate 2: extend the existing Annotation Studio quad editor with intermediate vertex insertion/removal/movement and tracing; preserve existing quad editing, magnifier, YOLO exports and immutable `dual_contour_proposal_v1` records. Save dense contours as separate `dual_contour_v1` sidecars.
+4. Extend SHA-bound review receipts for complete dense contours, then build Dataset Studio adapters for two true independent masks/COCO instances. No box-to-mask approximation.
+5. Only after verified mask conversion, add explicit Phoenix model contracts/training and held-out boundary/station benchmarks. Audit/fix 24-station geometry after source and historical review.
 
 Operator may continue annotating during development. Future splits must group physical-card identity to prevent front/back leakage. Report eligible/excluded/train/validation/test counts by physical card; never assume a fixed 550-card dataset.
 
 ## Required startup references
 
-Read [PROJECT_MEMORY_INDEX.md](PROJECT_MEMORY_INDEX.md), [PROJECT_BOOTSTRAP.md](PROJECT_BOOTSTRAP.md), [PROJECT_MISSION.md](PROJECT_MISSION.md), [PROJECT_REQUIREMENTS.md](PROJECT_REQUIREMENTS.md), [CURRENT_STATE.md](CURRENT_STATE.md), [REFACTOR_STATUS.md](REFACTOR_STATUS.md), relevant ADRs 0012–0020, and [DATASET_TO_PHOENIX_HANDOFF_AUDIT.md](DATASET_TO_PHOENIX_HANDOFF_AUDIT.md). Use [HANDOFF.md](HANDOFF.md) and [CODE_ARCHAEOLOGY.md](CODE_ARCHAEOLOGY.md) for history. Inspect current source/tests and historical/Checkplz implementations before substantial replacements. A passing CI task does not verify an entire module.
+Read [PROJECT_MEMORY_INDEX.md](PROJECT_MEMORY_INDEX.md), [PROJECT_BOOTSTRAP.md](PROJECT_BOOTSTRAP.md), [PROJECT_MISSION.md](PROJECT_MISSION.md), [PROJECT_REQUIREMENTS.md](PROJECT_REQUIREMENTS.md), [CURRENT_STATE.md](CURRENT_STATE.md), [REFACTOR_STATUS.md](REFACTOR_STATUS.md), relevant ADRs 0012–0021, and [DATASET_TO_PHOENIX_HANDOFF_AUDIT.md](DATASET_TO_PHOENIX_HANDOFF_AUDIT.md). Use [HANDOFF.md](HANDOFF.md) and [CODE_ARCHAEOLOGY.md](CODE_ARCHAEOLOGY.md) for history. Inspect current source/tests and historical/Checkplz implementations before substantial replacements. A passing CI task does not verify an entire module.
 
 
 ## 2026-12-10 — Dataset Studio Verification workspace (feature branch)
@@ -92,3 +92,18 @@ weight further. Latest patch sets Verification FlowLayout spacing to zero,
 fills the 57px usable width of each 65px cell, restores image height to 81px,
 and reduces cyan/magenta strokes to 1.0px grid / 1.25px preview with a subtle
 dark under-stroke. CI and operator retest pending.
+
+
+## 2026-12-10 — Dense dual-contour source contract (Gate 1)
+
+Branch: `feature/dual-contour-ground-truth-contract`, based on the
+operator-accepted Verification branch head
+`0ef6f9860e7401ad2f28a40250f907aa75c6679a`. See ADR 0021.
+
+Archaeology compared the active four-vertex BorderAnnotation editor with
+legacy rectangle/bbox implementations; no reusable dense contour editor
+was found. Added read-only `dual_contour_v1` validation in
+`src/shared/dataset_tools/dual_contour_ground_truth.py` and deterministic
+synthetic tests. This is structural validation only: no writer/UI, review
+receipt integration, masks, conversion or Phoenix training. Existing
+proposals and data remain untouched. CI pending.
