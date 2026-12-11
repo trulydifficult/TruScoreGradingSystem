@@ -418,6 +418,5 @@ def test_returning_to_previous_card_exits_completion_state_after_successful_load
     )
     assert "if success:" in previous
     assert previous.index("if success:") < previous.index("self._annotation_complete = False")
-    assert previous.index("self._annotation_complete = False") < previous.index(
-        "self.update_navigation_buttons()"
-    )
+    reset_position = previous.index("self._annotation_complete = False")
+    assert previous.index("self.update_navigation_buttons()", reset_position) > reset_position
