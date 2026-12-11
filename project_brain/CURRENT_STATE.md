@@ -427,4 +427,4 @@ every successful edit. Deterministic tests cover the operations.
 
 This is not yet wired to the Annotation Studio canvas. No UI controls,
 overlay changes, sidecar writer, review receipt integration, masks, Dataset
-Studio adapter or Phoenix trainer are included. See ADR 0022; CI pending.
+Studio adapter or Phoenix trainer are included. See ADR 0022. Head `6e3d5192907a83ff93de79f8ea3dfa163b1be70f` passed Dataset Integrity 48688655794 (78 tests) and Project Memory Integrity 48688655817.
