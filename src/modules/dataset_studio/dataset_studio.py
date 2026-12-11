@@ -1335,10 +1335,6 @@ class TruScoreDatasetFrame(QFrame):
         self.logger.info(f"self.images exists: {hasattr(self, 'images')}")
         self.logger.info(f"self.images count: {len(self.images) if hasattr(self, 'images') else 0}")
         
-        if not hasattr(self, 'images') or not self.images:
-            self.logger.warning("No images found - setting status message")
-            self.verification_status_label.setText("No images to verify - import images first")
-            return
         
         timer = getattr(self, "verification_timer", None)
         if timer is not None:
@@ -1353,6 +1349,10 @@ class TruScoreDatasetFrame(QFrame):
         for widget in self.verification_image_widgets:
             widget.setParent(None)
         self.verification_image_widgets.clear()
+        if not self.images:
+            self.verification_status_label.setText("No included images to verify")
+            self.verification_review_btn.setEnabled(False)
+            return
         
         # Progressive loading setup
         
@@ -1688,6 +1688,8 @@ class TruScoreDatasetFrame(QFrame):
         self._exclusion_selection.clear()
         for card in self.verification_image_widgets:
             card.filename_label.setStyleSheet("color: #ccc; border: none;")
+        self.restore_exclusions_btn.setVisible(enabled)
+        self.restore_exclusions_btn.setEnabled(bool(self._excluded_paths))
         self.confirm_exclusion_btn.setVisible(enabled)
         self.confirm_exclusion_btn.setEnabled(False)
         self.confirm_exclusion_btn.setText("Confirm Exclusion (0)")
@@ -1736,6 +1738,32 @@ class TruScoreDatasetFrame(QFrame):
         self.save_project_progress()
         self.logger.info("Excluded %d images from active dataset; original files preserved", len(selected))
         self.populate_verification_tab()
+
+    def _restore_excluded(self):
+        paths = [Path(p) for p in sorted(self._excluded_paths)]
+        if not paths:
+            return
+        if QMessageBox.question(self, "Restore Excluded",
+                f"Restore all {len(paths)} excluded images to this dataset?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            return
+        missing = [p for p in paths if not p.is_file()]
+        if missing:
+            QMessageBox.warning(self, "Restore blocked", f"Missing original image: {missing[0]}")
+            return
+        existing = {str(Path(p).resolve()) for p in self.images}
+        restored = [p for p in paths if str(p.resolve()) not in existing]
+        self.images.extend(restored)
+        self._excluded_paths.clear()
+        self.coco_annotations = {}
+        self.labels_data = {}
+        self._invalidate_dataset_approval()
+        self.exclusion_mode.setChecked(False)
+        self.load_images_into_flow_layout(restored)
+        self.save_project_progress()
+        self.populate_verification_tab()
+        self.logger.info("Restored %d excluded images", len(restored))
 
     def _dataset_review_candidates(self):
         from shared.dataset_tools.dual_quad_dataset import find_dual_contour_for_image
@@ -2134,6 +2162,10 @@ class TruScoreDatasetFrame(QFrame):
         self.confirm_exclusion_btn.setEnabled(False)
         self.confirm_exclusion_btn.clicked.connect(self._confirm_exclusion)
         title_row.addWidget(self.confirm_exclusion_btn)
+        self.restore_exclusions_btn = QPushButton("Restore Excluded")
+        self.restore_exclusions_btn.setVisible(False)
+        self.restore_exclusions_btn.clicked.connect(self._restore_excluded)
+        title_row.addWidget(self.restore_exclusions_btn)
         header_layout.addLayout(title_row)
         
         controls = QHBoxLayout()
@@ -2974,6 +3006,8 @@ class TruScoreDatasetFrame(QFrame):
             
             # Load next image
             path = self.loading_queue.pop(0)
+            if str(Path(path).resolve()) in self._excluded_paths:
+                return
             
             # Create and show image card immediately
             card = ImageCard(Path(path), parent_frame=self)
@@ -3019,6 +3053,7 @@ class TruScoreDatasetFrame(QFrame):
                 # Clear data
                 self.image_cards.clear()
                 self.images.clear()
+                self._invalidate_dataset_approval()
                 self.labels.clear()
                 self.quality_scores.clear()
                 self.image_label_map.clear()
@@ -3079,6 +3114,7 @@ class TruScoreDatasetFrame(QFrame):
                 
                 if card_widget.image_path in self.images:
                     self.images.remove(card_widget.image_path)
+                    self._invalidate_dataset_approval()
                 
                 # Delete the widget
                 card_widget.deleteLater()
@@ -4961,6 +4997,7 @@ Proceed with export?
         self.dual_contour_export_status_label.setText(
             "Checking exact image hashes, complete contours and review receipts..."
         )
+        self._export_membership = self._approved_membership
         worker = DualContourMaskExportWorker(
             self.images, annotation_root, output_dir
         )
@@ -4973,8 +5010,9 @@ Proceed with export?
     def _on_dual_contour_export_completed(self, result):
         self.export_dual_contour_btn.setEnabled(True)
         output = result["output_dir"]
-        self._last_dual_contour_export_path = Path(output)
-        queue_ready = bool(result.get("training_ready") and result.get("split_ready"))
+        current = self._approved_membership is not None and self._approved_membership == self._export_membership
+        self._last_dual_contour_export_path = Path(output) if current else None
+        queue_ready = bool(current and result.get("training_ready") and result.get("split_ready"))
         self.queue_dual_contour_btn.setEnabled(queue_ready)
         self.dual_contour_export_status_label.setText(
             f"Exported {result['image_count']} images, "
@@ -5002,7 +5040,13 @@ Proceed with export?
         import shutil
         import tempfile
 
-        source = Path(getattr(self, "_last_dual_contour_export_path", "")).resolve()
+        try:
+            if self._approved_membership != self._dataset_membership_signature(self._dataset_review_candidates()):
+                raise ValueError("Dataset changed; approve and export again.")
+            source = Path(self._last_dual_contour_export_path).resolve()
+        except (ValueError, TypeError, OSError) as error:
+            QMessageBox.warning(self, "Phoenix Queue Blocked", str(error))
+            return
         contract_path = source / "dataset_contract.json"
         split_path = source / "split_manifest.json"
         if not source.is_dir() or not contract_path.is_file() or not split_path.is_file():
