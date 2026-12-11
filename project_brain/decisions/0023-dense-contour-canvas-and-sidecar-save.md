@@ -85,3 +85,16 @@ The prior 129-test CI run predates this correction. Updated CI and native
 Qt end-to-end acceptance remain pending. The original quad editor, YOLO
 labels, Space-bar proposal export and immutable unreviewed sidecar
 semantics are unchanged.
+
+
+## 2026-12-11 — Dedicated Border Detection interaction diagnostics
+
+A dedicated file-only logger writes to
+`src/Logs/border_detection_debug.log`. It disables propagation and uses
+a `FileHandler`, with no console/stream handler. Studio mouse dispatch and
+forced-redraw decisions, plus plugin mode changes, dense-path initialization,
+overlay state and insertion decisions, are recorded in the same file. This is
+diagnostic instrumentation only: the precision magnifier viewport, crop,
+crosshair and live target behavior are not changed. The next native Qt run
+should capture one mode switch and one attempted insertion before any further
+behavioral correction is selected.
