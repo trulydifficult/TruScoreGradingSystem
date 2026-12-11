@@ -98,3 +98,25 @@ diagnostic instrumentation only: the precision magnifier viewport, crop,
 crosshair and live target behavior are not changed. The next native Qt run
 should capture one mode switch and one attempted insertion before any further
 behavioral correction is selected.
+
+
+## 2026-12-11 — Completed-batch review and operator workflow constraint
+
+The annotation completion handler now keeps the final card, plugin geometry
+and magnifier active. The completion flag prevents a second Space-bar export
+but no longer disables Previous. Completion is cleared only after a previous
+card loads successfully. Three regression tests cover these paths; the
+operator's focused local suite passed 34 tests (not CI). Native Qt acceptance
+remains pending.
+
+The normal operator workflow remains Original Quad: inspect the two detected
+borders, adjust the four corner points of either border only when necessary,
+then press Space to save/export and advance. Dense contours remain available
+as an opt-in exception path for genuinely irregular boundaries. Do not add
+mandatory keyboard modes, extra toolbar steps or a second save workflow.
+
+The next engineering gate is to extend SHA-bound review to complete dense
+contours and implement Dataset Studio adapters that generate two independent
+full-resolution segmentation masks/COCO instances from approved contour
+geometry. Never infer masks from YOLO boxes or treat unreviewed proposal JSON
+as segmentation ground truth.
