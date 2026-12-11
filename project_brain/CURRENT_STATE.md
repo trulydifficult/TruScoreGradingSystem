@@ -345,3 +345,49 @@ analysis on tab activation, correct separation of images / matched YOLO
 files / actual bbox instances, and a readable pre-export report with
 mask-readiness constraints. CI exercises the source and committed cards;
 real Qt workstation acceptance is next.
+
+
+## 2026-12-10 — Dataset Studio Verification workspace (source implementation)
+
+On `feature/dataset-studio-verification-views`, the existing Verification
+tab has a global thumbnail view selector and a wider side-by-side detail
+workspace. Original Annotations draws the two hash-validated source quads.
+Mask 1/Mask 2 grid options remain disabled; the detail pane has an independent
+mask selector and explicitly reports NOT GENERATED. This is UI/source work
+only: no approved dense contour labels, mask adapter, training route or
+Phoenix changes. Dataset Integrity 48678002366, Phoenix Dataset Handoff 48678002370, and Project Memory Integrity 48678002388 PASSED on head `2fdfecde2ffce268c9e7899e383a477a54c4bd62`. Native Qt GUI acceptance remains pending. See ADR 0020.
+
+
+### Dataset Studio Verification follow-up — operator feedback
+
+Operator loaded 25 images and label JSON. Renaming images away from their
+source basenames caused zero matches; restoring original filenames produced
+25/25 recognized labels and restored source quad overlays in grid and preview.
+Latest follow-up patch changes contour rendering to display-scale widths with
+high-contrast cyan/magenta and dark outline, and reduces the verification
+thumbnail child dimensions to fit inside the card's actual inner area. CI and
+operator retest of this patch are pending. See ADR 0020.
+
+
+Latest contour-legibility/cell-fit source and regression-test head
+`8fd7c1d7ac0464766a47161176d17da1e899153e` passed:
+- Dataset Integrity — 48684064789.
+- Phoenix Dataset Handoff — 48684064662.
+- Project Memory Integrity — 48684064708.
+
+The updated display-scale stroke and thumbnail sizing still require operator
+visual retest in native Qt.
+
+
+### Dataset Studio verification visual tuning — 2026-12-10
+
+Latest operator screenshot confirmed labels and source contours display, but
+showed too much inter-cell spacing, too much internal cell padding, and
+contour strokes still too heavy. Latest patch:
+- Verification FlowLayout spacing set to 0; adjacent cells may touch.
+- Thumbnail image width set to the 57px usable interior of a 65px cell
+  (frame and layout margins accounted for); image height restored to 81px.
+- Preserve cyan/magenta, reduce visible stroke to 1.0px grid and 1.25px
+  preview; dark under-stroke reduced to a subtle display-equivalent 0.35px.
+- No source images, labels, or annotation coordinates changed.
+CI and operator retest pending.

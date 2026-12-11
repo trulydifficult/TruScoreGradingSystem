@@ -2066,3 +2066,83 @@ At the time this entry was written, CI and operator GUI acceptance were
 still pending. Record actual outcomes in the follow-up entry; do not label
 the subsystem fully verified based only on source changes or CI.
 See [ADR 0019](decisions/0019-annotation-shared-image-export.md).
+
+
+## 2026-12-10 — Dataset Studio Verification workspace implementation
+
+The operator confirmed the repaired Annotation Studio shared-image branch
+was pulled. Continued on a separate feature branch,
+`feature/dataset-studio-verification-views`, based on PR #2 head
+`af9c3e2ea4694e3dbf3c64d74271cf2264b6803d`.
+
+Extended the existing Dataset Studio Verification tab with a single global
+thumbnail selector. Original Annotations draws the saved outer and graphic
+quads; Mask 1 and Mask 2 grid options are present but disabled until actual
+approved mask targets exist. The detail preview is wider and side-by-side,
+with an independent Mask 1/2 selector and an explicit NOT GENERATED pane.
+The source annotations and generated targets are never conflated.
+
+Added source-level regression assertions. At this handoff point, CI and
+native Qt GUI acceptance are pending. No mask conversion, model/trainer
+implementation, Phoenix handoff, dataset mutation or local filesystem
+operation was performed. See ADR 0020.
+
+
+## 2026-12-10 — Dataset Studio Verification CI result
+
+On head `2fdfecde2ffce268c9e7899e383a477a54c4bd62`, all three PR #3
+workflows passed:
+- Dataset Integrity — 48678002366.
+- Phoenix Dataset Handoff — 48678002370.
+- Project Memory Integrity — 48678002388.
+
+The earlier Dataset Integrity failure was on the prior head
+`6a97b04`; its source assertion was corrected and the newer run passed.
+CI verifies source contracts and integration integrity only. Native Qt
+layout/interaction acceptance is still required. PR #3 remains draft.
+
+
+## 2026-12-10 — Dataset Studio operator feedback and legibility patch
+
+Operator confirmed that renaming exported images away from their original
+basenames broke source JSON pairing; restoring original names yielded 25/25
+recognized labels and restored contours in both Verification grid and detail
+preview. This is consistent with the immutable source-image hash/basename
+matching contract; preserve source pairs.
+
+Operator then reported both contours were too thin and verification
+thumbnails touched/overran the right cell edge. On
+`feature/dataset-studio-verification-views`, the follow-up patch introduces
+one shared native-source overlay renderer that computes stroke widths for
+the final display size (2.5 px grid, 3.5 px detail), adds dark under-strokes,
+and uses electric cyan (physical edge) plus vivid magenta (graphic border).
+The verification image child is reduced to fit the true inner card width
+after frame borders and margins and scales to the label's contents rectangle.
+
+No source geometry, image, JSON, proposal, or label was modified. CI and
+operator retest of this latest patch are pending.
+
+
+Latest visual patch/test head
+`8fd7c1d7ac0464766a47161176d17da1e899153e` passed all three workflows:
+Dataset Integrity 48684064789, Phoenix Dataset Handoff 48684064662, and
+Project Memory Integrity 48684064708. The first test run caught an obsolete
+source-string assertion after consolidating polygon drawing into a shared
+renderer; the assertion was updated to test the shared method, and the latest
+run is green. Operator must retest the visual change in Qt.
+
+
+## 2026-12-10 — Dataset Studio grid spacing and contour weight refinement
+
+Operator supplied a new screenshot. The cards no longer overflowed their
+cells, but there was too much space between cells and too much unused padding
+inside each card; contour strokes were still too heavy. Latest patch:
+- Set verification FlowLayout spacing to zero so cards can sit directly
+  adjacent.
+- Expand thumbnail image to 57px usable width inside the 65px card and
+  restore image height to 81px.
+- Preserve electric cyan / vivid magenta while reducing visible stroke to
+  1.0px grid and 1.25px preview; dark under-stroke reduced to a subtle
+  0.35px display-equivalent addition.
+- No annotation source, image, label, or geometry changes.
+CI and operator retest pending.

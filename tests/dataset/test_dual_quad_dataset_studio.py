@@ -167,7 +167,8 @@ def test_model_selections_and_verification_are_wired_to_live_ui_sources():
         assert name in pipeline
         assert name in legacy
     assert 'find_quad_for_image(' in dataset
-    assert 'painter.drawPolygon(QPolygonF([' in dataset
+    assert 'def _draw_dual_quad_overlay(' in dataset
+    assert 'painter.drawPolygon(polygon)' in dataset
     assert 'load_dual_quad_label(quad_file, image_path)' in dataset
     assert 'self.verification_info_label.setText(message)' in dataset
     assert 'self.verification_preview_label.setScaledContents(False)' in dataset
@@ -180,3 +181,44 @@ def test_no_new_unverified_model_handoff_allowed():
     for name in CONTOUR_PIPELINES:
         with pytest.raises(UnsupportedDatasetHandoff):
             resolve_handoff({"dataset_type": "border_detection_2class", "pipeline": name})
+
+
+def test_verification_has_global_source_view_and_independent_mask_comparison():
+    dataset = STUDIO.read_text(encoding="utf-8")
+    assert 'self.verification_grid_view_combo.addItems([' in dataset
+    assert '"Original Annotations"' in dataset
+    assert '"Mask 1 — Physical Card Edge"' in dataset
+    assert '"Mask 2 — Printed Graphic Border"' in dataset
+    assert 'self.verification_grid_view_combo.model().item(1).setEnabled(False)' in dataset
+    assert 'self.verification_grid_view_combo.model().item(2).setEnabled(False)' in dataset
+    assert 'self.verification_grid_view_combo.currentIndexChanged.connect(' in dataset
+    assert 'self.set_verification_grid_view' in dataset
+    assert 'def render_verification_thumbnail(self, image_path, target_size):' in dataset
+    assert 'load_dual_quad_label(quad_file, image_path)' in dataset
+    assert 'def set_verification_mask_selection(self, index):' in dataset
+    assert 'self.verification_preview_mask_combo.currentIndexChanged.connect(' in dataset
+    assert 'self.verification_preview_frame.setFixedSize(680, 470)' in dataset
+    assert 'Generated Segmentation Mask' in dataset
+    assert 'NOT GENERATED' in dataset
+    assert "contour proposals" in dataset
+    assert "ground truth" in dataset
+    # The preview mask selector is not wired to the global grid selector.
+    assert 'self.verification_preview_mask_combo.currentIndexChanged.connect(\n            self.set_verification_mask_selection' in dataset
+
+
+def test_verification_contours_scale_for_display_and_thumbnail_fits_cell():
+    dataset = STUDIO.read_text(encoding="utf-8")
+    assert 'image_width = self.cell_width - 8' in dataset
+    assert 'image_height = self.cell_height - 34' in dataset
+    assert 'self.image_container.setStyleSheet(' in dataset
+    assert 'target_size = self.image_label.contentsRect().size()' in dataset
+    assert 'def _draw_dual_quad_overlay(self, pixmap, record, target_size,' in dataset
+    assert 'display_line_width / scale' in dataset
+    assert 'QColor(0, 245, 255)' in dataset
+    assert 'QColor(255, 45, 210)' in dataset
+    assert 'outline_width = foreground_width + max(1, round(0.35 / scale))' in dataset
+    assert 'self.verification_flow_layout.setSpacing(0)' in dataset
+    assert 'display_line_width=1.0' in dataset
+    assert 'display_line_width=1.25' in dataset
+    # Both grid and detail preview call the same source-quad drawing method.
+    assert dataset.count('self._draw_dual_quad_overlay(') == 2

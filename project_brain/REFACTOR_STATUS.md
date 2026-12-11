@@ -852,3 +852,50 @@ confirm view tracks card while polygon remains fixed; try 2×; check
 left plugin frame reaches lower window boundary and shows all
 controls without scroll at 2560×1440, scroll still works when small.
 
+
+
+## 2026-12-10 — Dataset Studio Verification workspace (feature branch)
+
+- Extended the existing Verification tab; no module replacement.
+- Added one global Original Annotations / Mask 1 / Mask 2 thumbnail selector.
+  Original mode renders the two source quads after existing SHA/dimension
+  validation; unavailable mask grid choices are disabled.
+- Widened the detail panel to a side-by-side original-annotation and
+  generated-mask workspace. Its independent Mask 1/2 selector currently
+  shows NOT GENERATED because no approved mask conversion pipeline exists.
+- Added source regression assertions in
+  `tests/dataset/test_dual_quad_dataset_studio.py`.
+- Branch: `feature/dataset-studio-verification-views`; see ADR 0020.
+  Dataset Integrity 48678002366, Phoenix Dataset Handoff 48678002370 and
+  Project Memory Integrity 48678002388: PASSED. Native GUI acceptance is
+  pending. No segmentation GT or trainer support is claimed.
+
+
+## 2026-12-10 — Dataset Studio contour visibility and thumbnail fit follow-up
+
+Operator loaded 25 image/JSON pairs. Original basenames restored the expected
+SHA-bound label matches (25/25) and source quad overlays in both grid and
+preview. Follow-up source patch:
+- Shared quad renderer computes native stroke width from final display scale.
+  Outer contour is electric cyan; graphic contour vivid magenta; both receive
+  a dark under-stroke. Target visible widths: 2.5 px grid, 3.5 px detail.
+- Verification thumbnail child is narrowed/reduced to fit the 65×115 card
+  after 2 px frame border and 2 px layout margins; scales to QLabel contents.
+- No geometry coordinates, annotation JSON, or source images changed.
+CI and operator retest of this latest patch pending.
+
+
+Latest Dataset Studio contour legibility/cell-fit head
+`8fd7c1d7ac0464766a47161176d17da1e899153e`: Dataset Integrity 48684064789,
+Phoenix Dataset Handoff 48684064662, Project Memory Integrity 48684064708
+all PASSED. Native Qt visual retest pending.
+
+
+## 2026-12-10 — Dataset Studio grid spacing and contour weight refinement
+
+Operator's screenshot confirmed the prior right-edge overflow was fixed but
+cell padding and gaps were excessive and contours still too heavy. Latest
+patch sets verification FlowLayout spacing to zero, expands image width to
+the 57px usable inner width of the 65px card and image height to 81px, and
+reduces visible strokes to 1.0px grid / 1.25px detail with a subtle dark
+under-stroke. Cyan and magenta are unchanged. CI and Qt retest pending.

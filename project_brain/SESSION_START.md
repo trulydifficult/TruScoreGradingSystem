@@ -55,7 +55,7 @@ The earlier data commit `20b5df6` includes card094 (1571×2174, 0°) with two fi
 
 ## NEXT tasks, in order
 
-1. Finish PR #2 CI repairs and inspect all current workflow results. Operator can pull/test the shared-image export after checks pass; preserve the five verified local exports.
+1. PR #3 operator test found filename/hash matching works when image filenames remain paired with their source JSON; all 25 labels then match and annotations display. Latest patch improves contour visibility (cyan/magenta with dark under-stroke, display-scale widths) and fits thumbnails inside the actual cell. Latest source/test head `8fd7c1d7ac0464766a47161176d17da1e899153e` passed Dataset Integrity 48684064789, Phoenix Dataset Handoff 48684064662, and Project Memory Integrity 48684064708. Next: operator pull/retest visual patch; keep mask choices disabled until actual approved masks exist.
 2. Complete honest contour ground truth: audit quad-to-edge fidelity, define editable ordered dense contours (including extra points/tracing and partial/missing boundaries), preserve native-pixel coordinates, image hashes, face/class provenance and immutable source records.
 3. Build Dataset Studio model-specific conversion adapters for actual independent masks. Verification must display original annotations and generated masks distinctly; no box-to-mask approximation. Validate source and generated targets before queueing.
 4. Package validated datasets and explicit model configuration for Phoenix; then run real segmentation training and evaluate held-out boundary/station errors and overlays.
@@ -65,4 +65,30 @@ Operator may continue annotating during development. Future splits must group ph
 
 ## Required startup references
 
-Read [PROJECT_MEMORY_INDEX.md](PROJECT_MEMORY_INDEX.md), [PROJECT_BOOTSTRAP.md](PROJECT_BOOTSTRAP.md), [PROJECT_MISSION.md](PROJECT_MISSION.md), [PROJECT_REQUIREMENTS.md](PROJECT_REQUIREMENTS.md), [CURRENT_STATE.md](CURRENT_STATE.md), [REFACTOR_STATUS.md](REFACTOR_STATUS.md), relevant ADRs 0012–0019, and [DATASET_TO_PHOENIX_HANDOFF_AUDIT.md](DATASET_TO_PHOENIX_HANDOFF_AUDIT.md). Use [HANDOFF.md](HANDOFF.md) and [CODE_ARCHAEOLOGY.md](CODE_ARCHAEOLOGY.md) for history. Inspect current source/tests and historical/Checkplz implementations before substantial replacements. A passing CI task does not verify an entire module.
+Read [PROJECT_MEMORY_INDEX.md](PROJECT_MEMORY_INDEX.md), [PROJECT_BOOTSTRAP.md](PROJECT_BOOTSTRAP.md), [PROJECT_MISSION.md](PROJECT_MISSION.md), [PROJECT_REQUIREMENTS.md](PROJECT_REQUIREMENTS.md), [CURRENT_STATE.md](CURRENT_STATE.md), [REFACTOR_STATUS.md](REFACTOR_STATUS.md), relevant ADRs 0012–0020, and [DATASET_TO_PHOENIX_HANDOFF_AUDIT.md](DATASET_TO_PHOENIX_HANDOFF_AUDIT.md). Use [HANDOFF.md](HANDOFF.md) and [CODE_ARCHAEOLOGY.md](CODE_ARCHAEOLOGY.md) for history. Inspect current source/tests and historical/Checkplz implementations before substantial replacements. A passing CI task does not verify an entire module.
+
+
+## 2026-12-10 — Dataset Studio Verification workspace (feature branch)
+
+Branch: `feature/dataset-studio-verification-views`, based on repaired
+PR #2 head `af9c3e2ea4694e3dbf3c64d74271cf2264b6803d`. See
+[ADR 0020](decisions/0020-dataset-studio-verification-workspace.md).
+
+The existing Verification tab now has one global thumbnail selector
+(Original Annotations / Mask 1 physical / Mask 2 graphic); original mode
+renders the two saved source quads. Mask grid choices are disabled until
+real approved masks exist. The widened detail preview is side-by-side:
+source annotations and a generated-mask pane with an independent Mask 1/2
+selector. The latter truthfully says NOT GENERATED; no synthetic masks,
+bbox conversion, trainer or Phoenix changes were introduced. Source
+regression test added. CI and native GUI acceptance are pending.
+
+
+### Latest operator visual feedback — 2026-12-10
+
+Latest screenshot: remove gaps between verification cards, use the available
+cell width rather than leaving extra internal padding, and reduce contour
+weight further. Latest patch sets Verification FlowLayout spacing to zero,
+fills the 57px usable width of each 65px cell, restores image height to 81px,
+and reduces cyan/magenta strokes to 1.0px grid / 1.25px preview with a subtle
+dark under-stroke. CI and operator retest pending.
