@@ -23,6 +23,7 @@ on:
       - "src/shared/dataset_tools/dual_quad_dataset.py"
       - "src/shared/dataset_tools/annotation_export_paths.py"
       - "src/shared/dataset_tools/dual_contour_ground_truth.py"
+      - "src/shared/dataset_tools/dual_contour_mask_export.py"
       - "src/shared/dataset_tools/dual_contour_editor.py"
       - "src/modules/annotation_studio/**"
       - "tests/annotation/**"
@@ -73,6 +74,7 @@ jobs:
             src/modules/annotation_studio/modular_annotation_studio.py \
             src/modules/annotation_studio/plugins/border_detection_plugin.py \
             src/shared/dataset_tools/dual_contour_ground_truth.py \
+            src/shared/dataset_tools/dual_contour_mask_export.py \
             src/shared/dataset_tools/dual_contour_editor.py
 
       - name: Test actual Space and triple-export method bodies
