@@ -77,5 +77,5 @@ def test_dense_sidecar_is_hash_bound_immutable_and_never_training_ready():
 def test_magnifier_uses_dense_path_only_when_dense_mode_is_active():
     methods = _widget_methods()
     source = ast.get_source_segment(PLUGIN.read_text(encoding="utf-8"), methods["draw_magnifier_overlay"])
-    assert 'self.dense_edit_mode != "off"' in source
+    assert 'getattr(self, "dense_edit_mode", "off") != "off"' in source
     assert "dense_path.vertices" in source
