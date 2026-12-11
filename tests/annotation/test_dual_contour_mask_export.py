@@ -15,6 +15,7 @@ from shared.dataset_tools.annotation_review import save_attestation  # noqa: E40
 from shared.dataset_tools.dual_contour_mask_export import (  # noqa: E402
     DualContourMaskExportError,
     build_reviewed_dual_contour_instances,
+    discover_reviewed_dual_contour_items,
     export_reviewed_dual_contour_dataset,
 )
 
@@ -194,3 +195,35 @@ def test_dataset_export_rejects_duplicate_image_filenames_before_publication(tmp
         ], output)
     assert not output.exists()
     assert not list(tmp_path.glob(".duplicate-dataset.staging-*"))
+
+
+def test_review_discovery_resolves_exact_sidecar_and_receipt_storage_names(tmp_path):
+    candidate, receipt, annotation, image = _reviewed_candidate(tmp_path)
+    items = discover_reviewed_dual_contour_items([image], tmp_path)
+    assert len(items) == 1
+    assert Path(items[0]["candidate"]["annotation_path"]) == annotation
+    assert items[0]["review_record"] == receipt
+
+
+def test_review_discovery_rejects_missing_receipt(tmp_path):
+    _, _, _, image = _reviewed_candidate(tmp_path)
+    receipt_path = next((tmp_path / "annotation_reviews" / "dual_contour_v1").glob("*.json"))
+    receipt_path.unlink()
+
+    with pytest.raises(DualContourMaskExportError, match="no matching review receipt"):
+        discover_reviewed_dual_contour_items([image], tmp_path)
+
+
+def test_review_discovery_refuses_multiple_valid_reviewed_revisions(tmp_path):
+    candidate, _, annotation, image = _reviewed_candidate(tmp_path)
+    second_annotation = annotation.with_name("card-front.second-revision.json")
+    second_annotation.write_bytes(annotation.read_bytes())
+    second_candidate = dict(candidate)
+    second_candidate["annotation_path"] = str(second_annotation)
+    second_receipt_path = save_attestation(
+        second_candidate, "operator", ("outer_border", "graphic_border")
+    )
+    assert second_receipt_path.is_file()
+
+    with pytest.raises(DualContourMaskExportError, match="Multiple reviewed sidecar revisions"):
+        discover_reviewed_dual_contour_items([image], tmp_path)
