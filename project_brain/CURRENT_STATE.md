@@ -414,3 +414,17 @@ Gate 1 is structural validation only. No dense Annotation Studio editor or
 writer, review receipt integration, mask conversion, Phoenix training or
 24-station measurement changes are implemented. Existing quad proposals,
 images, labels and checkpoints remain untouched. Head `391c0dad3a3eda51f7c5e1deabd7f93cdf896f97` passed Dataset Integrity 48688001419 (70 tests) and Project Memory Integrity 48688001625.
+
+
+## 2026-12-10 — Dense contour editing model (Gate 2a)
+
+Stacked branch `feature/annotation-dense-contour-editor` adds a
+Qt-independent `EditableContourPath` model. It initializes from existing
+quads, inserts intermediate points on selected segments, moves points with
+atomic validation/rollback, removes only non-corner points, preserves named
+corner indices and four side-arc ranges, and invalidates human review after
+every successful edit. Deterministic tests cover the operations.
+
+This is not yet wired to the Annotation Studio canvas. No UI controls,
+overlay changes, sidecar writer, review receipt integration, masks, Dataset
+Studio adapter or Phoenix trainer are included. See ADR 0022. Head `6e3d5192907a83ff93de79f8ea3dfa163b1be70f` passed Dataset Integrity 48688655794 (78 tests) and Project Memory Integrity 48688655817.

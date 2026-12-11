@@ -2,7 +2,7 @@
 
 Reviewed: 2026-12-10 (25-image Dataset Studio Verification GUI acceptance; dense contour Gate 1 underway)
 Repository: trulydifficult/TruScoreGradingSystem
-Active development branch: feature/dual-contour-ground-truth-contract (stacked on operator-accepted Dataset Studio Verification PR #3)
+Active development branch: feature/annotation-dense-contour-editor (stacked on dense contour contract PR #4 and operator-accepted Dataset Studio Verification PR #3)
 Protocol: decisions/0010-authoritative-memory-and-session-recovery.md
 
 ## One active entrypoint
@@ -143,6 +143,9 @@ the conflict instead of merging claims silently.
   detail preview; unavailable masks are explicitly not generated. Native GUI
   appearance and 25/25 source-pair verification were operator-accepted.
 
+- [0022 — Safe dense contour editing primitives](decisions/0022-safe-dense-contour-editing-primitives.md):
+  Qt-independent insertion/movement/removal operations preserve semantic
+  corners and side arcs; canvas integration remains pending.
 - [0021 — Native-pixel dense dual-contour source contract](decisions/0021-native-pixel-dense-dual-contour-contract.md):
   ordered dense paths, semantic corners/side arcs, partial/missing states,
   source-image provenance and non-self-certifying review/training status.

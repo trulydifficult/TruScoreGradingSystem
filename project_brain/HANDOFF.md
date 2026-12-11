@@ -2175,3 +2175,22 @@ Head `391c0dad3a3eda51f7c5e1deabd7f93cdf896f97` passed Dataset Integrity 4868800
 Memory Integrity 48688001625. The first attempts caught a sparse-checkout
 omission and a case-sensitive test assertion; both were corrected before
 the passing run.
+
+
+## 2026-12-10 — Dense contour editing model (Gate 2a)
+
+On `feature/annotation-dense-contour-editor`, added the Qt-independent
+`EditableContourPath` model (ADR 0022). It starts from the existing quad,
+supports intermediate point insertion/movement/removal, retains semantic
+corners and side-arc ranges, rejects invalid geometry atomically and resets
+the in-memory review flag after edits. Regression tests cover these rules.
+This is not yet the visible Qt editor and does not write sidecars or masks.
+PR #5 / CI pending.
+
+
+Gate 2a CI evidence: head `6e3d5192907a83ff93de79f8ea3dfa163b1be70f` passed Dataset Integrity 48688655794
+(78 tests) and Project Memory Integrity 48688655817. An initial assertion
+tested corner removal on a four-vertex path, where the minimum-size guard
+correctly fired first; the test was corrected to test protected-corner
+removal on a five-vertex path. Production geometry code was unchanged by
+that test correction. Qt canvas integration remains the next step.
