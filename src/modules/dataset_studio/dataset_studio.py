@@ -1341,16 +1341,11 @@ class TruScoreDatasetFrame(QFrame):
         # two independent source-pixel quads. Legacy COCO/bbox presence must
         # never make a mismatched quad look verified.
         from shared.dataset_tools.dual_quad_dataset import (
-            CONTOUR_PIPELINES, find_quad_for_image, load_dual_quad_label,
-            find_dual_contour_for_image, DualQuadDatasetError,
+            CONTOUR_PIPELINES, find_dual_contour_for_image,
+            DualQuadDatasetError,
         )
         if getattr(self, "current_pipeline", None) in CONTOUR_PIPELINES:
             try:
-                label = find_quad_for_image(
-                    image_path, getattr(self, "imported_labels", []))
-                if label is None:
-                    return False
-                load_dual_quad_label(label, image_path)
                 sidecar_dir = PROJECT_ROOT / "src" / "shared" / "annotations" / "dual_contour_ground_truth"
                 return find_dual_contour_for_image(image_path, sidecar_dir) is not None
             except (DualQuadDatasetError, OSError) as error:
@@ -1452,19 +1447,20 @@ class TruScoreDatasetFrame(QFrame):
         if (self.verification_grid_view == "original_annotations"
                 and getattr(self, "current_pipeline", None) in CONTOUR_PIPELINES):
             try:
-                from shared.dataset_tools.dual_quad_dataset import (
-                    find_quad_for_image, load_dual_quad_label
-                )
-                quad_file = find_quad_for_image(
-                    image_path, getattr(self, "imported_labels", [])
-                )
-                if quad_file is not None:
-                    record = load_dual_quad_label(quad_file, image_path)
+                from shared.dataset_tools.dual_quad_dataset import find_dual_contour_for_image
+                from shared.dataset_tools.dual_contour_ground_truth import load_dual_contour_record
+                sidecar_dir = PROJECT_ROOT / "src" / "shared" / "annotations" / "dual_contour_ground_truth"
+                sidecar = find_dual_contour_for_image(image_path, sidecar_dir)
+                if sidecar is not None:
+                    dense = load_dual_contour_record(sidecar, image_path)
                     self._draw_dual_quad_overlay(
-                        pixmap, record, target_size, display_line_width=1.0
+                        pixmap,
+                        {"outer": dense["contours"][0]["vertices"],
+                         "graphic": dense["contours"][1]["vertices"]},
+                        target_size, display_line_width=1.0
                     )
             except (OSError, ValueError) as error:
-                self.logger.warning("Thumbnail source annotation unavailable for %s: %s",
+                self.logger.warning("Thumbnail dense contour unavailable for %s: %s",
                                     image_path, error)
         return pixmap.scaled(
             target_size, Qt.AspectRatioMode.KeepAspectRatio,
@@ -1484,11 +1480,92 @@ class TruScoreDatasetFrame(QFrame):
                      else "Mask 2 — Printed Graphic Border")
         self.verification_mask_preview_label.setPixmap(QPixmap())
         self.verification_mask_preview_label.setText(
-            f"{mask_name}\n\nNOT GENERATED\n\n"
-            "This dataset contains contour proposals, not approved segmentation "
-            "ground truth. A validated model-specific mask converter is not "
-            "available yet."
+            f"{mask_name}\n\nNOT EXPORTED\n\n"
+            "Review both prepared contours, then use Export/Analysis to create "
+            "native-resolution masks. Importing or converting labels never "
+            "approves segmentation ground truth."
         )
+
+    def _dual_contour_review_state(self, candidate):
+        """Return whether the exact current dense sidecar has a valid receipt."""
+        from shared.dataset_tools.annotation_review import inspect_candidate, validate_attestation
+
+        spec = inspect_candidate(candidate)
+        receipt_dir = spec["annotation_path"].parent.parent / "annotation_reviews" / spec["kind"]
+        receipt_path = receipt_dir / (
+            spec["annotation_path"].stem + "." + spec["annotation_sha256"][:16] + ".review.json"
+        )
+        if not receipt_path.is_file():
+            return False, "HUMAN REVIEW REQUIRED — no current receipt"
+        try:
+            receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+            validate_attestation(receipt, candidate)
+        except (OSError, ValueError, TypeError) as error:
+            return False, f"REVIEW RECEIPT INVALID/STALE: {error}"
+        return True, f"HUMAN REVIEWED — receipt {receipt_path.name}"
+
+    def review_selected_dual_contours(self):
+        """Create an explicit SHA-bound review receipt from Verification."""
+        from PyQt6.QtWidgets import QInputDialog
+        from shared.dataset_tools.dual_quad_dataset import find_dual_contour_for_image
+        from shared.dataset_tools.annotation_review import save_attestation, AnnotationReviewError
+
+        image_path = getattr(self, "selected_verification_image", None)
+        if not image_path:
+            QMessageBox.warning(self, "No image selected", "Select a prepared card first.")
+            return
+        sidecar_dir = PROJECT_ROOT / "src" / "shared" / "annotations" / "dual_contour_ground_truth"
+        sidecar = find_dual_contour_for_image(image_path, sidecar_dir)
+        if sidecar is None:
+            QMessageBox.warning(
+                self, "Contours not prepared",
+                "Import the matching quad labels in the Labels tab first.",
+            )
+            return
+        candidate = {
+            "kind": "dual_contour_v1",
+            "annotation_path": str(sidecar),
+            "image_path": str(Path(image_path)),
+        }
+        reviewed, message = self._dual_contour_review_state(candidate)
+        if reviewed:
+            QMessageBox.information(self, "Already reviewed", message)
+            return
+        answer = QMessageBox.question(
+            self, "Confirm contour review",
+            "Have you visually inspected BOTH displayed contours and confirmed "
+            "that the physical card boundary and printed graphic boundary are "
+            "accurate and suitable for native-resolution mask generation?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        reviewer, accepted = QInputDialog.getText(
+            self, "Reviewer identification", "Enter reviewer name or ID:"
+        )
+        if not accepted or not reviewer.strip():
+            return
+        try:
+            receipt = save_attestation(
+                candidate, reviewer,
+                ("outer_border", "graphic_border"),
+                notes="Explicit dual-contour review completed in Dataset Studio Verification.",
+            )
+            self.verification_review_btn.setEnabled(False)
+            self.verification_review_btn.setText("BOTH CONTOURS REVIEWED")
+            self.verification_info_label.setText(
+                self.verification_info_label.text() + f"\nHUMAN REVIEWED — {receipt.name}"
+            )
+            self.logger.info("Dual-contour review receipt created in Verification: %s", receipt)
+            QMessageBox.information(
+                self, "Review saved",
+                "Both contours have a current SHA-bound review receipt. "
+                "This does not itself export masks or start training.",
+            )
+        except (AnnotationReviewError, OSError, ValueError) as error:
+            self.logger.exception("Dual-contour Verification review failed")
+            QMessageBox.warning(self, "Review not saved", str(error))
 
     def show_verification_preview(self, image_path):
         """Show source annotations beside the honest generated-mask status."""
@@ -1505,35 +1582,54 @@ class TruScoreDatasetFrame(QFrame):
             original_height = pixmap.height()
 
             from shared.dataset_tools.dual_quad_dataset import (
-                CONTOUR_PIPELINES, find_quad_for_image, load_dual_quad_label,
+                CONTOUR_PIPELINES, find_dual_contour_for_image,
                 DualQuadDatasetError,
             )
             if getattr(self, "current_pipeline", None) in CONTOUR_PIPELINES:
                 try:
-                    quad_file = find_quad_for_image(
-                        image_path, getattr(self, "imported_labels", []))
-                    if quad_file is None:
+                    from shared.dataset_tools.dual_contour_ground_truth import load_dual_contour_record
+                    sidecar_dir = PROJECT_ROOT / "src" / "shared" / "annotations" / "dual_contour_ground_truth"
+                    sidecar = find_dual_contour_for_image(image_path, sidecar_dir)
+                    if sidecar is None:
                         raise DualQuadDatasetError(
-                            "No imported matching TruScore quad JSON for this image"
+                            "No prepared dual_contour_v1 sidecar; import the matching quad labels in Labels"
                         )
-                    record = load_dual_quad_label(quad_file, image_path)
+                    dense = load_dual_contour_record(sidecar, image_path)
+                    overlay = {
+                        "outer": dense["contours"][0]["vertices"],
+                        "graphic": dense["contours"][1]["vertices"],
+                    }
                     self._draw_dual_quad_overlay(
-                        pixmap, record,
+                        pixmap, overlay,
                         self.verification_preview_label.contentsRect().size(),
                         display_line_width=1.25
                     )
+                    candidate = {
+                        "kind": "dual_contour_v1",
+                        "annotation_path": str(sidecar),
+                        "image_path": str(Path(image_path)),
+                    }
+                    reviewed, review_message = self._dual_contour_review_state(candidate)
+                    self.verification_review_btn.setEnabled(not reviewed)
+                    self.verification_review_btn.setText(
+                        "BOTH CONTOURS REVIEWED" if reviewed
+                        else "REVIEW & APPROVE BOTH CONTOURS"
+                    )
                     message = (
                         f"{Path(image_path).name}\n"
-                        "2 saved quads: physical outer (cyan), graphic inner (magenta)\n"
-                        "JPEG SHA-256 and native pixel coordinates verified.\n"
-                        "Quad proposals ONLY — not segmentation ground truth.\n"
-                        "Precision model training/export remains unavailable."
+                        "Prepared dual_contour_v1: outer (cyan), graphic (magenta)\n"
+                        "Native image dimensions/hash and geometry validated.\n"
+                        f"Vertices: outer {len(dense['contours'][0]['vertices'])}, "
+                        f"graphic {len(dense['contours'][1]['vertices'])}.\n"
+                        f"{review_message}\n"
+                        "This is not mask export or training approval."
                     )
                 except (DualQuadDatasetError, OSError, ValueError) as error:
                     self.logger.warning("Dual-contour preview unavailable: %s", error)
+                    self.verification_review_btn.setEnabled(False)
                     message = (
                         f"{Path(image_path).name}\n"
-                        f"Quad verification FAILED: {error}\n"
+                        f"Dense-contour verification FAILED: {error}\n"
                         "No substitute YOLO boxes displayed."
                     )
                 # Keep native source proportions in the left comparison pane.
@@ -1947,6 +2043,12 @@ class TruScoreDatasetFrame(QFrame):
         self.verification_info_label.setStyleSheet(f"color: {TruScoreTheme.GHOST_WHITE};")
         self.verification_info_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         preview_layout.addWidget(self.verification_info_label)
+
+        self.verification_review_btn = QPushButton("REVIEW & APPROVE BOTH CONTOURS")
+        self.verification_review_btn.setEnabled(False)
+        self.verification_review_btn.clicked.connect(self.review_selected_dual_contours)
+        self.verification_review_btn.setStyleSheet(get_quantum_button_style())
+        preview_layout.addWidget(self.verification_review_btn)
 
     def create_export_analysis_tab(self):
         """Create comprehensive Export/Analysis tab"""
