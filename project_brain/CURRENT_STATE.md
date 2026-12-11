@@ -1,3 +1,18 @@
+## 2026-12-11 — Reviewed dual-contour mask exporter (PR #6)
+
+A standalone source adapter now accepts only complete, current
+dual_contour_v1 sidecars with SHA-bound annotation_review_v1 receipts.
+It generates independent native-resolution binary PNG masks and COCO
+polygon instances for the physical-card and printed-graphic contours.
+Batch publication copies source images, writes annotations.json and a
+mask_manifest.json, and refuses to overwrite an existing destination.
+The generated masks are marked segmentation ground truth, but the dataset
+remains training_ready=false. Annotation Integrity 159 tests, Dataset
+Integrity and Project Memory Integrity passed at head
+bc576b9777a93ef19c2e0b0848d472bacc70dd86. Dataset Studio GUI integration,
+real-corpus export, grouped splits and Phoenix training remain pending.
+See ADR 0024.
+
 ## 2026-12-11 — Completed-batch review navigation correction (PR #6)
 
 The annotation completion handler retains the final card's loaded image and
