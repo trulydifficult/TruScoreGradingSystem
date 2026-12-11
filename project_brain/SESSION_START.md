@@ -6,6 +6,21 @@ creating YOLO quad annotations. It now initializes the independent editable
 paths before redraw/publication. Detection diagnostics/errors are routed to
 the dedicated Border Detection log file, not terminal output. Regression
 coverage added. CI and native Qt acceptance remain to be verified.
+
+## 2026-12-11 — Batch-completion review navigation correction (PR #6)
+
+The completion state now retains the final loaded card, plugin geometry and
+magnifier state. Completion blocks duplicate Space-bar export but does not
+disable Previous; returning to the prior card clears completion only after a
+successful load. Three regression tests cover these behaviors. The operator's
+focused local pytest run passed **34 tests**; this is not a CI result. Native
+Qt acceptance of final-card review and saved-card revisit remains pending.
+
+Operator workflow direction: keep Original Quad as the normal path—inspect
+the two detected borders, adjust their four corners only when needed, then
+press Space to save/export and advance. Dense contours remain opt-in for the
+rare irregular boundary. No new shortcut/toolbar workflow is planned. Keep
+engineering effort on valid dual-contour ground truth and Dataset Studio.
 # NEW SESSION START HERE — TruScore active project state
 
 **Snapshot: 2026-12-11.** Always fetch the latest remote HEAD and CI before work; historical SHAs below identify evidence, not permanent HEAD. PR #1 targets `main` and is not merged. This is the sole current session snapshot; older details live in [history/SESSION_START_ARCHIVE_THROUGH_2026-10-19.md](history/SESSION_START_ARCHIVE_THROUGH_2026-10-19.md) and [HANDOFF.md](HANDOFF.md). Follow this page over older next-step notes.
