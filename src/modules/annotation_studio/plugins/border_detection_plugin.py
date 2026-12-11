@@ -579,13 +579,18 @@ class BorderDetectionSettingsWidget(QWidget):
                 is_selected = (self.selected_annotation == annotation)
                 
                 thickness = 3 if is_selected else 2
-                if getattr(annotation, 'vertices', None):
+                dense_path = self.dense_paths.get(annotation.class_id)
+                dense_active = self.dense_edit_mode != "off" and dense_path is not None
+                visible_vertices = dense_path.vertices if dense_active else annotation.vertices
+                if visible_vertices:
                     cv2.polylines(
                         annotated_image,
-                        [np.rint(np.asarray(annotation.vertices)).astype(np.int32)],
+                        [np.rint(np.asarray(visible_vertices)).astype(np.int32)],
                         True, color_bgr, thickness,
                     )
-                    if is_selected:
+                    if is_selected and dense_active:
+                        self.draw_dense_vertex_handles(annotated_image, dense_path, color_bgr, True)
+                    elif is_selected:
                         self.draw_quad_corner_handles(annotated_image, annotation.vertices, color_bgr)
                         self.draw_quad_side_handles(annotated_image, annotation.vertices, color_bgr)
                 else:
@@ -723,8 +728,14 @@ class BorderDetectionSettingsWidget(QWidget):
             # Draw the same actual quad as the Studio canvas when available.
             is_selected = (self.selected_annotation == annotation)
             thickness = 3 if is_selected else 2
-            if getattr(annotation, 'vertices', None):
-                poly = np.rint(np.asarray(annotation.vertices) * zoom_factor).astype(np.int32)
+            dense_path = self.dense_paths.get(annotation.class_id)
+            visible_vertices = (
+                dense_path.vertices
+                if self.dense_edit_mode != "off" and dense_path is not None
+                else getattr(annotation, "vertices", None)
+            )
+            if visible_vertices:
+                poly = np.rint(np.asarray(visible_vertices) * zoom_factor).astype(np.int32)
                 cv2.polylines(image, [poly], True, color, thickness)
             else:
                 cv2.rectangle(image, (x1, y1), (x2, y2), color, thickness)
