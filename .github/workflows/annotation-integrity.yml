@@ -10,6 +10,7 @@ on:
       - "src/shared/dataset_tools/annotation_review.py"
       - "src/shared/dataset_tools/dual_quad_dataset.py"
       - "src/shared/dataset_tools/dual_contour_ground_truth.py"
+      - "src/shared/dataset_tools/dual_contour_mask_export.py"
       - "src/shared/dataset_tools/dual_contour_editor.py"
       - "src/shared/dataset_tools/annotation_export_paths.py"
       - "tools/audit_dual_quad_exports.py"
@@ -45,6 +46,7 @@ jobs:
             src/shared/dataset_tools/annotation_review.py
             src/shared/dataset_tools/dual_quad_dataset.py
             src/shared/dataset_tools/dual_contour_ground_truth.py
+            src/shared/dataset_tools/dual_contour_mask_export.py
             src/shared/dataset_tools/dual_contour_editor.py
             src/shared/dataset_tools/annotation_export_paths.py
             tests/annotation
