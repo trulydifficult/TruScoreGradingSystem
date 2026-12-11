@@ -428,3 +428,20 @@ every successful edit. Deterministic tests cover the operations.
 This is not yet wired to the Annotation Studio canvas. No UI controls,
 overlay changes, sidecar writer, review receipt integration, masks, Dataset
 Studio adapter or Phoenix trainer are included. See ADR 0022. Head `6e3d5192907a83ff93de79f8ea3dfa163b1be70f` passed Dataset Integrity 48688655794 (78 tests) and Project Memory Integrity 48688655817.
+
+
+## 2026-12-10 — Dense contour canvas and sidecar save (Gate 2b)
+
+Stacked branch `feature/annotation-dense-contour-canvas` adds opt-in
+Off/Insert/Move/Remove modes to Annotation Studio. Dense paths initialize
+separately from quad proposals, render with vertex handles on the canvas and
+magnifier when enabled, and support insertion/movement/removal through the
+tested geometry model. Front/Back/Unknown is recorded explicitly.
+
+The separate Save Dense Contours action requires a current saved image and
+quad proposal pair, validates the exported image hash/dimensions and path
+geometry, and atomically creates a content-hash-versioned immutable
+`dual_contour_v1` sidecar. Sidecars remain `human_reviewed=false`,
+`segmentation_ground_truth=false`, `training_ready=false`. Original quad,
+YOLO and Space-bar proposal exports remain separate. Annotation Integrity
+48689740416 passed (129 tests); native Qt acceptance pending. See ADR 0023.
