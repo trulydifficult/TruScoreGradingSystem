@@ -883,3 +883,9 @@ preview. Follow-up source patch:
   after 2 px frame border and 2 px layout margins; scales to QLabel contents.
 - No geometry coordinates, annotation JSON, or source images changed.
 CI and operator retest of this latest patch pending.
+
+
+Latest Dataset Studio contour legibility/cell-fit head
+`8fd7c1d7ac0464766a47161176d17da1e899153e`: Dataset Integrity 48684064789,
+Phoenix Dataset Handoff 48684064662, Project Memory Integrity 48684064708
+all PASSED. Native Qt visual retest pending.
