@@ -2302,7 +2302,7 @@ class BorderDetectionSettingsWidget(QWidget):
                         os.replace(temp, output)
                     finally:
                         temp.unlink(missing_ok=True)
-                if save_dense:
+                if save_dense and self._dense_paths_dirty:
                     if not self._write_dense_contour_sidecar(notify=False):
                         self.logger.error("Dense contour persistence failed; keeping the card open")
                         return False
