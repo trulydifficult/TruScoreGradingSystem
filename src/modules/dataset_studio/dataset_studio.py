@@ -536,12 +536,16 @@ class VerificationImageCard(QFrame):
         try:
             pixmap = QPixmap(str(self.image_path))
             if not pixmap.isNull():
-                # Match ImageCard scaling exactly
-                scaled_pixmap = pixmap.scaled(
-                    self.image_label.size(),
-                    Qt.AspectRatioMode.KeepAspectRatio,
-                    Qt.TransformationMode.SmoothTransformation
-                )
+                # Use the single global Verification thumbnail mode.
+                if hasattr(self.parent_frame, "render_verification_thumbnail"):
+                    scaled_pixmap = self.parent_frame.render_verification_thumbnail(
+                        self.image_path, self.image_label.size()
+                    )
+                else:
+                    scaled_pixmap = pixmap.scaled(
+                        self.image_label.size(), Qt.AspectRatioMode.KeepAspectRatio,
+                        Qt.TransformationMode.SmoothTransformation
+                    )
                 self.image_label.setPixmap(scaled_pixmap)
             else:
                 self.image_label.setText("Error")
@@ -1145,6 +1149,7 @@ class TruScoreDatasetFrame(QFrame):
         # Right side - Preview panel shows image + label overlay
         self.setup_verification_preview_panel(main_h_layout)
         
+        self.verification_grid_view = "original_annotations"
         # Initialize verification data
         self.verification_image_widgets = []
         self.selected_verification_image = None
@@ -1298,8 +1303,73 @@ class TruScoreDatasetFrame(QFrame):
         
         return False
     
+    def set_verification_grid_view(self, index):
+        """Apply one global thumbnail view to every card in the grid."""
+        modes = {0: "original_annotations", 1: "physical_mask", 2: "graphic_mask"}
+        self.verification_grid_view = modes.get(index, "original_annotations")
+        for card in getattr(self, "verification_image_widgets", []):
+            card.load_image()
+
+    def render_verification_thumbnail(self, image_path, target_size):
+        """Render saved source quads; never derive a mask from a quad or box."""
+        pixmap = QPixmap(str(image_path))
+        if pixmap.isNull():
+            return QPixmap()
+        from shared.dataset_tools.dual_quad_dataset import CONTOUR_PIPELINES
+        if (self.verification_grid_view == "original_annotations"
+                and getattr(self, "current_pipeline", None) in CONTOUR_PIPELINES):
+            try:
+                from shared.dataset_tools.dual_quad_dataset import (
+                    find_quad_for_image, load_dual_quad_label
+                )
+                from PyQt6.QtCore import QPointF
+                from PyQt6.QtGui import QPolygonF
+                quad_file = find_quad_for_image(
+                    image_path, getattr(self, "imported_labels", [])
+                )
+                if quad_file is not None:
+                    record = load_dual_quad_label(quad_file, image_path)
+                    painter = QPainter(pixmap)
+                    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+                    for vertices, color in (
+                            (record["outer"], QColor(0, 255, 0)),
+                            (record["graphic"], QColor(255, 60, 80))):
+                        pen = QPen(color)
+                        pen.setWidth(max(2, round(pixmap.width() / 700)))
+                        painter.setPen(pen)
+                        painter.drawPolygon(QPolygonF([
+                            QPointF(float(x), float(y)) for x, y in vertices
+                        ]))
+                    painter.end()
+            except (OSError, ValueError) as error:
+                self.logger.warning("Thumbnail source annotation unavailable for %s: %s",
+                                    image_path, error)
+        return pixmap.scaled(
+            target_size, Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation
+        )
+
+    def set_verification_mask_selection(self, index):
+        """Detail-preview mask selection is independent from the grid selector."""
+        self.verification_preview_mask = "physical" if index == 0 else "graphic"
+        self._update_verification_mask_placeholder()
+
+    def _update_verification_mask_placeholder(self):
+        if not hasattr(self, "verification_mask_preview_label"):
+            return
+        mask_name = ("Mask 1 — Physical Card Edge"
+                     if getattr(self, "verification_preview_mask", "physical") == "physical"
+                     else "Mask 2 — Printed Graphic Border")
+        self.verification_mask_preview_label.setPixmap(QPixmap())
+        self.verification_mask_preview_label.setText(
+            f"{mask_name}\\n\\nNOT GENERATED\\n\\n"
+            "This dataset contains contour proposals, not approved segmentation "
+            "ground truth. A validated model-specific mask converter is not "
+            "available yet."
+        )
+
     def show_verification_preview(self, image_path):
-        """Show image with label overlay in verification preview panel"""
+        """Show source annotations beside the honest generated-mask status."""
         try:
             self.selected_verification_image = image_path
             
@@ -1353,14 +1423,14 @@ class TruScoreDatasetFrame(QFrame):
                         f"Quad verification FAILED: {error}\n"
                         "No substitute YOLO boxes displayed."
                     )
-                # Respect the source image aspect ratio in the actual
-                # 390x540 preview widget; stretching can make quads look
-                # displaced even when pixel coordinates are accurate.
+                # Keep native source proportions in the left comparison pane.
                 self.verification_preview_label.setScaledContents(False)
                 self.verification_preview_label.setPixmap(
                     pixmap.scaled(
-                        370, 520, Qt.AspectRatioMode.KeepAspectRatio,
+                        self.verification_preview_label.size(),
+                        Qt.AspectRatioMode.KeepAspectRatio,
                         Qt.TransformationMode.SmoothTransformation))
+                self._update_verification_mask_placeholder()
                 self.verification_info_label.setText(message)
                 return
 
@@ -1569,12 +1639,18 @@ class TruScoreDatasetFrame(QFrame):
                 
                 painter.end()
             
-            # NOW scale the image with accurate labels for display
-            scaled_pixmap = pixmap.scaled(300, 400, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            # Scale source annotations into the left comparison pane.
+            scaled_pixmap = pixmap.scaled(
+                self.verification_preview_label.size(),
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation
+            )
             
             # Update verification preview with ACCURATE labels
             if hasattr(self, 'verification_preview_label'):
+                self.verification_preview_label.setScaledContents(False)
                 self.verification_preview_label.setPixmap(scaled_pixmap)
+                self._update_verification_mask_placeholder()
                 
                 # Update preview info
                 info_text = f"Image: {Path(image_path).name}\n"
@@ -1625,6 +1701,25 @@ class TruScoreDatasetFrame(QFrame):
         
         header_layout.addStretch()
         
+        # One global selector governs every thumbnail.
+        header_layout.addWidget(QLabel("Thumbnail view:"))
+        self.verification_grid_view_combo = QComboBox()
+        self.verification_grid_view_combo.addItems([
+            "Original Annotations",
+            "Mask 1 — Physical Card Edge",
+            "Mask 2 — Printed Graphic Border",
+        ])
+        self.verification_grid_view_combo.model().item(1).setEnabled(False)
+        self.verification_grid_view_combo.model().item(2).setEnabled(False)
+        self.verification_grid_view_combo.setToolTip(
+            "Mask views unlock when approved contour ground truth and a real "
+            "model-specific mask converter are available."
+        )
+        self.verification_grid_view_combo.currentIndexChanged.connect(
+            self.set_verification_grid_view
+        )
+        header_layout.addWidget(self.verification_grid_view_combo)
+
         # Status info
         self.verification_status_label = QLabel("No matches to verify")
         self.verification_status_label.setFont(QFont("Permanent Marker", 12))
@@ -1658,9 +1753,9 @@ class TruScoreDatasetFrame(QFrame):
         print("Verification FlowLayout grid system: Loaded")
 
     def setup_verification_preview_panel(self, layout):
-        """Setup verification preview panel with glassmorphism"""
+        """Setup side-by-side source/mask verification workspace."""
         preview_frame = GlassmorphicPanel(self, accent_color=QColor(TruScoreTheme.QUANTUM_GREEN))
-        preview_frame.setFixedWidth(420)
+        preview_frame.setFixedWidth(700)
         layout.addWidget(preview_frame)
         
         preview_layout = QVBoxLayout(preview_frame)
@@ -1674,30 +1769,65 @@ class TruScoreDatasetFrame(QFrame):
         preview_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         preview_layout.addWidget(preview_title)
         
-        # Preview display area with glassmorphism
-        self.verification_preview_frame = GlassmorphicFrame(accent_color=QColor(TruScoreTheme.QUANTUM_GREEN), border_radius=10)
-        self.verification_preview_frame.setFixedSize(400, 550)
+        # Detail selector is intentionally independent from the grid selector.
+        mask_controls = QHBoxLayout()
+        mask_controls.addWidget(QLabel("Generated mask:"))
+        self.verification_preview_mask_combo = QComboBox()
+        self.verification_preview_mask_combo.addItems([
+            "Mask 1 — Physical Card Edge",
+            "Mask 2 — Printed Graphic Border",
+        ])
+        self.verification_preview_mask_combo.currentIndexChanged.connect(
+            self.set_verification_mask_selection
+        )
+        mask_controls.addWidget(self.verification_preview_mask_combo)
+        preview_layout.addLayout(mask_controls)
+        self.verification_preview_mask = "physical"
+
+        # Side-by-side comparison keeps both images at the same display scale.
+        self.verification_preview_frame = GlassmorphicFrame(
+            accent_color=QColor(TruScoreTheme.QUANTUM_GREEN), border_radius=10
+        )
+        self.verification_preview_frame.setFixedSize(680, 470)
         preview_layout.addWidget(self.verification_preview_frame)
-        
-        preview_display_layout = QVBoxLayout(self.verification_preview_frame)
+        preview_display_layout = QHBoxLayout(self.verification_preview_frame)
         preview_display_layout.setContentsMargins(5, 5, 5, 5)
-        
-        # SPECIAL: Verification preview shows image + label overlay (ENLARGED)
-        self.verification_preview_label = QLabel("Click card to verify match")
-        self.verification_preview_label.setFont(QFont("Permanent Marker", 12))
-        self.verification_preview_label.setStyleSheet(f"""
-            QLabel {{
-                color: {TruScoreTheme.GHOST_WHITE};
-                background-color: {TruScoreTheme.VOID_BLACK};
-                border-radius: 8px;
-                padding: 10px;
-            }}
-        """)
-        self.verification_preview_label.setFixedSize(390, 540)  # Increased from 290x410 to match Images tab
+        preview_display_layout.setSpacing(8)
+
+        source_column = QVBoxLayout()
+        source_title = QLabel("Original Annotations")
+        source_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        source_title.setStyleSheet(f"color: {TruScoreTheme.NEON_CYAN};")
+        source_column.addWidget(source_title)
+        self.verification_preview_label = QLabel("Click a card to inspect")
+        self.verification_preview_label.setFixedSize(325, 425)
         self.verification_preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.verification_preview_label.setScaledContents(True)
-        preview_display_layout.addWidget(self.verification_preview_label)
-        
+        self.verification_preview_label.setScaledContents(False)
+        self.verification_preview_label.setStyleSheet(
+            f"color: {TruScoreTheme.GHOST_WHITE}; "
+            f"background-color: {TruScoreTheme.VOID_BLACK}; border-radius: 8px;"
+        )
+        source_column.addWidget(self.verification_preview_label)
+        preview_display_layout.addLayout(source_column)
+
+        mask_column = QVBoxLayout()
+        mask_title = QLabel("Generated Segmentation Mask")
+        mask_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        mask_title.setStyleSheet(f"color: {TruScoreTheme.NEON_CYAN};")
+        mask_column.addWidget(mask_title)
+        self.verification_mask_preview_label = QLabel()
+        self.verification_mask_preview_label.setFixedSize(325, 425)
+        self.verification_mask_preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.verification_mask_preview_label.setWordWrap(True)
+        self.verification_mask_preview_label.setStyleSheet(
+            f"color: {TruScoreTheme.GHOST_WHITE}; "
+            f"background-color: {TruScoreTheme.VOID_BLACK}; border-radius: 8px; "
+            "padding: 12px;"
+        )
+        mask_column.addWidget(self.verification_mask_preview_label)
+        preview_display_layout.addLayout(mask_column)
+        self._update_verification_mask_placeholder()
+
         # Verification info
         self.verification_info_label = QLabel("No verification selected")
         self.verification_info_label.setFont(QFont("Permanent Marker", 10))
