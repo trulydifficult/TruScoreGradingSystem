@@ -22,10 +22,13 @@ Integrity also passed (workflow runs 48720715659, 48720715692,
 review/export acceptance and real-corpus export are pending.
 
 Remaining gates: Verification-tab display/inspection of generated masks,
-integration of the new deterministic physical-card-grouped split utility
-with Dataset Studio/Phoenix, and a dedicated high-resolution RGB
-multi-label dual-contour trainer. The existing U-Net is not a substitute: it
-expects six-channel RGB+normal input and one grayscale mask. See ADR 0024.
+a concrete dual-contour Phoenix trainer and queue execution, and real-corpus
+acceptance. The exporter now writes a dataset contract and, when at least
+three valid physical-card IDs are available, a deterministic grouped
+train/validation/test split manifest. It deliberately keeps
+training_ready=false until a compatible trainer is registered. The existing
+U-Net is not a substitute: it expects six-channel RGB+normal input and one
+grayscale mask. See ADR 0024.
 
 ## 2026-12-11 — Completed-batch review navigation correction (PR #6)
 
