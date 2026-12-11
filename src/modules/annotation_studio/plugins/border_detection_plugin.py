@@ -1637,7 +1637,7 @@ class BorderDetectionSettingsWidget(QWidget):
         if image_x < 0 or image_y < 0:
             return False
         grab_dx, grab_dy = getattr(self, "_drag_grab_offset", (0.0, 0.0))
-        if self.dragging_dense_vertex is not None:
+        if getattr(self, "dragging_dense_vertex", None) is not None:
             path = getattr(self, "dense_paths", {}).get(self.selected_annotation.class_id)
             if path is None:
                 return False
@@ -1725,7 +1725,7 @@ class BorderDetectionSettingsWidget(QWidget):
         was_dragging = (self.dragging_corner is not None or
                        self.dragging_side is not None or
                        self.dragging_border or
-                       self.dragging_dense_vertex is not None)
+                       getattr(self, "dragging_dense_vertex", None) is not None)
         
         # Commit the last drag position and clear state regardless of
         # whether release occurred inside the image bounds.
