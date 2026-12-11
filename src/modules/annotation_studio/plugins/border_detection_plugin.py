@@ -582,7 +582,7 @@ class BorderDetectionSettingsWidget(QWidget):
                 tuple(sorted(
                     (class_id, len(path.vertices))
                     for class_id, path in getattr(self, "dense_paths", {}).items()
-                ))),
+                )),
                 getattr(self, "annotation_version", 0),
             )
             if diagnostic_signature != getattr(self, "_last_dense_overlay_signature", None):
