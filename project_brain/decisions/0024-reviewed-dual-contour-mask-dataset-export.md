@@ -65,12 +65,15 @@ operator-reviewed corpus export remain pending.
 
 A newly confirmed requirement for safe splitting: derive identity only from
 the operator-confirmed exact six-digit `_a`/`_b` filename convention. The
-strict parser and sidecar/export checks are implemented. Legacy/nonmatching
-names may still be annotated/exported but have no derived ID and must be
-rejected by the future splitter unless explicitly identified. Never use
-image-level random splitting. Verification-tab mask display, grouped
-splitting, the real high-resolution RGB trainer and held-out boundary metrics
-remain pending.
+strict parser and sidecar/export checks are implemented. A deterministic
+physical-card split utility now assigns whole six-digit card groups to
+train/validation/test, permits front-only cards, rejects missing/conflicting
+identity, duplicate sides and fewer than three distinct cards, and is
+independent of input row order. Annotation Integrity CI passed 177 tests at
+PR #6 head `8c0433dfb0218a2596308c482619ce6da44e652a`. The split utility is
+not yet wired into Dataset Studio/Phoenix. Verification-tab mask display,
+split-manifest integration, the dedicated high-resolution RGB two-output
+trainer and held-out boundary metrics remain pending.
 
 ## Physical-card identity follow-up
 
