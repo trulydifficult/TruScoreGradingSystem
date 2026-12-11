@@ -85,8 +85,10 @@ def test_canvas_click_and_drag_use_independent_dense_path_operations():
 
 def test_dense_sidecar_is_hash_bound_immutable_and_never_training_ready():
     methods = _widget_methods()
-    save_source = ast.get_source_segment(PLUGIN.read_text(encoding="utf-8"), methods["save_dense_contours"])
+    save_source = ast.get_source_segment(PLUGIN.read_text(encoding="utf-8"), methods["_write_dense_contour_sidecar"])
+    wrapper_source = ast.get_source_segment(PLUGIN.read_text(encoding="utf-8"), methods["save_dense_contours"])
     assert "get_review_candidate" in save_source
+    assert "auto_create_training_labels(save_dense=False)" in wrapper_source
     assert "validate_dual_contour_record" in save_source
     assert "image_sha256" in save_source
     assert "segmentation_ground_truth" in save_source
@@ -281,3 +283,86 @@ def test_border_detection_logging_is_file_only_and_never_prints_to_app_cli():
             STUDIO.read_text(encoding="utf-8"), studio_methods[method_name]
         )
         assert "self.logger = self.diagnostics_logger" in source
+
+
+
+def _studio_methods():
+    tree = ast.parse(STUDIO.read_text(encoding="utf-8"))
+    studio = next(
+        node for node in tree.body
+        if isinstance(node, ast.ClassDef) and node.name == "ModularAnnotationStudio"
+    )
+    return {
+        node.name: node
+        for node in studio.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    }
+
+
+def _plugin_methods():
+    tree = ast.parse(PLUGIN.read_text(encoding="utf-8"))
+    plugin = next(
+        node for node in tree.body
+        if isinstance(node, ast.ClassDef) and node.name == "BorderDetectionPlugin"
+    )
+    return {
+        node.name: node
+        for node in plugin.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    }
+
+
+def test_space_export_persists_dense_contours_before_returning_success():
+    methods = _widget_methods()
+    source = ast.get_source_segment(
+        PLUGIN.read_text(encoding="utf-8"), methods["auto_create_training_labels"]
+    )
+    assert "self._sync_dense_paths_from_quad_edits()" in source
+    assert "if save_dense:" in source
+    assert "self._write_dense_contour_sidecar(notify=False)" in source
+    assert source.index("os.replace(temp, output)") < source.index("_write_dense_contour_sidecar")
+
+
+def test_save_dense_contours_exports_without_advancing_the_card():
+    methods = _widget_methods()
+    source = ast.get_source_segment(
+        PLUGIN.read_text(encoding="utf-8"), methods["save_dense_contours"]
+    )
+    assert "auto_create_training_labels(save_dense=False)" in source
+    assert "_write_dense_contour_sidecar(notify=True)" in source
+
+
+def test_saved_quad_and_dense_sidecar_restore_before_auto_yolo_is_queued():
+    methods = _plugin_methods()
+    on_change = ast.get_source_segment(
+        PLUGIN.read_text(encoding="utf-8"), methods["on_image_changed"]
+    )
+    restore = ast.get_source_segment(
+        PLUGIN.read_text(encoding="utf-8"), methods["_restore_saved_card_annotations"]
+    )
+    assert on_change.index("_restore_saved_card_annotations") < on_change.index("QTimer.singleShot")
+    assert "load_existing_labels" in restore
+    assert "load_dual_contour_record" in restore
+    assert "source_image_sha256" in restore
+    assert "image_sha256" in restore
+    assert "widget.dense_paths = paths" in restore
+
+
+def test_studio_magnifier_draws_the_active_dense_contour_geometry():
+    methods = _studio_methods()
+    source = ast.get_source_segment(
+        STUDIO.read_text(encoding="utf-8"), methods["draw_borders_on_magnifier"]
+    )
+    assert 'getattr(widget, "dense_edit_mode", "off") != "off"' in source
+    assert 'getattr(widget, "dense_paths", {})' in source
+    assert "dense_path.vertices" in source
+
+
+def test_dense_geometry_edits_mark_the_sidecar_dirty():
+    methods = _widget_methods()
+    drag = ast.get_source_segment(PLUGIN.read_text(encoding="utf-8"), methods["handle_drag"])
+    click = ast.get_source_segment(PLUGIN.read_text(encoding="utf-8"), methods["on_canvas_click"])
+    sync = ast.get_source_segment(PLUGIN.read_text(encoding="utf-8"), methods["_sync_dense_paths_from_quad_edits"])
+    assert "self._dense_paths_dirty = True" in drag
+    assert click.count("self._dense_paths_dirty = True") >= 2
+    assert "self._dense_paths_dirty = True" in sync
