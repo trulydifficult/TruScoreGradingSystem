@@ -2171,4 +2171,7 @@ face/rotation metadata, simple path geometry and nested outer/graphic
 relationship. It always leaves training readiness and segmentation GT
 false pending separate review attestation and model-specific conversion.
 No current quad proposal, YOLO label, image or checkpoint was modified.
-CI pending.
+Head `391c0dad3a3eda51f7c5e1deabd7f93cdf896f97` passed Dataset Integrity 48688001419 (70 tests) and Project
+Memory Integrity 48688001625. The first attempts caught a sparse-checkout
+omission and a case-sensitive test assertion; both were corrected before
+the passing run.
