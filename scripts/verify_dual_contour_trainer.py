@@ -45,17 +45,17 @@ def main() -> int:
         mask_records = []
         for index in range(1, 4):
             filename = f"{index:06d}_a.jpg"
-            image = Image.new("RGB", (64, 64), (24 + index * 12, 48, 96))
+            image = Image.new("RGB", (70, 66), (24 + index * 12, 48, 96))
             draw = ImageDraw.Draw(image)
-            draw.rectangle((5, 5, 58, 58), outline=(230, 220, 180), width=2)
+            draw.rectangle((5, 5, 64, 60), outline=(230, 220, 180), width=2)
             draw.rectangle((15, 15, 48, 48), fill=(80, 110 + index * 8, 150))
             image_path = dataset / "images" / filename
             image.save(image_path, quality=95)
             digest = hashlib.sha256(image_path.read_bytes()).hexdigest()
 
-            outer = Image.new("L", (64, 64), 0)
+            outer = Image.new("L", (70, 66), 0)
             ImageDraw.Draw(outer).polygon(
-                [(5, 5), (58, 5), (58, 58), (5, 58)], fill=255
+                [(5, 5), (64, 5), (64, 60), (5, 60)], fill=255
             )
             graphic = Image.new("L", (64, 64), 0)
             ImageDraw.Draw(graphic).polygon(
@@ -70,8 +70,8 @@ def main() -> int:
             image_records.append({
                 "id": image_id,
                 "file_name": f"images/{filename}",
-                "width": 64,
-                "height": 64,
+                "width": 70,
+                "height": 66,
                 "sha256": digest,
                 "physical_card_id": f"{index:06d}",
                 "face": "front",
