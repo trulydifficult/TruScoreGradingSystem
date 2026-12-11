@@ -9,9 +9,11 @@ coverage added. The shared review registry preflights complete dense sidecars an
 receipts to both sidecar and exported image bytes. The generic Annotation
 Studio review dialog can record those receipts. Dataset Studio now exposes
 an Export Reviewed Dual-Contour Masks action backed by the native-resolution
-PNG/COCO exporter. Current PR #6 CI passed 162 Annotation Integrity tests
-plus Dataset Integrity, Phoenix Dataset Handoff and Project Memory Integrity.
-Native Qt acceptance and real-corpus export remain pending.
+PNG/COCO exporter. PR #6 now includes the grouped split, RGB dual-contour U-Net trainer,
+and explicit Dataset Studio -> Phoenix pending queue publication. The trainer
+uses 3 RGB channels, two independent masks, 512px patches, grouped splits,
+separate Dice/IoU metrics and atomic resumable checkpoints. Native queue launch,
+real-corpus training, held-out test evaluation and Qt acceptance remain pending.
 
 ## 2026-12-11 — Batch-completion review navigation correction (PR #6)
 
