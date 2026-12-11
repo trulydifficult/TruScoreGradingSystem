@@ -173,23 +173,9 @@ def convert_dual_quad_to_contour_v1(label_path, image_path, output_dir):
 
     # A previously prepared/manual dense sidecar is authoritative. Never
     # replace it merely because a source quad was imported again.
-    matching = []
-    for candidate in sorted(output_root.glob("*.json")):
-        try:
-            existing = json.loads(candidate.read_text(encoding="utf-8"))
-            if existing.get("schema") != "dual_contour_v1" or existing.get("image_file") != image.name:
-                continue
-            load_dual_contour_record(candidate, image)
-        except (OSError, ValueError, TypeError, json.JSONDecodeError):
-            continue
-        matching.append(candidate)
-    if len(matching) > 1:
-        raise DualQuadDatasetError(
-            f"Multiple valid dual_contour_v1 sidecars already match {image.name}; "
-            "resolve the existing revisions in Verification before importing again"
-        )
-    if matching:
-        return {"status": "existing", "path": matching[0], "image": image}
+    existing_sidecar = find_dual_contour_for_image(image, output_root)
+    if existing_sidecar is not None:
+        return {"status": "existing", "path": existing_sidecar, "image": image}
 
     def component(name, class_id, vertices, reviewed):
         points = [[float(x), float(y)] for x, y in vertices]
@@ -255,8 +241,36 @@ def convert_dual_quad_to_contour_v1(label_path, image_path, output_dir):
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
+    _remember_dual_contour_sidecar(image.name, output, output_root)
     return {"status": status, "path": output, "image": image}
 
+
+
+_DUAL_CONTOUR_INDEX_CACHE = {}
+
+
+def _dual_contour_index(root):
+    """Cache sidecar filename indexing; validation remains image-specific."""
+    directory = Path(root)
+    if not directory.is_dir():
+        return {}
+    modified = directory.stat().st_mtime_ns
+    key = str(directory.resolve())
+    cached = _DUAL_CONTOUR_INDEX_CACHE.get(key)
+    if cached is not None and cached["modified"] == modified:
+        return cached["items"]
+    items = {}
+    for candidate in sorted(directory.glob("*.json")):
+        try:
+            record = json.loads(candidate.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            continue
+        if (isinstance(record, dict)
+                and record.get("schema") == "dual_contour_v1"
+                and isinstance(record.get("image_file"), str)):
+            items.setdefault(record["image_file"], []).append(candidate)
+    _DUAL_CONTOUR_INDEX_CACHE[key] = {"modified": modified, "items": items}
+    return items
 
 
 def find_dual_contour_for_image(image_path, sidecar_dir):
@@ -264,15 +278,12 @@ def find_dual_contour_for_image(image_path, sidecar_dir):
     from .dual_contour_ground_truth import load_dual_contour_record
 
     image = Path(image_path)
-    root = Path(sidecar_dir)
+    candidates = _dual_contour_index(sidecar_dir).get(image.name, [])
     matches = []
-    for candidate in sorted(root.glob("*.json")) if root.is_dir() else ():
+    for candidate in candidates:
         try:
-            record = json.loads(candidate.read_text(encoding="utf-8"))
-            if record.get("schema") != "dual_contour_v1" or record.get("image_file") != image.name:
-                continue
             load_dual_contour_record(candidate, image)
-        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        except (OSError, ValueError, TypeError):
             continue
         matches.append(candidate)
     if len(matches) > 1:
@@ -280,3 +291,17 @@ def find_dual_contour_for_image(image_path, sidecar_dir):
             f"Multiple valid dual_contour_v1 sidecars match {image.name}"
         )
     return matches[0] if matches else None
+
+
+def _remember_dual_contour_sidecar(image_name, sidecar, sidecar_dir):
+    """Keep the in-process index current after this module atomically writes."""
+    directory = Path(sidecar_dir)
+    if not directory.is_dir():
+        return
+    key = str(directory.resolve())
+    cached = _DUAL_CONTOUR_INDEX_CACHE.get(key)
+    if cached is None:
+        return
+    items = cached["items"]
+    items.setdefault(image_name, []).append(Path(sidecar))
+    cached["modified"] = directory.stat().st_mtime_ns
