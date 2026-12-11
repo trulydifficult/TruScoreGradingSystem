@@ -1,13 +1,14 @@
 
 
-**PR #6 active workflow:** Labels import prepares missing `dual_contour_v1`
-sidecars from saved quads without changing source files. Verification displays
-the prepared contours and creates explicit SHA-bound review receipts only
-after the operator confirms both borders. Conversion preserves four vertices
-exactly; it does not infer curved edges or pixel detail. Export/Analysis
-remains the native-resolution mask-export stage. See ADR 0025. All five CI
-workflows passed at head `2f0795b` (Dataset Integrity: 83 tests). Native Qt
-acceptance and the operator's real-corpus conversion remain pending.
+**PR #6 active workflow:** Labels now has two separate confirmed actions:
+convert imported quad labels to dense sidecars, then generate native-resolution
+outer/graphic preview masks. Import and pipeline/project selection never start
+either operation. Verification displays original contours and saved preview
+masks; previews do not create review receipts or training-ready ground truth.
+Final Export/Analysis still requires explicit SHA-bound review. See ADR 0026.
+At head `9c48f3b`, Dataset Integrity, Annotation Integrity, Phoenix Dataset
+Handoff and Project Memory Integrity passed; Phoenix Foundation was pending
+at last check. Native Qt acceptance and real-corpus processing remain pending.
 RGB/two-mask training and Phoenix queue work remain separate from
 photometric-stereo training.
 
@@ -97,7 +98,7 @@ The earlier data commit `20b5df6` includes card094 (1571×2174, 0°) with two fi
 2. Gate 1 of the dense contour contract is implemented on `feature/dual-contour-ground-truth-contract`: read-only `dual_contour_v1` schema validator and deterministic tests for native-pixel provenance, ordered dense paths, semantic corners/side arcs, partial/unavailable/ambiguous states, self-intersection, nesting and non-self-certified training state. See ADR 0021. PR #4 is open draft; head `391c0dad3a3eda51f7c5e1deabd7f93cdf896f97` passed Dataset Integrity 48688001419 (70 tests) and Project Memory Integrity 48688001625.
 3. Gate 2a is implemented on `feature/annotation-dense-contour-editor`: Qt-independent `EditableContourPath` supports safe insertion, movement and removal of intermediate vertices while preserving semantic corners and side arcs; invalid edits roll back and any successful edit clears human review. See ADR 0022. PR #5 is open draft; latest head `e299ac589a82755cc78706965f1a0c11bc7ea0c8` passed Dataset Integrity 48688776939 (78 tests) and Project Memory Integrity 48688776999.
 4. Gate 2b includes the dense canvas, immutable sidecars, redraw/insertion correction and SHA-bound review preflight for complete `dual_contour_v1` records. The receipt binds exact sidecar and exported-image bytes; partial/unavailable contours are rejected. Focused tests and workflow integration are added; CI and native Qt acceptance remain pending. PR #6 remains draft; see ADR 0023.
-5. Complete the Dataset Studio mask workflow: add actual generated-mask display/inspection to the Verification workspace and perform native Qt acceptance of review receipt creation and mask export. The Export/Analysis action is already wired; do not duplicate it.
+5. Native Qt acceptance of ADR 0026: verify the two separate confirmation prompts and cancel paths, conversion-before-mask gating, saved masks in both grid modes and the independent detail preview. Then run the two explicit operations on the operator's real corpus and inspect counts/logs before review. Final Export/Analysis remains review-receipt gated.
 6. Strict physical-card identity parsing and deterministic train/validation/test grouped assignment are implemented on PR #6. The reviewed dual-contour exporter now persists split_manifest.json when at least three distinct six-digit card IDs are present and writes dataset_contract.json describing RGB input, two independent mask targets, physical-card grouping, and split readiness. Missing/conflicting IDs or too few cards are recorded as a blocking reason; no split is fabricated.
 7. Build and register a dedicated RGB dual-contour segmentation trainer, then connect the completed export to Phoenix's pending queue. Do not route this dataset to the existing U-Net unchanged: it expects RGB+normal (six input channels), one grayscale mask and an image-level split. Do not route this dataset to the existing U-Net unchanged: it expects RGB+normal (six input channels), one grayscale mask and performs an image-level 80/20 split. The required model needs RGB input and two independent contour outputs. Validate on real reviewed data and held-out boundary/station metrics. Audit 24-station geometry after source and historical review.
 
