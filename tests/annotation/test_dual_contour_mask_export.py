@@ -150,6 +150,13 @@ def test_dataset_export_publishes_images_coco_instances_and_two_png_masks(tmp_pa
     assert result["mask_count"] == 2
     assert result["segmentation_ground_truth"] is True
     assert result["training_ready"] is False
+    assert result["split_ready"] is False
+    assert (output / "dataset_contract.json").is_file()
+    contract = json.loads((output / "dataset_contract.json").read_text(encoding="utf-8"))
+    assert contract["task"] == "semantic_segmentation"
+    assert contract["input"]["channels"] == 3
+    assert contract["targets"]["channels"] == 2
+    assert contract["split_ready"] is False
     assert (output / "images" / source_image.name).read_bytes() == source_image.read_bytes()
 
     coco = json.loads((output / "annotations.json").read_text(encoding="utf-8"))
@@ -244,3 +251,31 @@ def test_export_rejects_filename_identity_conflicting_with_sidecar(tmp_path):
     )
     with pytest.raises(DualContourMaskExportError, match="physical_card_id conflicts"):
         build_reviewed_dual_contour_instances(candidate, receipt)
+
+
+
+def test_dataset_export_persists_grouped_split_for_three_physical_cards(tmp_path):
+    items = []
+    for card_id in ("000001", "000002", "000003"):
+        candidate, receipt, _, _ = _reviewed_candidate(
+            tmp_path / card_id,
+            image_name=f"{card_id}_a.jpg",
+            physical_card_id=None,
+        )
+        items.append({"candidate": candidate, "review_record": receipt})
+
+    output = tmp_path / "split-ready-dataset"
+    result = export_reviewed_dual_contour_dataset(items, output)
+
+    assert result["split_ready"] is True
+    assert result["split_block_reason"] is None
+    split = json.loads((output / "split_manifest.json").read_text(encoding="utf-8"))
+    assert split["physical_card_count"] == 3
+    assert split["image_count"] == 3
+    assert {split["image_assignments"][str(i)] for i in (1, 2, 3)} == {
+        "train", "validation", "test"
+    }
+    contract = json.loads((output / "dataset_contract.json").read_text(encoding="utf-8"))
+    assert contract["split_manifest"] == "split_manifest.json"
+    assert contract["split_ready"] is True
+    assert contract["training_ready"] is False
