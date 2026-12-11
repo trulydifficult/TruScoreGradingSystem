@@ -49,6 +49,10 @@ from shared.dataset_tools.border_quad import (
     nearest_corner, nearest_side_handle, quad_contains,
     moved_corner, moved_side, moved_quad, quad_inside_image,
 )
+from shared.dataset_tools.dual_contour_editor import EditableContourPath
+from shared.dataset_tools.dual_contour_ground_truth import (
+    validate_dual_contour_record, DualContourError,
+)
 
 # Import base plugin interface
 try:
@@ -332,6 +336,8 @@ class BorderDetectionSettingsWidget(QWidget):
         self.current_image = None
         self.current_image_path = None
         self.annotations = []  # List of BorderAnnotation objects
+        self.dense_paths: Dict[int, EditableContourPath] = {}
+        self.dense_edit_mode = "off"
         self.selected_annotation = None
         self.rotation_angle = 0.0
         self.zoom_level = 1.0
@@ -340,6 +346,7 @@ class BorderDetectionSettingsWidget(QWidget):
         self.dragging_corner = None
         self.dragging_side = None
         self.dragging_border = False
+        self.dragging_dense_vertex = None
         self.last_mouse_x = 0
         self.last_mouse_y = 0
         self.mouse_pressed = False
@@ -948,6 +955,7 @@ class BorderDetectionSettingsWidget(QWidget):
         self.create_plugin_header(sections)
         self.create_model_section(sections)
         self.create_detection_section(sections)
+        self.create_dense_contour_section(sections)
         self.create_export_section(sections)
         self.create_action_buttons(sections)
         self.create_status_section(sections)
@@ -1108,6 +1116,98 @@ class BorderDetectionSettingsWidget(QWidget):
         controls.addWidget(self.clear_btn, 1, 1)
         detection_layout.addLayout(controls)
         layout.addWidget(detection_group)
+
+    def create_dense_contour_section(self, layout):
+        """Explicit editing controls for the independent dense source contours."""
+        group = QGroupBox("Dense Contour Editing")
+        group.setStyleSheet(f"""
+            QGroupBox {{ color: {TruScoreTheme.NEON_CYAN}; font-weight: bold;
+                border: 1px solid {TruScoreTheme.NEON_CYAN}; border-radius: 5px;
+                margin: 2px; padding-top: 10px; font-size: 10px; }}
+        """)
+        controls = QVBoxLayout(group)
+        mode_row = QHBoxLayout()
+        mode_row.addWidget(QLabel("Edit mode:"))
+        self.dense_edit_mode_combo = QComboBox()
+        self.dense_edit_mode_combo.addItems([
+            "Off — Original Quad", "Insert Vertex", "Move Vertex", "Remove Vertex",
+        ])
+        self.dense_edit_mode_combo.currentTextChanged.connect(self.set_dense_edit_mode)
+        mode_row.addWidget(self.dense_edit_mode_combo, 1)
+        controls.addLayout(mode_row)
+
+        face_row = QHBoxLayout()
+        face_row.addWidget(QLabel("Card face:"))
+        self.dense_face_combo = QComboBox()
+        self.dense_face_combo.addItem("Front", "front")
+        self.dense_face_combo.addItem("Back", "back")
+        self.dense_face_combo.addItem("Unknown", "unknown")
+        self.dense_face_combo.setCurrentIndex(0)
+        face_row.addWidget(self.dense_face_combo, 1)
+        controls.addLayout(face_row)
+
+        self.dense_contour_status = QLabel(
+            "Dense paths are separate from the original quad proposals."
+        )
+        self.dense_contour_status.setWordWrap(True)
+        self.dense_contour_status.setStyleSheet(
+            f"color: {TruScoreTheme.GHOST_WHITE}; background: transparent;"
+        )
+        controls.addWidget(self.dense_contour_status)
+
+        self.save_dense_contours_btn = TruScoreButton(
+            "Save Dense Contours", style_type="secondary"
+        )
+        self.save_dense_contours_btn.setFixedHeight(27)
+        self.save_dense_contours_btn.clicked.connect(self.save_dense_contours)
+        controls.addWidget(self.save_dense_contours_btn)
+        layout.addWidget(group)
+
+    def set_dense_edit_mode(self, text: str):
+        modes = {
+            "Off — Original Quad": "off",
+            "Insert Vertex": "insert",
+            "Move Vertex": "move",
+            "Remove Vertex": "remove",
+        }
+        self.dense_edit_mode = modes.get(text, "off")
+        if self.dense_edit_mode == "off":
+            message = "Original quad editing is active; dense paths are preserved separately."
+        else:
+            message = (
+                "Dense contour mode: click an edge to insert, drag a point to move, "
+                "or click an intermediate point to remove. Semantic corners are protected."
+            )
+        if hasattr(self, "dense_contour_status"):
+            self.dense_contour_status.setText(message)
+        self.update_visualization()
+
+    def initialize_dense_paths(self):
+        """Create independent editable paths from current quad proposals."""
+        self.dense_paths = {}
+        if self.current_image is None:
+            return
+        height, width = self.current_image.shape[:2]
+        for annotation in self.annotations:
+            if annotation.class_id not in (0, 1) or not getattr(annotation, "vertices", None):
+                continue
+            name = "outer_border" if annotation.class_id == 0 else "graphic_border"
+            self.dense_paths[annotation.class_id] = EditableContourPath.from_quad(
+                annotation.vertices, width, height, name, annotation.class_id
+            )
+        if hasattr(self, "dense_contour_status"):
+            self.dense_contour_status.setText(
+                f"Initialized {len(self.dense_paths)} independent dense contour paths from quad proposals. "
+                "They remain unreviewed."
+            )
+
+    def draw_dense_vertex_handles(self, image, path: EditableContourPath, color, selected: bool):
+        for index, (x, y) in enumerate(path.vertices):
+            is_corner = index in path.corners.values()
+            radius = 7 if is_corner else 4
+            center = (round(x), round(y))
+            cv2.circle(image, center, radius, (255, 255, 255), -1)
+            cv2.circle(image, center, radius, color, 2 if is_corner else 1)
 
     def create_export_section(self, layout):
         """Export and batch processing controls"""
