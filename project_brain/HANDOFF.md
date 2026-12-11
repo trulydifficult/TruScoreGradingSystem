@@ -2066,3 +2066,23 @@ At the time this entry was written, CI and operator GUI acceptance were
 still pending. Record actual outcomes in the follow-up entry; do not label
 the subsystem fully verified based only on source changes or CI.
 See [ADR 0019](decisions/0019-annotation-shared-image-export.md).
+
+
+## 2026-12-10 — Dataset Studio Verification workspace implementation
+
+The operator confirmed the repaired Annotation Studio shared-image branch
+was pulled. Continued on a separate feature branch,
+`feature/dataset-studio-verification-views`, based on PR #2 head
+`af9c3e2ea4694e3dbf3c64d74271cf2264b6803d`.
+
+Extended the existing Dataset Studio Verification tab with a single global
+thumbnail selector. Original Annotations draws the saved outer and graphic
+quads; Mask 1 and Mask 2 grid options are present but disabled until actual
+approved mask targets exist. The detail preview is wider and side-by-side,
+with an independent Mask 1/2 selector and an explicit NOT GENERATED pane.
+The source annotations and generated targets are never conflated.
+
+Added source-level regression assertions. At this handoff point, CI and
+native Qt GUI acceptance are pending. No mask conversion, model/trainer
+implementation, Phoenix handoff, dataset mutation or local filesystem
+operation was performed. See ADR 0020.
