@@ -377,3 +377,17 @@ Latest contour-legibility/cell-fit source and regression-test head
 
 The updated display-scale stroke and thumbnail sizing still require operator
 visual retest in native Qt.
+
+
+### Dataset Studio verification visual tuning — 2026-12-10
+
+Latest operator screenshot confirmed labels and source contours display, but
+showed too much inter-cell spacing, too much internal cell padding, and
+contour strokes still too heavy. Latest patch:
+- Verification FlowLayout spacing set to 0; adjacent cells may touch.
+- Thumbnail image width set to the 57px usable interior of a 65px cell
+  (frame and layout margins accounted for); image height restored to 81px.
+- Preserve cyan/magenta, reduce visible stroke to 1.0px grid and 1.25px
+  preview; dark under-stroke reduced to a subtle display-equivalent 0.35px.
+- No source images, labels, or annotation coordinates changed.
+CI and operator retest pending.
