@@ -342,3 +342,94 @@ def export_reviewed_dual_contour_dataset(items, output_dir: str | Path) -> dict:
             lock_path.unlink()
         except FileNotFoundError:
             pass
+
+
+def discover_reviewed_dual_contour_items(
+    images, annotation_root: str | Path
+) -> list[dict]:
+    """Resolve one unambiguous current reviewed sidecar for every input image.
+
+    Sidecars are indexed by their recorded exact exported image filename.
+    The matching receipt name is derived from the sidecar's full content hash,
+    matching Annotation Studio's immutable review-receipt storage convention.
+    If more than one valid reviewed revision exists for an image, selection is
+    deliberately refused rather than guessing which geometry the operator
+    intended to train on.
+    """
+    image_paths = [Path(value).resolve(strict=True) for value in images]
+    if not image_paths:
+        raise DualContourMaskExportError("No images were supplied for review discovery")
+    root = Path(annotation_root).expanduser().resolve()
+    sidecar_dir = root / "dual_contour_ground_truth"
+    review_dir = root / "annotation_reviews" / "dual_contour_v1"
+    if not sidecar_dir.is_dir():
+        raise DualContourMaskExportError(
+            f"Dense contour sidecar directory is missing: {sidecar_dir}"
+        )
+
+    by_image_name = {}
+    for sidecar in sorted(sidecar_dir.glob("*.json")):
+        try:
+            record = json.loads(sidecar.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            continue
+        if (isinstance(record, dict)
+                and record.get("schema") == "dual_contour_v1"
+                and isinstance(record.get("image_file"), str)):
+            by_image_name.setdefault(record["image_file"], []).append(sidecar)
+
+    seen_names = set()
+    resolved_items = []
+    for image in image_paths:
+        name_key = image.name.casefold()
+        if name_key in seen_names:
+            raise DualContourMaskExportError(
+                f"Duplicate input image filename: {image.name}"
+            )
+        seen_names.add(name_key)
+        sidecars = by_image_name.get(image.name, [])
+        if not sidecars:
+            raise DualContourMaskExportError(
+                f"No dual_contour_v1 sidecar matches exact image filename: {image.name}"
+            )
+
+        approved = []
+        rejected = []
+        for sidecar in sidecars:
+            annotation_digest = hashlib.sha256(sidecar.read_bytes()).hexdigest()
+            receipt_path = review_dir / (
+                sidecar.stem + "." + annotation_digest[:16] + ".review.json"
+            )
+            if not receipt_path.is_file():
+                rejected.append(f"{sidecar.name}: no matching review receipt")
+                continue
+            candidate = {
+                "kind": "dual_contour_v1",
+                "annotation_path": str(sidecar),
+                "image_path": str(image),
+            }
+            try:
+                receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+                validate_attestation(receipt, candidate)
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError,
+                    AnnotationReviewError, DualContourError, ValueError) as exc:
+                rejected.append(f"{sidecar.name}: {exc}")
+                continue
+            approved.append({
+                "candidate": candidate,
+                "review_record": receipt,
+            })
+
+        if len(approved) != 1:
+            if len(approved) > 1:
+                raise DualContourMaskExportError(
+                    f"Multiple reviewed sidecar revisions match {image.name}; "
+                    "select one explicitly before export"
+                )
+            detail = "; ".join(rejected) if rejected else "no valid review receipt"
+            raise DualContourMaskExportError(
+                f"No current reviewed dense contour is available for {image.name}: {detail}"
+            )
+        resolved_items.append(approved[0])
+
+    return resolved_items
