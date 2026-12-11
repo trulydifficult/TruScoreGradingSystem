@@ -91,3 +91,34 @@ included in a future leakage-safe split until identity is supplied. The
 splitter must group by the six-digit physical-card ID, keep any available
 front/back pair together, and reject unknown IDs rather than splitting by
 image. Existing scans are not renamed or modified.
+
+
+## 2026-12-11 — RGB dual-contour Phoenix trainer and queue handoff
+
+PR #6 now has a dedicated `DualContourUNetTrainer`, registered only for the
+exact `dual_contour_segmentation` dataset type plus model key
+`dual_contour_unet`. It does not route through the existing photometric
+surface-defect U-Net. The new adapter consumes three-channel RGB and two
+independent binary masks with BCE-with-logits loss. It requires the persisted
+`truscore_physical_card_split_v1` manifest and does not generate a random
+image split. Source images and masks remain native resolution; the initial
+training sampler uses 512x512 patches. Validation reports separate outer and
+graphic Dice/IoU plus their means. Checkpoints are written atomically and
+contain the shared resumable trainer state.
+
+Dataset Studio exposes an explicit queue action after a split-ready export.
+It copies the complete export into a staging directory under Phoenix
+`pending/`, writes `dataset_config.json` with the exact model key and
+conservative training defaults, then atomically renames the directory into
+pending. The original export is not moved or modified. Phoenix now forwards
+the queue model key and saved training defaults to the trainer factory.
+The dataset contract marks a split-ready dataset training-ready because the
+matching trainer is now registered; queue publication still requires the
+operator's explicit action.
+
+This is implementation evidence, not a completed training result. Remaining
+acceptance includes running the queue on the operator's Arch/ROCm machine,
+training on reviewed real cards, evaluating the held-out test split, and
+verifying exported masks visually in Dataset Studio. Photometric stereo
+remains a distinct future multimodal task and is not silently mixed into this
+RGB-only model.
