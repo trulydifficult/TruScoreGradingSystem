@@ -61,7 +61,7 @@ def build_physical_card_split(
                 f"Image {image_id} has no valid six-digit physical_card_id"
             )
         face = image.get("face")
-        if face not in {"front", "back"}:
+        if not isinstance(face, str) or face not in {"front", "back"}:
             raise DualContourSplitError(
                 f"Image {image_id} must identify its face as front or back"
             )
