@@ -15,6 +15,7 @@ from shared.dataset_tools.annotation_review import save_attestation  # noqa: E40
 from shared.dataset_tools.dual_contour_mask_export import (  # noqa: E402
     DualContourMaskExportError,
     build_reviewed_dual_contour_instances,
+    export_reviewed_dual_contour_dataset,
 )
 
 
@@ -133,3 +134,62 @@ def test_mask_export_preserves_independent_coco_polygon_geometry(tmp_path):
         {"id": 1, "name": "outer_border", "supercategory": "card_border"},
         {"id": 2, "name": "graphic_border", "supercategory": "card_border"},
     ]
+
+
+def test_dataset_export_publishes_images_coco_instances_and_two_png_masks(tmp_path):
+    candidate, receipt, _, source_image = _reviewed_candidate(tmp_path)
+    output = tmp_path / "published-dual-contour-dataset"
+    result = export_reviewed_dual_contour_dataset(
+        [{"candidate": candidate, "review_record": receipt}], output
+    )
+
+    assert result["image_count"] == 1
+    assert result["annotation_count"] == 2
+    assert result["mask_count"] == 2
+    assert result["segmentation_ground_truth"] is True
+    assert result["training_ready"] is False
+    assert (output / "images" / source_image.name).read_bytes() == source_image.read_bytes()
+
+    coco = json.loads((output / "annotations.json").read_text(encoding="utf-8"))
+    assert coco["info"]["segmentation_ground_truth"] is True
+    assert coco["info"]["training_ready"] is False
+    assert coco["images"][0]["file_name"] == "images/card-front.jpg"
+    assert [item["category_id"] for item in coco["annotations"]] == [1, 2]
+    assert all(item["segmentation"] for item in coco["annotations"])
+
+    manifest = json.loads((output / "mask_manifest.json").read_text(encoding="utf-8"))
+    masks = manifest[0]["masks"]
+    assert set(masks) == {"outer_border", "graphic_border"}
+    for relative_path in masks.values():
+        with Image.open(output / relative_path) as mask:
+            assert mask.mode == "L"
+            assert mask.size == (120, 120)
+            assert set(mask.getdata()) == {0, 255}
+
+
+def test_dataset_export_refuses_to_overwrite_existing_output(tmp_path):
+    candidate, receipt, _, _ = _reviewed_candidate(tmp_path)
+    output = tmp_path / "existing-dataset"
+    output.mkdir()
+    sentinel = output / "keep.txt"
+    sentinel.write_text("preserve", encoding="utf-8")
+
+    with pytest.raises(DualContourMaskExportError, match="Refusing to overwrite"):
+        export_reviewed_dual_contour_dataset(
+            [{"candidate": candidate, "review_record": receipt}], output
+        )
+    assert sentinel.read_text(encoding="utf-8") == "preserve"
+
+
+def test_dataset_export_rejects_duplicate_image_filenames_before_publication(tmp_path):
+    first, first_receipt, _, _ = _reviewed_candidate(tmp_path / "first")
+    second, second_receipt, _, _ = _reviewed_candidate(tmp_path / "second")
+    output = tmp_path / "duplicate-dataset"
+
+    with pytest.raises(DualContourMaskExportError, match="Duplicate exported image filename"):
+        export_reviewed_dual_contour_dataset([
+            {"candidate": first, "review_record": first_receipt},
+            {"candidate": second, "review_record": second_receipt},
+        ], output)
+    assert not output.exists()
+    assert not list(tmp_path.glob(".duplicate-dataset.staging-*"))
