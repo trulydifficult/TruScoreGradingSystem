@@ -4403,8 +4403,9 @@ Proceed with export?
             f"Validate a current SHA-bound review receipt for every imported image, "
             f"then create two native-resolution masks per image?\n\n"
             f"Images: {len(self.images)}\nDestination: {output_dir}\n\n"
-            "This creates segmentation ground truth but does not split the dataset "
-            "or start Phoenix training.",
+            "A physical-card-grouped train/validation/test split is created when "
+            "the filenames provide enough valid card IDs. This export does not "
+            "start training; a separate action can publish a queue copy.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
         if reply != QMessageBox.StandardButton.Yes:
