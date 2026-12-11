@@ -2497,9 +2497,8 @@ class BorderDetectionSettingsWidget(QWidget):
 
             # Dense paths are independent editable proposals derived from the
             # detected quads. Keep the original BorderAnnotation objects intact.
-            initialize_paths = getattr(self, "initialize_dense_paths", None)
-            if callable(initialize_paths):
-                initialize_paths()
+            if callable(getattr(self, "initialize_dense_paths", None)):
+                self.initialize_dense_paths()
             else:
                 # Method-extraction tests use lightweight widget stubs; the
                 # production widget always has initialize_dense_paths().
