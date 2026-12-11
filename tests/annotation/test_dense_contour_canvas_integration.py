@@ -375,3 +375,12 @@ def test_studio_resets_widget_before_plugin_restores_saved_annotations():
         STUDIO.read_text(encoding="utf-8"), methods["load_current_image"]
     )
     assert source.index("current_plugin_widget.set_current_image") < source.index("current_plugin.on_image_changed")
+
+
+
+def test_studio_resets_widget_before_plugin_restores_saved_annotations():
+    methods = _studio_methods()
+    source = ast.get_source_segment(
+        STUDIO.read_text(encoding="utf-8"), methods["load_current_image"]
+    )
+    assert source.index("current_plugin_widget.set_current_image") < source.index("current_plugin.on_image_changed")
