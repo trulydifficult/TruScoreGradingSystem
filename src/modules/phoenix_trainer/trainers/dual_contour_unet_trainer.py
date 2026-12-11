@@ -336,7 +336,7 @@ class DualContourUNetTrainer(BaseTrainer):
         super().train()
         metrics = self.evaluate_test()
         report = self.output_dir / "test_metrics.json"
-        report.write_text(json.dumps(metrics, indent=2, sort_keys=True) + "\\n",
+        report.write_text(json.dumps(metrics, indent=2, sort_keys=True) + "\n",
                           encoding="utf-8")
         self.log(f"Held-out test metrics saved: {report} | {metrics}", "SUCCESS")
         return metrics
