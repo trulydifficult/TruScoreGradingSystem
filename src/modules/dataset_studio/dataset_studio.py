@@ -1017,6 +1017,16 @@ class TruScoreDatasetFrame(QFrame):
         self.format_indicator_label.setStyleSheet(f"color: {TruScoreTheme.GHOST_WHITE}; padding: 5px;")
         self.format_indicator_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         left_layout.addWidget(self.format_indicator_label)
+
+        self.dual_quad_preparation_status_label = QLabel(
+            "Dual-contour preparation: waiting for matching quad labels and exported images."
+        )
+        self.dual_quad_preparation_status_label.setWordWrap(True)
+        self.dual_quad_preparation_status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.dual_quad_preparation_status_label.setStyleSheet(
+            f"color: {TruScoreTheme.GHOST_WHITE}; padding: 5px;"
+        )
+        left_layout.addWidget(self.dual_quad_preparation_status_label)
         
         # Label import section with glassmorphism
         import_frame = GlassmorphicFrame(accent_color=QColor(TruScoreTheme.QUANTUM_GREEN), border_radius=10)
@@ -3079,6 +3089,10 @@ class TruScoreDatasetFrame(QFrame):
         if getattr(self, "current_pipeline", None) not in CONTOUR_PIPELINES:
             return
         if not getattr(self, "images", None):
+            if hasattr(self, "dual_quad_preparation_status_label"):
+                self.dual_quad_preparation_status_label.setText(
+                    "Dual-contour preparation: waiting for matching exported images."
+                )
             self.logger.info(
                 "Dual-contour preparation deferred: import the matching exported images first"
             )
@@ -3098,6 +3112,10 @@ class TruScoreDatasetFrame(QFrame):
         self.dual_quad_preparation_worker.preparation_completed.connect(
             self._on_dual_quad_preparation_completed
         )
+        if hasattr(self, "dual_quad_preparation_status_label"):
+            self.dual_quad_preparation_status_label.setText(
+                f"Preparing dual contours for {len(self.images)} loaded images..."
+            )
         self.dual_quad_preparation_worker.start()
         self.logger.info(
             "Started Labels-tab dual-contour preparation for %d images",
@@ -3106,6 +3124,13 @@ class TruScoreDatasetFrame(QFrame):
 
     def _on_dual_quad_preparation_completed(self, summary):
         self.logger.info("Labels-tab dual-contour preparation summary: %s", summary)
+        summary_text = (
+            "Dual-contour preparation complete: "
+            f"{summary['generated']} generated, {summary['existing']} already present, "
+            f"{summary['skipped']} without quad labels, {summary['invalid']} need attention."
+        )
+        if hasattr(self, "dual_quad_preparation_status_label"):
+            self.dual_quad_preparation_status_label.setText(summary_text)
         self.update_status(
             "Dual contours prepared: "
             f"{summary['generated']} generated, {summary['existing']} already present, "
