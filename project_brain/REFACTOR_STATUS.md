@@ -1,3 +1,19 @@
+## 2026-12-10 — Automatic dense contour initialization correction (PR #6)
+
+- Root cause: production `run_detection()` populated YOLO
+  `BorderAnnotation` quads but omitted `initialize_dense_paths()`;
+  consequently Insert Vertex found no selected-class path. The legacy
+  `run_actual_detection()` and saved-label path already initialized them.
+- Fix: initialize independent `EditableContourPath` proposals from the
+  detected quads before visualization and `detection_completed` emission.
+  Original quad annotations remain intact; no masks are synthesized.
+- Detection routine operational messages and exceptions now use the
+  dedicated file-only Border Detection diagnostics logger; terminal prints
+  and the additional `AnnotationStudio` exception route were removed.
+- Generic Modular Annotation Studio and magnifier code unchanged.
+- Regression test added for lifecycle ordering and no-CLI-print behavior.
+  CI and native Qt retest: PENDING.
+
 ## 2026-12-11 — Dense contour redraw and insertion correction (PR #6)
 
 - Root cause for invisible vertices on mode selection: the generic Studio
