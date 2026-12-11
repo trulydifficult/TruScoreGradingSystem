@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 from shared.dataset_tools.dual_quad_dataset import (  # noqa: E402
     CONTOUR_PIPELINES, DualQuadDatasetError, find_quad_for_image,
-    json_label_kind, load_dual_quad_label,
+    json_label_kind, load_dual_quad_label, convert_dual_quad_to_contour_v1,
 )
 from modules.dataset_studio.project_management.label_pipeline_compatibility import (  # noqa: E402
     LabelPipelineCompatibility,
@@ -222,3 +222,48 @@ def test_verification_contours_scale_for_display_and_thumbnail_fits_cell():
     assert 'display_line_width=1.25' in dataset
     # Both grid and detail preview call the same source-quad drawing method.
     assert dataset.count('self._draw_dual_quad_overlay(') == 2
+
+
+
+def test_quad_conversion_creates_valid_immutable_dual_contour_sidecar(tmp_path):
+    from shared.dataset_tools.dual_contour_ground_truth import load_dual_contour_record
+
+    source_label, source_image = _fixture()
+    label = tmp_path / source_label.name
+    image = tmp_path / source_image.name
+    label.write_bytes(source_label.read_bytes())
+    image.write_bytes(source_image.read_bytes())
+    original_label = label.read_bytes()
+    output_dir = tmp_path / "dual_contour_ground_truth"
+
+    result = convert_dual_quad_to_contour_v1(label, image, output_dir)
+    assert result["status"] == "generated"
+    assert result["path"].is_file()
+    record = json.loads(result["path"].read_text(encoding="utf-8"))
+    validated = load_dual_contour_record(result["path"], image)
+    assert [len(item["vertices"]) for item in validated["contours"]] == [4, 4]
+    assert record["contours"][0]["vertices"] == json.loads(original_label)["annotations"][0]["vertices"]
+    assert record["contours"][1]["vertices"] == json.loads(original_label)["annotations"][1]["vertices"]
+    assert record["segmentation_ground_truth"] is False
+    assert record["training_ready"] is False
+    assert all(item["human_reviewed"] is False for item in record["contours"])
+    assert label.read_bytes() == original_label
+    assert not (output_dir.parent / "annotation_reviews").exists()
+
+
+def test_quad_conversion_is_idempotent_and_preserves_existing_dense_sidecar(tmp_path):
+    source_label, source_image = _fixture()
+    label = tmp_path / source_label.name
+    image = tmp_path / source_image.name
+    label.write_bytes(source_label.read_bytes())
+    image.write_bytes(source_image.read_bytes())
+    output_dir = tmp_path / "dual_contour_ground_truth"
+
+    first = convert_dual_quad_to_contour_v1(label, image, output_dir)
+    before = first["path"].read_bytes()
+    second = convert_dual_quad_to_contour_v1(label, image, output_dir)
+    assert first["status"] == "generated"
+    assert second["status"] == "existing"
+    assert second["path"] == first["path"]
+    assert second["path"].read_bytes() == before
+    assert len(list(output_dir.glob("*.json"))) == 1
