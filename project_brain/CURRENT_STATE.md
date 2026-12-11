@@ -544,7 +544,9 @@ save derives the ID for matching names and refuses a filename/face-selector
 conflict. Legacy/nonmatching names remain usable and retain a null ID; no
 identity is guessed. Reviewed-mask export also derives the ID for matching
 legacy sidecars and rejects conflicting stored IDs/faces. Front-only cards
-are valid; no back is required. The next gate is a deterministic splitter
-that groups by this physical-card ID and rejects missing IDs before any
-train/validation/test assignment. Existing corpus filenames have not been
-renamed or assumed to match this convention.
+are valid; no back is required. The deterministic splitter is now integrated
+into reviewed dual-contour export. When split preconditions are met, the
+export includes split_manifest.json and dataset_contract.json; otherwise the
+contract records the exact blocking reason and the export remains useful as
+ground truth but is not training-ready. Existing corpus filenames have not
+been renamed or assumed to match this convention.
