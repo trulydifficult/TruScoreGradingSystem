@@ -579,8 +579,8 @@ class BorderDetectionSettingsWidget(QWidget):
                 is_selected = (self.selected_annotation == annotation)
                 
                 thickness = 3 if is_selected else 2
-                dense_path = self.dense_paths.get(annotation.class_id)
-                dense_active = self.dense_edit_mode != "off" and dense_path is not None
+                dense_path = getattr(self, "dense_paths", {}).get(annotation.class_id)
+                dense_active = getattr(self, "dense_edit_mode", "off") != "off" and dense_path is not None
                 visible_vertices = dense_path.vertices if dense_active else annotation.vertices
                 if visible_vertices:
                     cv2.polylines(
@@ -731,7 +731,7 @@ class BorderDetectionSettingsWidget(QWidget):
             dense_path = self.dense_paths.get(annotation.class_id)
             visible_vertices = (
                 dense_path.vertices
-                if self.dense_edit_mode != "off" and dense_path is not None
+                if getattr(self, "dense_edit_mode", "off") != "off" and dense_path is not None
                 else getattr(annotation, "vertices", None)
             )
             if visible_vertices:
@@ -1638,7 +1638,7 @@ class BorderDetectionSettingsWidget(QWidget):
             return False
         grab_dx, grab_dy = getattr(self, "_drag_grab_offset", (0.0, 0.0))
         if self.dragging_dense_vertex is not None:
-            path = self.dense_paths.get(self.selected_annotation.class_id)
+            path = getattr(self, "dense_paths", {}).get(self.selected_annotation.class_id)
             if path is None:
                 return False
             try:
@@ -1794,7 +1794,7 @@ class BorderDetectionSettingsWidget(QWidget):
             # Click at canvas({canvas_x}, {canvas_y}) -> image({img_x}, {img_y})
 
             # Dense contour operations are opt-in and never mutate the source quad.
-            if self.dense_edit_mode != "off" and self.selected_annotation:
+            if getattr(self, "dense_edit_mode", "off") != "off" and self.selected_annotation:
                 path = self.dense_paths.get(self.selected_annotation.class_id)
                 if path is None:
                     return False
@@ -2769,7 +2769,8 @@ class BorderDetectionPlugin(BaseAnnotationPlugin):
         widget.current_image = image_data
         widget.current_image_path = str(image_path)
         widget.annotations = selected
-        widget.initialize_dense_paths()
+        if hasattr(widget, "initialize_dense_paths"):
+            widget.initialize_dense_paths()
         widget._precision_target = None
         widget.selected_annotation = selected[0]  # Always outer first.
         widget.dragging_corner = None
