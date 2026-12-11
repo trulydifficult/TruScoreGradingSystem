@@ -1,7 +1,7 @@
 # ADR 0026 — Explicit Labels conversion and pre-review mask previews
 
 Date: 2026-12-11
-Status: IMPLEMENTED IN PR #6; CI AND NATIVE OPERATOR ACCEPTANCE PENDING
+Status: IMPLEMENTED IN PR #6; ALL FIVE CI WORKFLOWS PASSED AT CODE HEAD 9c48f3b; NATIVE OPERATOR ACCEPTANCE PENDING
 Supersedes: The automatic-preparation and export-only-mask workflow in ADR 0025
 Follows: ADR 0020, ADR 0021, ADR 0023, ADR 0024 and ADR 0025
 Traceability: BORDER-01, DATASET-SEG-01, FACT-01, FACT-02
@@ -82,10 +82,13 @@ not approval and does not make a dataset training-ready.
 Implementation is present on PR #6 branch. Automated tests cover native
 resolution, binary masks, no review-receipt creation, idempotence and
 preservation of existing masks. Dataset Studio source-contract tests cover
-manual confirmation and the Verification mask-preview wiring.
+manual confirmation and the Verification mask-preview wiring. The Dataset
+Integrity, Annotation Integrity, Phoenix Foundation, Phoenix Dataset Handoff
+and Project Memory Integrity workflows all passed at code head
+9c48f3ba817331a1e49daa00078e3fe50889f4ac.
 
-GitHub Actions must pass on the resulting commit. Native Qt acceptance must
-still confirm both prompts, their cancel paths, the two distinct operations,
-the two grid mask modes, the independent detail selector, and dedicated log
-output. Real-corpus conversion and mask generation remain operator-run
-actions; no claim is made that the user's corpus has been processed.
+Native Qt acceptance must still confirm both prompts, their cancel paths,
+the two distinct operations, the two grid mask modes, the independent detail
+selector, and dedicated log output. Real-corpus conversion and mask
+generation remain operator-run actions; no claim is made that the user's
+corpus has been processed.
