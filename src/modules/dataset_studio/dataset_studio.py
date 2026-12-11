@@ -485,8 +485,10 @@ class VerificationImageCard(QFrame):
         # Leave room for the card's 2px frame border and 2px layout margins.
         # The former -6 width exceeded the actual inner width (65px card ->
         # 57px available), causing thumbnails to touch/overrun the right edge.
-        image_height = self.cell_height - 38
-        image_width = self.cell_width - 16
+        # Fill the card's usable inner width without crossing its frame.
+        # 65px cell - 4px frame - 4px layout margins = 57px.
+        image_height = self.cell_height - 34
+        image_width = self.cell_width - 8
         self.image_container.setFixedSize(image_width, image_height)
         self.image_container.setStyleSheet(
             "QFrame { border: none; background: transparent; }"
