@@ -1,6 +1,6 @@
 # TruScore Project Memory — Document Index and Authority Map
 
-Reviewed: 2026-12-10 (25-image Dataset Studio Verification GUI acceptance; dense contour Gate 1 underway)
+Reviewed: 2026-12-11 (PR #6 completion-review navigation regression fixed; focused local suite 34 passed; native Qt acceptance pending)
 Repository: trulydifficult/TruScoreGradingSystem
 Active development branch: feature/annotation-dense-contour-canvas (stacked on PR #5, PR #4 and operator-accepted Dataset Studio Verification PR #3)
 Protocol: decisions/0010-authoritative-memory-and-session-recovery.md
