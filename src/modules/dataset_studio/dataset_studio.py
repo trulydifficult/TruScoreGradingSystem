@@ -1770,7 +1770,7 @@ class TruScoreDatasetFrame(QFrame):
         
         # FlowLayout for verification cards
         self.verification_flow_layout = FlowLayout(self.verification_flow_container)
-        self.verification_flow_layout.setSpacing(5)
+        self.verification_flow_layout.setSpacing(0)
         
         self.verification_scroll_area.setWidget(self.verification_flow_container)
         
