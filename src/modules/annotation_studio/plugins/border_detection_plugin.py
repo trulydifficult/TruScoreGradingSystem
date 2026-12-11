@@ -1329,6 +1329,7 @@ class BorderDetectionSettingsWidget(QWidget):
 
                 # Clear previous annotations and reset state for new image
                 self.annotations = []
+                self.dense_paths = {}
                 self.selected_annotation = None
                 self._detecting = False
                 self.rotation_angle = 0.0
@@ -1503,6 +1504,7 @@ class BorderDetectionSettingsWidget(QWidget):
             self.logger.info(f"🚀 Starting detection (flag was {self._detecting})")
             self._detecting = True
             self.annotations = []
+            self.dense_paths = {}
             self._bump_annotation_version()
 
             self.logger.info(f"Running YOLO detection at {w}×{h} (model's preferred resolution)...")
@@ -1554,6 +1556,8 @@ class BorderDetectionSettingsWidget(QWidget):
             elif detection_mode == 'graphic_only':
                 self.annotations = [ann for ann in self.annotations if ann.class_id == 1]
 
+            # Seed the separate dense paths from the detected quad proposals.
+            self.initialize_dense_paths()
             # Mark annotation geometry as updated so the studio redraw cache invalidates
             self._bump_annotation_version()
 
@@ -1589,6 +1593,7 @@ class BorderDetectionSettingsWidget(QWidget):
 
         h, w = self.current_image.shape[:2]
         self.annotations = []
+        self.dense_paths = {}
 
         # Mock outside border
         margin = min(w, h) * 0.05
@@ -1608,6 +1613,7 @@ class BorderDetectionSettingsWidget(QWidget):
 
         if self.annotations:
             self.selected_annotation = self.annotations[0]
+            self.initialize_dense_paths()
             self._bump_annotation_version()
 
     # =============================================================================
@@ -1914,6 +1920,7 @@ class BorderDetectionSettingsWidget(QWidget):
         """Clear all annotations - pattern from border_calibration.py clear_session"""
         try:
             self.annotations = []
+            self.dense_paths = {}
             self.selected_annotation = None
             self._bump_annotation_version()
 
@@ -1921,6 +1928,7 @@ class BorderDetectionSettingsWidget(QWidget):
             self.dragging_corner = None
             self.dragging_side = None
             self.dragging_border = False
+            self.dragging_dense_vertex = None
             self.mouse_pressed = False
             self._drag_grab_offset = (0.0, 0.0)
             self._precision_target = None
@@ -2303,6 +2311,7 @@ class BorderDetectionSettingsWidget(QWidget):
                              len(results), self.current_image_path)
             # Clear previous annotations
             self.annotations = []
+            self.dense_paths = {}
             self.selected_annotation = None
             self._bump_annotation_version()
 
