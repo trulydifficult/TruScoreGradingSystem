@@ -761,6 +761,40 @@ class PhoenixTrainer:
         if not image_files:
             raise ValueError(f"No training images were found under {dataset_path}")
 
+        if dataset_config.get("dataset_type") == "dual_contour_segmentation":
+            if (
+                dataset_config.get("model_type") != "Dual-Contour U-Net"
+                or dataset_config.get("model_key") != "dual_contour_unet"
+            ):
+                raise ValueError(
+                    "Dual-contour datasets require the exact registered Dual-Contour U-Net model key."
+                )
+            contract_path = dataset_path / "dataset_contract.json"
+            split_path = dataset_path / "split_manifest.json"
+            if not contract_path.is_file() or not split_path.is_file():
+                raise ValueError(
+                    "Dual-contour queue entries require dataset_contract.json and split_manifest.json."
+                )
+            with contract_path.open("r", encoding="utf-8") as stream:
+                contract = json.load(stream)
+            with split_path.open("r", encoding="utf-8") as stream:
+                split = json.load(stream)
+            if (
+                contract.get("schema") != "truscore_dataset_contract_v1"
+                or contract.get("dataset_type") != "dual_contour_segmentation"
+                or contract.get("training_ready") is not True
+                or contract.get("input", {}).get("channels") != 3
+                or contract.get("targets", {}).get("channels") != 2
+                or split.get("schema") != "truscore_physical_card_split_v1"
+            ):
+                raise ValueError("Dual-contour dataset contract or grouped split is invalid.")
+            split_sections = split.get("splits", {})
+            if any(
+                not split_sections.get(name, {}).get("image_ids")
+                for name in ("train", "validation", "test")
+            ):
+                raise ValueError("Dual-contour train, validation and test splits must be nonempty.")
+
         return len(image_files)
 
     def load_dataset_from_queue(self, dataset_path: str):
