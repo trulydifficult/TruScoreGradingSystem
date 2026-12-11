@@ -1,7 +1,7 @@
 # ADR 0021 — Native-pixel dense dual-contour source contract
 
 Date: 2026-12-10
-Status: GATE 1 SOURCE VALIDATOR IMPLEMENTED; UI EDITOR AND REVIEW INTEGRATION PENDING
+Status: GATE 1 SOURCE VALIDATOR IMPLEMENTED AND CI-PASSED; UI EDITOR AND REVIEW INTEGRATION PENDING
 Follows: ADR 0012 and ADR 0013
 Traceability: BORDER-01, BORDER-04, FACT-01, FACT-02
 
@@ -98,3 +98,12 @@ This is a new source format, not a change to YOLO labels or quad proposals.
 
 No segmentation mask, training-ready dataset or model accuracy is claimed
 by this ADR.
+
+
+## Gate 1 CI evidence
+
+Head `391c0dad3a3eda51f7c5e1deabd7f93cdf896f97` passed Dataset Integrity run 48688001419
+(70 tests passed) and Project Memory Integrity run 48688001625.
+The initial CI attempts exposed a sparse-checkout omission and one
+case-sensitive test assertion; both were corrected before the passing head.
+No native GUI or segmentation/training acceptance is implied.
