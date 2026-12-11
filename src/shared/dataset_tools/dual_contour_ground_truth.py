@@ -75,6 +75,16 @@ def _signed_area(points) -> float:
     )
 
 
+def _validate_simple_open_path(points) -> None:
+    for i in range(len(points) - 1):
+        a, b = points[i], points[i + 1]
+        if a == b:
+            raise DualContourError("Contour contains a zero-length segment")
+        for j in range(i + 2, len(points) - 1):
+            if _segments_intersect(a, b, points[j], points[j + 1]):
+                raise DualContourError("Open contour self-intersects")
+
+
 def _validate_simple_closed_path(points) -> None:
     count = len(points)
     if count < 3 or abs(_signed_area(points)) <= 1e-6:
@@ -141,10 +151,10 @@ def _validate_contour(contour: Any, expected_name: str, expected_class: int,
     if contour.get("name") != expected_name or contour.get("class_id") != expected_class:
         raise DualContourError("Contour identity/class mapping must be outer=0 and graphic=1")
     status = contour.get("status")
-    if status not in STATUSES:
+    if not isinstance(status, str) or status not in STATUSES:
         raise DualContourError(f"Unsupported {expected_name} status: {status!r}")
     source = contour.get("initialization_source")
-    if source not in INITIALIZATION_SOURCES:
+    if not isinstance(source, str) or source not in INITIALIZATION_SOURCES:
         raise DualContourError(f"Unsupported {expected_name} initialization provenance")
     reviewed = contour.get("human_reviewed")
     if type(reviewed) is not bool:
@@ -167,6 +177,7 @@ def _validate_contour(contour: Any, expected_name: str, expected_class: int,
     elif status == "partial":
         if closed or len(points) < 2:
             raise DualContourError("Partial contour must be an open path with at least two vertices")
+        _validate_simple_open_path(points)
         if contour.get("side_arcs") not in (None, {}):
             raise DualContourError("Partial contours cannot claim complete side arc ranges")
     elif status == "unavailable":
@@ -177,6 +188,8 @@ def _validate_contour(contour: Any, expected_name: str, expected_class: int,
             raise DualContourError("Ambiguous contour must preserve its candidate path for review")
         if closed:
             _validate_simple_closed_path(points)
+        else:
+            _validate_simple_open_path(points)
 
     return {
         "name": expected_name, "class_id": expected_class, "status": status,
@@ -218,11 +231,16 @@ def validate_dual_contour_record(record: Any, image_path: str | Path) -> dict:
         raise DualContourError(f"Invalid exported image: {image}") from exc
 
     face = record.get("face")
-    if face not in {"front", "back", "unknown"}:
+    if not isinstance(face, str) or face not in {"front", "back", "unknown"}:
         raise DualContourError("face must be front, back or unknown")
     rotation = record.get("rotation_degrees")
     if not _finite_number(rotation):
         raise DualContourError("rotation_degrees must be a finite number")
+    physical_card_id = record.get("physical_card_id")
+    if physical_card_id is not None and (
+        not isinstance(physical_card_id, str) or not physical_card_id.strip()
+    ):
+        raise DualContourError("physical_card_id must be a nonempty string when supplied")
     source_digest = record.get("source_image_sha256")
     if source_digest is not None and (
         not isinstance(source_digest, str) or len(source_digest) != 64
@@ -250,7 +268,7 @@ def validate_dual_contour_record(record: Any, image_path: str | Path) -> dict:
     return {
         "image_path": image, "width": width, "height": height,
         "face": face, "rotation_degrees": float(rotation),
-        "physical_card_id": record.get("physical_card_id"),
+        "physical_card_id": physical_card_id,
         "contours": tuple(validated),
         "geometry_complete": all(item["status"] == "complete" for item in validated),
         "human_reviewed": all(item["human_reviewed"] for item in validated),
