@@ -1,7 +1,7 @@
 # ADR 0024 — Reviewed dual-contour mask dataset export
 
 Date: 2026-12-11
-Status: EXPORTER SOURCE/CI VERIFIED; LABELS/VERIFICATION INTEGRATION TRACKED IN ADR 0025; LATEST CI AND NATIVE ACCEPTANCE PENDING
+Status: EXPORTER SOURCE/CI VERIFIED; LABELS/VERIFICATION INTEGRATION CI VERIFIED IN ADR 0025; NATIVE ACCEPTANCE PENDING
 Follows: ADR 0021, ADR 0022 and ADR 0023
 Traceability: BORDER-01, FACT-01, FACT-02, DATASET-SEG-01
 
@@ -148,3 +148,8 @@ worker documented here remains the mask-export implementation; it still
 requires a current review receipt. Latest CI and native Qt acceptance must be
 checked independently, and real-corpus conversion/export remains pending.
 
+
+The Labels/Verification integration described in ADR 0025 passed all five CI
+workflows at PR #6 head `2f0795b1e868232c3999680b7d4cfa553acb4841`, including
+83 Dataset Integrity tests. This does not replace native Qt or real-corpus
+acceptance of the exporter workflow.
