@@ -276,13 +276,19 @@ def _dual_contour_index(root):
 def find_dual_contour_for_image(image_path, sidecar_dir):
     """Find one valid dense sidecar for an exact exported image filename."""
     from .dual_contour_ground_truth import load_dual_contour_record
+    from .physical_card_identity import parse_physical_card_filename
 
     image = Path(image_path)
+    identity = parse_physical_card_filename(image.name)
     candidates = _dual_contour_index(sidecar_dir).get(image.name, [])
     matches = []
     for candidate in candidates:
         try:
-            load_dual_contour_record(candidate, image)
+            validated = load_dual_contour_record(candidate, image)
+            if identity is not None:
+                if (validated["physical_card_id"] not in (None, identity["physical_card_id"])
+                        or validated["face"] not in ("unknown", identity["face"])):
+                    continue
         except (OSError, ValueError, TypeError):
             continue
         matches.append(candidate)
