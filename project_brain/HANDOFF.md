@@ -2251,3 +2251,34 @@ press Space to save/export and advance. Dense contours stay available but
 opt-in for the rare irregular card. No additional shortcut/toolbar workflow
 is planned. The next major objective is valid dual-contour segmentation data
 through Dataset Studio, not further annotation UI expansion.
+
+
+## 2026-12-11 — Explicit dual-contour conversion and pre-review mask previews
+
+Operator clarified that Labels must expose two ordered, separately confirmed
+actions: first convert imported quad labels to dual-contour sidecars; only
+after that operation completes, generate the outer and graphic masks. Neither
+operation may run on import, project selection, pipeline selection or other
+background triggers. Verification compares the original contours with the
+saved masks; it is not the first mask-generation stage.
+
+PR #6 now implements this workflow. Conversion is manual and preserves valid
+sidecars. The second action is disabled until conversion reports at least one
+generated or existing valid sidecar. The preview-mask service validates the
+exact source image and sidecar, requires both complete contours, writes
+native-resolution grayscale PNGs to a separate preview directory, and uses
+create-if-absent publication. It does not create review receipts, certify
+segmentation ground truth, or mark a dataset training-ready. Verification's
+grid and independent detail selector load the saved preview files. The final
+reviewed exporter remains separately gated by current SHA-bound receipts.
+
+Added tests for binary native-resolution masks, absence of review receipts,
+idempotence and preservation of existing masks; updated Dataset Studio source
+contract tests and the sparse-checkout Dataset Integrity workflow. Project
+brain decision ADR 0026 records the new contract and supersedes ADR 0025's
+automatic-preparation/export-only-preview workflow.
+
+At head `9c48f3b`, Dataset Integrity, Annotation Integrity, Phoenix Dataset
+Handoff and Project Memory Integrity passed. Phoenix Foundation was still
+running at the last check. Native Qt acceptance and real-corpus processing
+remain pending. No corpus annotations or images were changed.
