@@ -2392,6 +2392,80 @@ class BorderDetectionSettingsWidget(QWidget):
             self.logger.info("YOLO %s request duration %.3fs: %s",
                              source, time.monotonic() - started_at, request_path)
 
+    def save_dense_contours(self):
+        """Write a new immutable dual_contour_v1 sidecar beside shared annotations."""
+        import hashlib
+        import json
+        import os
+        from pathlib import Path
+        from PIL import Image
+
+        try:
+            if set(self.dense_paths) != {0, 1}:
+                raise ValueError("Both physical-card and graphic-border contours are required")
+            if self.main_plugin is None:
+                raise ValueError("Annotation Studio plugin is not connected")
+            candidate = self.main_plugin.get_review_candidate()
+            exported = Path(candidate["image_path"])
+            proposal_path = Path(candidate["annotation_path"])
+            proposal = json.loads(proposal_path.read_text(encoding="utf-8"))
+            image_bytes = exported.read_bytes()
+            image_sha = hashlib.sha256(image_bytes).hexdigest()
+            with Image.open(exported) as opened:
+                width, height = opened.size
+                opened.verify()
+
+            record = {
+                "schema": "dual_contour_v1",
+                "image_file": exported.name,
+                "image_width": width,
+                "image_height": height,
+                "image_sha256": image_sha,
+                "source_image_sha256": proposal.get("source_image_sha256"),
+                "coordinate_frame": "exported_rotated_image_pixels",
+                "rotation_degrees": float(proposal.get("rotation_degrees", self.rotation_angle)),
+                "face": self.dense_face_combo.currentData() or "unknown",
+                "physical_card_id": None,
+                "contours": [
+                    self.dense_paths[class_id].to_component_record()
+                    for class_id in (0, 1)
+                ],
+                "segmentation_ground_truth": False,
+                "training_ready": False,
+            }
+            validate_dual_contour_record(record, exported)
+            payload = json.dumps(record, indent=2, sort_keys=True) + "\n"
+            payload_bytes = payload.encode("utf-8")
+            revision = hashlib.sha256(payload_bytes).hexdigest()[:16]
+            output_dir = Path(__file__).resolve().parents[3] / "shared" / "annotations" / "dual_contour_ground_truth"
+            output_dir.mkdir(parents=True, exist_ok=True)
+            output_path = output_dir / f"{exported.stem}.{revision}.json"
+            try:
+                with output_path.open("x", encoding="utf-8") as handle:
+                    handle.write(payload)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+            except FileExistsError:
+                self.dense_contour_status.setText(
+                    f"This exact immutable contour revision already exists: {output_path.name}"
+                )
+                return True
+
+            self.dense_contour_status.setText(
+                f"Saved unreviewed dual_contour_v1 source: {output_path.name}. "
+                "No mask or training-ready label was created."
+            )
+            QMessageBox.information(
+                self, "Dense Contours Saved",
+                "A new immutable dual_contour_v1 sidecar was saved.\n"
+                "It remains unreviewed and is not segmentation ground truth."
+            )
+            return True
+        except Exception as exc:
+            self.logger.error("Dense contour save failed: %s", exc, exc_info=True)
+            QMessageBox.warning(self, "Dense Contour Save Failed", str(exc))
+            return False
+
     def batch_process_dataset(self):
         """Batch process multiple images"""
         try:
@@ -2684,11 +2758,13 @@ class BorderDetectionPlugin(BaseAnnotationPlugin):
         widget.current_image = image_data
         widget.current_image_path = str(image_path)
         widget.annotations = selected
+        widget.initialize_dense_paths()
         widget._precision_target = None
         widget.selected_annotation = selected[0]  # Always outer first.
         widget.dragging_corner = None
         widget.dragging_side = None
         widget.dragging_border = False
+        widget.dragging_dense_vertex = None
         if hasattr(widget, "run_detection_btn"):
             widget.run_detection_btn.setEnabled(False)
         if hasattr(widget, "status_label"):
