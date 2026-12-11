@@ -1,0 +1,63 @@
+# ADR 0024 — Reviewed dual-contour mask dataset export
+
+Date: 2026-12-11
+Status: SOURCE AND CI VERIFIED; DATASET STUDIO INTEGRATION PENDING
+Follows: ADR 0021, ADR 0022 and ADR 0023
+Traceability: BORDER-01, FACT-01, FACT-02, DATASET-SEG-01
+
+## Context
+
+The canonical dual_contour_v1 source validator and immutable
+annotation_review_v1 receipts now provide exact image/sidecar provenance.
+Dataset Studio's existing conversion path still exports YOLO axis-aligned
+boxes and must not be repurposed as a contour-to-mask conversion.
+
+## Decision
+
+Add a separate model-independent reviewed-contour exporter:
+
+- Accept only dual_contour_v1 sidecars paired with a current valid
+  annotation_review_v1 receipt.
+- Require both outer_border and graphic_border to be complete, closed,
+  structurally valid contours. Partial, unavailable, ambiguous, stale or
+  unsupported source records fail closed.
+- Bind every output instance to the sidecar, exported-image and review
+  receipt digests.
+- Rasterize each contour independently at the exported image's native
+  width and height into an 8-bit binary PNG mask (0 background, 255
+  foreground). Source vertices are rounded to integer pixel coordinates
+  for Pillow polygon fill.
+- Verify the rasterized graphic mask is contained by the physical-card
+  mask; reject rather than clip or silently alter geometry.
+- Emit two COCO instance annotations per image, with independent polygon
+  segmentation, category IDs 1/2, raster-derived pixel area and bounding
+  box, and review/provenance attributes.
+- Batch publication copies source images byte-for-byte, writes masks under
+  masks/outer_border and masks/graphic_border, and emits annotations.json
+  plus mask_manifest.json.
+- Preflight the entire input set, reject duplicate image basenames, stage
+  output in a hidden sibling directory and publish by one directory rename.
+  Existing destination datasets are never intentionally overwritten.
+- Mark generated masks as segmentation_ground_truth=true, but keep
+  training_ready=false until Dataset Studio validation, card-grouped
+  splitting and the real trainer handoff are separately implemented.
+
+## Boundaries and preservation
+
+The adapter does not consume YOLO boxes, dual_contour_proposal_v1 records,
+or quad proposals. It does not mutate source images, annotations, receipts,
+or existing datasets. The exporter is not yet connected to Dataset Studio's
+GUI, verification preview, project persistence or Phoenix Queue.
+
+## Verification and limits
+
+At head bc576b9777a93ef19c2e0b0848d472bacc70dd86:
+- Annotation Integrity passed: 159 tests.
+- Dataset Integrity passed.
+- Project Memory Integrity passed.
+
+Synthetic fixtures verify two full-resolution masks, independent COCO
+polygons, provenance, image copying, manifest paths, duplicate-name
+rejection and no-overwrite behavior. No real operator-reviewed corpus has
+yet been exported. Native Dataset Studio acceptance, grouped train/validation/
+test splitting, model training and held-out boundary metrics remain pending.
