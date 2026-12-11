@@ -2282,3 +2282,7 @@ At head `9c48f3b`, Dataset Integrity, Annotation Integrity, Phoenix Dataset
 Handoff and Project Memory Integrity passed. Phoenix Foundation was still
 running at the last check. Native Qt acceptance and real-corpus processing
 remain pending. No corpus annotations or images were changed.
+
+
+### Verification overlay follow-up — 2026-12-11
+Operator confirmed explicit Labels conversion and mask generation succeeded. Native Verification showed disabled grid mask modes and unequal preview scale. Screenshot supported the padding discrepancy. Commit c591464 enables available mask modes, adds independent 0–100% opacity controls (50% default), removes unequal padding and caches display-sized mask/source layers. No dataset files changed. Shared Images-tab thumbnail reuse, cache lifecycle, missing-mask behavior, regression tests and native GUI acceptance remain to be verified; do not claim training readiness or completed training from this change alone.
