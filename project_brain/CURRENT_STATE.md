@@ -356,3 +356,14 @@ Mask 1/Mask 2 grid options remain disabled; the detail pane has an independent
 mask selector and explicitly reports NOT GENERATED. This is UI/source work
 only: no approved dense contour labels, mask adapter, training route or
 Phoenix changes. Dataset Integrity 48678002366, Phoenix Dataset Handoff 48678002370, and Project Memory Integrity 48678002388 PASSED on head `2fdfecde2ffce268c9e7899e383a477a54c4bd62`. Native Qt GUI acceptance remains pending. See ADR 0020.
+
+
+### Dataset Studio Verification follow-up — operator feedback
+
+Operator loaded 25 images and label JSON. Renaming images away from their
+source basenames caused zero matches; restoring original filenames produced
+25/25 recognized labels and restored source quad overlays in grid and preview.
+Latest follow-up patch changes contour rendering to display-scale widths with
+high-contrast cyan/magenta and dark outline, and reduces the verification
+thumbnail child dimensions to fit inside the card's actual inner area. CI and
+operator retest of this patch are pending. See ADR 0020.
