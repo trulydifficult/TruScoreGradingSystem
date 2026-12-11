@@ -103,8 +103,11 @@ independent binary masks with BCE-with-logits loss. It requires the persisted
 `truscore_physical_card_split_v1` manifest and does not generate a random
 image split. Source images and masks remain native resolution; the initial
 training sampler uses 512x512 patches. Validation reports separate outer and
-graphic Dice/IoU plus their means. Checkpoints are written atomically and
-contain the shared resumable trainer state.
+graphic Dice/IoU plus their means. The trainer verifies source-image SHA-256
+and rejects physical-card groups crossing split boundaries. After model
+selection it evaluates the untouched test split once and writes
+test_metrics.json. Checkpoints are written atomically and contain the shared
+resumable trainer state.
 
 Dataset Studio exposes an explicit queue action after a split-ready export.
 It copies the complete export into a staging directory under Phoenix
@@ -112,13 +115,16 @@ It copies the complete export into a staging directory under Phoenix
 conservative training defaults, then atomically renames the directory into
 pending. The original export is not moved or modified. Phoenix now forwards
 the queue model key and saved training defaults to the trainer factory.
+Queue preflight also checks the exact model key, dataset contract, grouped
+split schema and nonempty train/validation/test partitions.
 The dataset contract marks a split-ready dataset training-ready because the
 matching trainer is now registered; queue publication still requires the
 operator's explicit action.
 
 This is implementation evidence, not a completed training result. Remaining
 acceptance includes running the queue on the operator's Arch/ROCm machine,
-training on reviewed real cards, evaluating the held-out test split, and
-verifying exported masks visually in Dataset Studio. Photometric stereo
+training on reviewed real cards and verifying exported masks visually in
+Dataset Studio. The code now reports held-out test metrics after training; a
+real-corpus result has not yet been produced. Photometric stereo
 remains a distinct future multimodal task and is not silently mixed into this
 RGB-only model.
