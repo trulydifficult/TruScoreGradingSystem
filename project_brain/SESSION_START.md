@@ -1,14 +1,15 @@
 
 
-**PR #6 active workflow:** Labels import now prepares missing
-`dual_contour_v1` sidecars from saved quads without changing source files.
-Verification displays the prepared contours and creates explicit SHA-bound
-review receipts only after the operator confirms both borders. Conversion
-preserves four vertices exactly; it does not infer curved edges or pixel detail.
-Export/Analysis remains the native-resolution mask-export stage. See ADR 0025.
-Latest CI and native Qt acceptance must be checked; the operator's real corpus
-has not yet been batch-converted. RGB/two-mask training and Phoenix queue work
-remain separate from photometric-stereo training.
+**PR #6 active workflow:** Labels import prepares missing `dual_contour_v1`
+sidecars from saved quads without changing source files. Verification displays
+the prepared contours and creates explicit SHA-bound review receipts only
+after the operator confirms both borders. Conversion preserves four vertices
+exactly; it does not infer curved edges or pixel detail. Export/Analysis
+remains the native-resolution mask-export stage. See ADR 0025. All five CI
+workflows passed at head `2f0795b` (Dataset Integrity: 83 tests). Native Qt
+acceptance and the operator's real-corpus conversion remain pending.
+RGB/two-mask training and Phoenix queue work remain separate from
+photometric-stereo training.
 
 ## 2026-12-11 — Batch-completion review navigation correction (PR #6)
 
