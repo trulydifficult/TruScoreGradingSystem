@@ -3111,10 +3111,11 @@ class TruScoreDatasetFrame(QFrame):
                     f"Pipeline: {pipeline_name}\n\n"
                     f"Recognized labels: {compatible_count}\n"
                     f"Incompatible/invalid labels: {incompatible_count}\n\n"
-                    "Import the matching JPEGs and inspect the two real quads "
-                    "in the Verification tab. Recognized proposals are NOT "
-                    "certified segmentation ground truth. "
-                    "Phoenix export/training for these pipelines is not implemented."
+                    "Import the matching exported JPEGs. Labels prepares "
+                    "dual_contour_v1 sidecars; inspect and explicitly review both "
+                    "contours in Verification before using Export/Analysis. "
+                    "Recognized proposals are not automatically approved ground truth. "
+                    "Phoenix queue eligibility is checked against the exported dataset contract."
                 )
                 return
 
