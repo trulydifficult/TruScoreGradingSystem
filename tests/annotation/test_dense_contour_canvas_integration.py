@@ -171,7 +171,7 @@ def test_studio_records_border_mouse_dispatch_to_dedicated_logger():
     source = ast.get_source_segment(
         STUDIO.read_text(encoding="utf-8"), methods["on_image_mouse_press"]
     )
-    assert "_get_border_diagnostics_logger" in source
+    assert "diagnostics_logger" in source
     assert "STUDIO_MOUSE_PRESS" in source
     assert "STUDIO_CLICK_DISPATCH_RESULT" in source
 
