@@ -485,8 +485,8 @@ class VerificationImageCard(QFrame):
         # Leave room for the card's 2px frame border and 2px layout margins.
         # The former -6 width exceeded the actual inner width (65px card ->
         # 57px available), causing thumbnails to touch/overrun the right edge.
-        image_height = self.cell_height - 34
-        image_width = self.cell_width - 12
+        image_height = self.cell_height - 38
+        image_width = self.cell_width - 16
         self.image_container.setFixedSize(image_width, image_height)
         self.image_container.setStyleSheet(
             "QFrame { border: none; background: transparent; }"
@@ -1332,7 +1332,7 @@ class TruScoreDatasetFrame(QFrame):
         # Width is specified in visible output pixels, then mapped back to
         # source pixels before the native-resolution image is downscaled.
         foreground_width = max(1, round(display_line_width / scale))
-        outline_width = foreground_width + max(2, round(1.5 / scale))
+        outline_width = foreground_width + max(1, round(0.8 / scale))
         painter = QPainter(pixmap)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         for vertices, color in (
@@ -1373,7 +1373,7 @@ class TruScoreDatasetFrame(QFrame):
                 if quad_file is not None:
                     record = load_dual_quad_label(quad_file, image_path)
                     self._draw_dual_quad_overlay(
-                        pixmap, record, target_size, display_line_width=2.5
+                        pixmap, record, target_size, display_line_width=1.5
                     )
             except (OSError, ValueError) as error:
                 self.logger.warning("Thumbnail source annotation unavailable for %s: %s",
@@ -1432,7 +1432,7 @@ class TruScoreDatasetFrame(QFrame):
                     self._draw_dual_quad_overlay(
                         pixmap, record,
                         self.verification_preview_label.contentsRect().size(),
-                        display_line_width=3.5
+                        display_line_width=2.0
                     )
                     message = (
                         f"{Path(image_path).name}\n"
