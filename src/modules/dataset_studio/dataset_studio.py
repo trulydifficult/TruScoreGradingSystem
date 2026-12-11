@@ -117,6 +117,32 @@ class DualQuadPreparationWorker(QThread):
         self.preparation_completed.emit(summary)
 
 
+class DualContourMaskPreviewWorker(QThread):
+    """Generate unreviewed native-resolution mask previews on explicit request."""
+    preview_completed = pyqtSignal(dict)
+
+    def __init__(self, images, annotation_root):
+        super().__init__()
+        self.images = list(images)
+        self.annotation_root = Path(annotation_root)
+        self.logger = setup_truscore_logging(
+            "DatasetStudio.DualContourMaskPreview", "dataset_studio.log"
+        )
+
+    def run(self):
+        try:
+            from shared.dataset_tools.dual_contour_mask_preview import generate_dual_contour_preview_masks
+            summary = generate_dual_contour_preview_masks(self.images, self.annotation_root)
+            self.logger.info("Manual dual-contour mask preview complete: %s", summary)
+            self.preview_completed.emit(summary)
+        except Exception:
+            self.logger.exception("Manual dual-contour mask preview failed")
+            self.preview_completed.emit({
+                "generated": 0, "existing": 0, "skipped": 0, "invalid": len(self.images),
+                "masks_generated": 0, "masks_existing": 0, "error": "See dataset_studio.log",
+            })
+
+
 class DualContourMaskExportWorker(QThread):
     """Background export of reviewed native-resolution dual-contour masks."""
     export_completed = pyqtSignal(dict)
@@ -717,8 +743,6 @@ class TruScoreDatasetFrame(QFrame):
                 
                 # Auto-save project after initial configuration
                 self.save_project_progress()
-                # Project selection may happen after images and labels were loaded.
-                self._start_dual_quad_preparation()
             else:
                 self.current_pipeline = None
                 print("No pipeline configuration available")
@@ -1021,7 +1045,7 @@ class TruScoreDatasetFrame(QFrame):
         left_layout.addWidget(self.format_indicator_label)
 
         self.dual_quad_preparation_status_label = QLabel(
-            "Dual-contour preparation: waiting for matching quad labels and exported images."
+            "Step 1: convert matching labels to dual contours. Step 2: generate preview masks. Both require your action."
         )
         self.dual_quad_preparation_status_label.setWordWrap(True)
         self.dual_quad_preparation_status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -1098,7 +1122,7 @@ class TruScoreDatasetFrame(QFrame):
                 border: 1px solid {TruScoreTheme.PLASMA_BLUE};
             }}
         """)
-        self.conversion_frame.setFixedHeight(60)
+        self.conversion_frame.setMinimumHeight(150)
         left_layout.addWidget(self.conversion_frame)
         
         conversion_layout = QVBoxLayout(self.conversion_frame)
@@ -1125,6 +1149,20 @@ class TruScoreDatasetFrame(QFrame):
         """)
         self.convert_btn.setVisible(False)  # Hidden until YOLO files are detected
         conversion_layout.addWidget(self.convert_btn)
+
+        self.convert_dual_contours_btn = QPushButton("CONVERT LABELS → DUAL CONTOURS")
+        self.convert_dual_contours_btn.setFont(QFont("Permanent Marker", 12))
+        self.convert_dual_contours_btn.setFixedHeight(40)
+        self.convert_dual_contours_btn.setStyleSheet(get_quantum_button_style())
+        self.convert_dual_contours_btn.clicked.connect(self._start_dual_quad_preparation)
+        conversion_layout.addWidget(self.convert_dual_contours_btn)
+
+        self.generate_dual_masks_btn = QPushButton("GENERATE OUTER & GRAPHIC MASKS")
+        self.generate_dual_masks_btn.setFont(QFont("Permanent Marker", 12))
+        self.generate_dual_masks_btn.setFixedHeight(40)
+        self.generate_dual_masks_btn.setStyleSheet(get_quantum_button_style())
+        self.generate_dual_masks_btn.clicked.connect(self._start_dual_contour_mask_preview)
+        conversion_layout.addWidget(self.generate_dual_masks_btn)
     
     def create_coco_labels_subtab(self):
         """Create COCO Labels sub-tab"""
@@ -1477,6 +1515,19 @@ class TruScoreDatasetFrame(QFrame):
         pixmap = QPixmap(str(image_path))
         if pixmap.isNull():
             return QPixmap()
+        if self.verification_grid_view in {"physical_mask", "graphic_mask"}:
+            component = ("outer_border" if self.verification_grid_view == "physical_mask"
+                         else "graphic_border")
+            mask_path = self._dual_contour_preview_mask_path(image_path, component)
+            if mask_path.is_file():
+                mask = QPixmap(str(mask_path))
+                if not mask.isNull():
+                    painter = QPainter(pixmap)
+                    painter.setOpacity(0.72)
+                    painter.drawPixmap(0, 0, mask.scaled(
+                        pixmap.size(), Qt.AspectRatioMode.IgnoreAspectRatio,
+                        Qt.TransformationMode.FastTransformation))
+                    painter.end()
         from shared.dataset_tools.dual_quad_dataset import CONTOUR_PIPELINES
         if (self.verification_grid_view == "original_annotations"
                 and getattr(self, "current_pipeline", None) in CONTOUR_PIPELINES):
@@ -1509,16 +1560,28 @@ class TruScoreDatasetFrame(QFrame):
     def _update_verification_mask_placeholder(self):
         if not hasattr(self, "verification_mask_preview_label"):
             return
-        mask_name = ("Mask 1 — Physical Card Edge"
-                     if getattr(self, "verification_preview_mask", "physical") == "physical"
+        component = ("outer_border" if getattr(self, "verification_preview_mask", "physical") == "physical"
+                     else "graphic_border")
+        mask_name = ("Mask 1 — Physical Card Edge" if component == "outer_border"
                      else "Mask 2 — Printed Graphic Border")
+        image_path = getattr(self, "selected_verification_image", None)
+        mask_path = self._dual_contour_preview_mask_path(image_path, component) if image_path else None
+        if mask_path is not None and mask_path.is_file():
+            pixmap = QPixmap(str(mask_path))
+            if not pixmap.isNull():
+                self.verification_mask_preview_label.setText(
+                    f"{mask_name}\\nPREVIEW — NOT APPROVED GROUND TRUTH")
+                self.verification_mask_preview_label.setPixmap(
+                    pixmap.scaled(self.verification_mask_preview_label.contentsRect().size(),
+                                  Qt.AspectRatioMode.KeepAspectRatio,
+                                  Qt.TransformationMode.SmoothTransformation))
+                return
         self.verification_mask_preview_label.setPixmap(QPixmap())
         self.verification_mask_preview_label.setText(
-            f"{mask_name}\n\nNOT EXPORTED\n\n"
-            "Review both prepared contours, then use Export/Analysis to create "
-            "native-resolution masks. Importing or converting labels never "
-            "approves segmentation ground truth."
-        )
+            f"{mask_name}\\n\\nNOT GENERATED\\n\\n"
+            "In Labels, explicitly choose GENERATE OUTER & GRAPHIC MASKS. "
+            "Preview masks are for visual comparison only and do not approve "
+            "segmentation ground truth.")
 
     def _dual_contour_review_state(self, candidate):
         """Return whether the exact current dense sidecar has a valid receipt."""
@@ -2704,9 +2767,6 @@ class TruScoreDatasetFrame(QFrame):
                     # Save project progress after importing images (enterprise workflow)
                     self.save_project_progress()
 
-                    # Labels may have been imported before their matching images.
-                    # Preparation is background work, so it is safe to start here.
-                    self._start_dual_quad_preparation()
                     
                     # 🚨 TRIGGER: Populate verification tab after image import (DISABLED - causes UI freeze)
                     # if hasattr(self, 'imported_labels') and self.imported_labels:
@@ -3064,9 +3124,6 @@ class TruScoreDatasetFrame(QFrame):
             
             self.update_status(f"Imported {processed_count} label files")
 
-            # Quad proposals are the initializer for the canonical dense
-            # sidecars. Prepare them in the background as part of Labels import.
-            self._start_dual_quad_preparation()
             
             # Conversion metadata is no longer current when source labels change.
             if processed_count > 0:
@@ -3085,74 +3142,123 @@ class TruScoreDatasetFrame(QFrame):
             print(f"Error processing label files: {e}")
     
     def _start_dual_quad_preparation(self):
-        """Idempotently prepare missing dense contour sidecars for this project."""
+        """Run label conversion only after an explicit operator confirmation."""
         from shared.dataset_tools.dual_quad_dataset import CONTOUR_PIPELINES
-
         if getattr(self, "current_pipeline", None) not in CONTOUR_PIPELINES:
+            QMessageBox.information(self, "Dual-Contour Conversion",
+                "Select a supported dual-contour pipeline before converting labels.")
             return
-        if not getattr(self, "images", None):
-            if hasattr(self, "dual_quad_preparation_status_label"):
-                self.dual_quad_preparation_status_label.setText(
-                    "Dual-contour preparation: waiting for matching exported images."
-                )
-            self.logger.info(
-                "Dual-contour preparation deferred: import the matching exported images first"
-            )
-            return
-        if not getattr(self, "imported_labels", None):
-            if hasattr(self, "dual_quad_preparation_status_label"):
-                self.dual_quad_preparation_status_label.setText(
-                    "Dual-contour preparation: waiting for quad proposal labels."
-                )
-            self.logger.info(
-                "Dual-contour preparation deferred: import the quad proposal labels first"
-            )
+        if not getattr(self, "images", None) or not getattr(self, "imported_labels", None):
+            QMessageBox.information(self, "Dual-Contour Conversion",
+                "Load the matching exported images and quad proposal labels first.")
             return
         worker = getattr(self, "dual_quad_preparation_worker", None)
         if worker is not None and worker.isRunning():
-            self._dual_quad_preparation_rerun_requested = True
-            self.logger.info(
-                "Dual-contour preparation already running; a follow-up pass is scheduled "
-                "for the latest imported images and labels"
-            )
+            QMessageBox.information(self, "Conversion in Progress",
+                "The dual-contour conversion is already running.")
+            return
+        reply = QMessageBox.question(
+            self, "Convert Labels to Dual Contours?",
+            f"Convert matching quad labels into dual_contour_v1 sidecars?\\n\\n"
+            f"Loaded images: {len(self.images)}\\n"
+            "Existing valid sidecars will be preserved. Source labels and images "
+            "will not be modified. This does not generate masks or approve ground truth.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if reply != QMessageBox.StandardButton.Yes:
             return
         annotation_root = PROJECT_ROOT / "src" / "shared" / "annotations"
+        self.convert_dual_contours_btn.setEnabled(False)
+        self.generate_dual_masks_btn.setEnabled(False)
+        self.dual_quad_preparation_status_label.setText(
+            f"Converting matching labels for {len(self.images)} images...")
         self.dual_quad_preparation_worker = DualQuadPreparationWorker(
-            self.images, self.imported_labels, annotation_root
-        )
+            self.images, self.imported_labels, annotation_root)
         self.dual_quad_preparation_worker.preparation_completed.connect(
-            self._on_dual_quad_preparation_completed
-        )
-        if hasattr(self, "dual_quad_preparation_status_label"):
-            self.dual_quad_preparation_status_label.setText(
-                f"Preparing dual contours for {len(self.images)} loaded images..."
-            )
+            self._on_dual_quad_preparation_completed)
+        self.dual_quad_preparation_worker.finished.connect(
+            self.dual_quad_preparation_worker.deleteLater)
         self.dual_quad_preparation_worker.start()
-        self.logger.info(
-            "Started Labels-tab dual-contour preparation for %d images",
-            len(self.images),
-        )
+        self.logger.info("Operator confirmed dual-contour conversion for %d images", len(self.images))
 
     def _on_dual_quad_preparation_completed(self, summary):
-        self.logger.info("Labels-tab dual-contour preparation summary: %s", summary)
+        self.convert_dual_contours_btn.setEnabled(True)
+        self.generate_dual_masks_btn.setEnabled(True)
+        self.logger.info("Manual dual-contour conversion summary: %s", summary)
         summary_text = (
-            "Dual-contour preparation complete: "
+            "Dual-contour conversion complete: "
             f"{summary['generated']} generated, {summary['existing']} already present, "
-            f"{summary['skipped']} without quad labels, {summary['invalid']} need attention."
-        )
-        if hasattr(self, "dual_quad_preparation_status_label"):
-            self.dual_quad_preparation_status_label.setText(summary_text)
-        self.update_status(
-            "Dual contours prepared: "
-            f"{summary['generated']} generated, {summary['existing']} already present, "
-            f"{summary['skipped']} without quad labels, {summary['invalid']} need attention"
-        )
-        # Refresh Verification only after the preparation worker has finished.
+            f"{summary['skipped']} without quad labels, {summary['invalid']} need attention.")
+        self.dual_quad_preparation_status_label.setText(summary_text)
+        self.update_status(summary_text)
+        QMessageBox.information(self, "Dual-Contour Conversion Complete", summary_text)
         if hasattr(self, "verification_image_widgets"):
             self.populate_verification_tab()
-        if getattr(self, "_dual_quad_preparation_rerun_requested", False):
-            self._dual_quad_preparation_rerun_requested = False
-            self._start_dual_quad_preparation()
+
+    def _start_dual_contour_mask_preview(self):
+        """Generate preview masks only after a separate operator confirmation."""
+        from shared.dataset_tools.dual_quad_dataset import CONTOUR_PIPELINES, find_dual_contour_for_image
+        if getattr(self, "current_pipeline", None) not in CONTOUR_PIPELINES:
+            QMessageBox.information(self, "Generate Preview Masks",
+                "Select a supported dual-contour pipeline first.")
+            return
+        if not getattr(self, "images", None):
+            QMessageBox.information(self, "Generate Preview Masks", "Load exported images first.")
+            return
+        sidecar_root = PROJECT_ROOT / "src" / "shared" / "annotations" / "dual_contour_ground_truth"
+        prepared = sum(1 for image in self.images
+                       if find_dual_contour_for_image(image, sidecar_root) is not None)
+        if prepared == 0:
+            QMessageBox.information(self, "Generate Preview Masks",
+                "Convert labels to dual contours first. No matching prepared sidecars were found.")
+            return
+        reply = QMessageBox.question(
+            self, "Generate Outer & Graphic Masks?",
+            f"Rasterize the two prepared contours into native-resolution preview masks?\\n\\n"
+            f"Images loaded: {len(self.images)}\\nPrepared sidecars found: {prepared}\\n"
+            "Existing valid preview masks will be preserved. These previews do not "
+            "create review receipts, approve segmentation ground truth, or start training.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+        worker = getattr(self, "dual_contour_mask_preview_worker", None)
+        if worker is not None and worker.isRunning():
+            QMessageBox.information(self, "Mask Generation", "Mask generation is already running.")
+            return
+        annotation_root = PROJECT_ROOT / "src" / "shared" / "annotations"
+        self.convert_dual_contours_btn.setEnabled(False)
+        self.generate_dual_masks_btn.setEnabled(False)
+        self.dual_quad_preparation_status_label.setText(
+            "Generating native-resolution outer and graphic preview masks...")
+        worker = DualContourMaskPreviewWorker(self.images, annotation_root)
+        worker.preview_completed.connect(self._on_dual_contour_mask_preview_completed)
+        worker.finished.connect(worker.deleteLater)
+        self.dual_contour_mask_preview_worker = worker
+        worker.start()
+        self.logger.info("Operator confirmed dual-contour preview-mask generation for %d images", len(self.images))
+
+    def _on_dual_contour_mask_preview_completed(self, summary):
+        self.convert_dual_contours_btn.setEnabled(True)
+        self.generate_dual_masks_btn.setEnabled(True)
+        self.logger.info("Manual dual-contour mask preview summary: %s", summary)
+        summary_text = (
+            "Preview masks complete: "
+            f"{summary.get('masks_generated', 0)} generated, "
+            f"{summary.get('masks_existing', 0)} already present; "
+            f"{summary.get('skipped', 0)} skipped, {summary.get('invalid', 0)} need attention.")
+        self.dual_quad_preparation_status_label.setText(summary_text)
+        self.update_status(summary_text)
+        QMessageBox.information(self, "Preview Mask Generation Complete", summary_text)
+        if hasattr(self, "verification_image_widgets"):
+            self.populate_verification_tab()
+        if getattr(self, "selected_verification_image", None):
+            self.show_verification_preview(self.selected_verification_image)
+
+    def _dual_contour_preview_mask_path(self, image_path, component):
+        image_path = Path(image_path)
+        return (PROJECT_ROOT / "src" / "shared" / "annotations"
+                / "dual_contour_mask_previews" / component
+                / (image_path.name + ".png"))
 
     def _show_pipeline_compatibility_report(self, compatible_count, incompatible_count, pipeline_name):
         """Show pipeline compatibility report to user"""
