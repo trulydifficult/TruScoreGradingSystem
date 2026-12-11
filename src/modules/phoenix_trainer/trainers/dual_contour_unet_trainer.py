@@ -349,9 +349,17 @@ class DualContourUNetTrainer(BaseTrainer):
         }
 
     def train(self):
-        """Run normal model selection, then report untouched held-out test metrics."""
+        """Run validation-based model selection, then evaluate its best checkpoint."""
         super().train()
+        best_checkpoint = self.output_dir / "best_model.pth"
+        if not best_checkpoint.is_file():
+            raise RuntimeError("Phoenix completed without producing a best validation checkpoint.")
+        checkpoint = torch.load(
+            best_checkpoint, map_location=self.device, weights_only=False
+        )
+        self.model.load_state_dict(checkpoint["model_state_dict"])
         metrics = self.evaluate_test()
+        metrics["selected_checkpoint"] = str(best_checkpoint)
         report = self.output_dir / "test_metrics.json"
         report.write_text(json.dumps(metrics, indent=2, sort_keys=True) + "\n",
                           encoding="utf-8")
