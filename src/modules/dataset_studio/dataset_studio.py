@@ -67,16 +67,30 @@ class DualQuadPreparationWorker(QThread):
 
     def run(self):
         from shared.dataset_tools.dual_quad_dataset import (
-            find_quad_for_image, convert_dual_quad_to_contour_v1,
+            json_label_kind, convert_dual_quad_to_contour_v1,
             DualQuadDatasetError,
         )
+        proposals_by_stem = {}
+        for item in self.imported_labels:
+            try:
+                label_path = Path(item["path"]) if isinstance(item, dict) else Path(item)
+                if label_path.suffix.lower() == ".json" and json_label_kind(label_path) == "dual_quad_proposal":
+                    proposals_by_stem.setdefault(label_path.stem.casefold(), []).append(label_path)
+            except (DualQuadDatasetError, OSError, ValueError) as exc:
+                self.logger.warning("Imported label could not be indexed: %s", exc)
         summary = {"generated": 0, "existing": 0, "skipped": 0, "invalid": 0}
         for image_path in self.images:
             try:
-                proposal = find_quad_for_image(image_path, self.imported_labels)
-                if proposal is None:
+                candidates = proposals_by_stem.get(Path(image_path).stem.casefold(), [])
+                if not candidates:
                     summary["skipped"] += 1
                     continue
+                if len(candidates) > 1:
+                    raise DualQuadDatasetError(
+                        f"Ambiguous duplicate quad labels for {Path(image_path).name}: "
+                        + ", ".join(path.name for path in candidates)
+                    )
+                proposal = candidates[0]
                 result = convert_dual_quad_to_contour_v1(
                     proposal, image_path,
                     self.annotation_root / "dual_contour_ground_truth",
