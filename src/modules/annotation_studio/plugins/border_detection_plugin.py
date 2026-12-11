@@ -354,7 +354,7 @@ class BorderDetectionSettingsWidget(QWidget):
         self.logger = logging.getLogger("ModularAnnotationStudio.BorderDetectionSettings")
         self.logger.setLevel(logging.DEBUG)
         self.diagnostics_logger = _border_diagnostics_logger()
-        (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info("SETTINGS_WIDGET_INITIALIZED widget_id=%s", hex(id(self)))
+        (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info("SETTINGS_WIDGET_INITIALIZED widget_id=%s", hex(id(self))))
 
         # Core state management
         self.plugin_instance = None  # Will be set by plugin
@@ -668,7 +668,7 @@ class BorderDetectionSettingsWidget(QWidget):
             return annotated_image
             
         except Exception as e:
-            (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.exception("OVERLAY_RENDER_FAILED")
+            (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.exception("OVERLAY_RENDER_FAILED"))
             self.logger.error(f"draw_overlay failed: {e}")
             return image
 
@@ -708,11 +708,11 @@ class BorderDetectionSettingsWidget(QWidget):
                 if hasattr(self.studio, 'quick_redraw_with_rotation'):
                     self.studio.quick_redraw_with_rotation(force_redraw=force_redraw)
                     if force_redraw:
-                        (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info("REDRAW_DISPATCH_COMPLETE via=quick_redraw_with_rotation")
+                        (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info("REDRAW_DISPATCH_COMPLETE via=quick_redraw_with_rotation"))
                 else:
                     self.studio.update_image_with_annotations(self.annotations)
                     if force_redraw:
-                        (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info("REDRAW_DISPATCH_COMPLETE via=update_image_with_annotations")
+                        (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info("REDRAW_DISPATCH_COMPLETE via=update_image_with_annotations"))
             else:
                 self.logger.error("No studio reference; cannot refresh border overlay")
 
@@ -720,7 +720,7 @@ class BorderDetectionSettingsWidget(QWidget):
 
         except Exception as e:
             self.logger.error("Visualization update failed: %s", e)
-            (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.exception("REDRAW_FAILED force_redraw=%s", force_redraw)
+            (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.exception("REDRAW_FAILED force_redraw=%s", force_redraw))
             self._updating_visualization = False
 
     def update_statistics(self):
@@ -2030,7 +2030,7 @@ class BorderDetectionSettingsWidget(QWidget):
 
         except Exception as e:
             import traceback
-            (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.exception("CANVAS_CLICK_FAILED")
+            (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.exception("CANVAS_CLICK_FAILED"))
             self.logger.error(f"Canvas click error: {e}")
             self.logger.error(f"Traceback: {traceback.format_exc()}")
             return False
@@ -2042,7 +2042,7 @@ class BorderDetectionSettingsWidget(QWidget):
             image_x, image_y, self.dense_edit_mode,
         ))
         handled = self.on_canvas_click(image_x, image_y)
-        (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info("WIDGET_HANDLE_CLICK_RESULT handled=%s", handled)
+        (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info("WIDGET_HANDLE_CLICK_RESULT handled=%s", handled))
         return handled
 
     def on_confidence_changed(self, value):
@@ -2685,7 +2685,7 @@ class BorderDetectionPlugin(BaseAnnotationPlugin):
         self.logger = logging.getLogger("ModularAnnotationStudio.BorderDetectionPlugin")
         self.logger.setLevel(logging.DEBUG)
         self.diagnostics_logger = _border_diagnostics_logger()
-        (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info("PLUGIN_INITIALIZED plugin_id=%s", hex(id(self)))
+        (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info("PLUGIN_INITIALIZED plugin_id=%s", hex(id(self))))
 
         # Core state
         self.current_image = None
@@ -2728,9 +2728,9 @@ class BorderDetectionPlugin(BaseAnnotationPlugin):
         ))
         if self.settings_widget:
             handled = self.settings_widget.handle_click(image_x, image_y)
-            (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info("PLUGIN_HANDLE_CLICK_RESULT handled=%s", handled)
+            (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info("PLUGIN_HANDLE_CLICK_RESULT handled=%s", handled))
             return handled
-        (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.error("PLUGIN_HANDLE_CLICK_FAILED reason=no_settings_widget")
+        (getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.error("PLUGIN_HANDLE_CLICK_FAILED reason=no_settings_widget"))
         return False
     
     def handle_drag(self, image_x: float, image_y: float) -> bool:
