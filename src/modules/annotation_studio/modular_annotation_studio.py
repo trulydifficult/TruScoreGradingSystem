@@ -2110,10 +2110,14 @@ class ModularAnnotationStudio(QMainWindow):
                        if widget is not None else getattr(plugin, "annotations", None))
         if not annotations:
             return magnified_image
+        dense_paths = getattr(widget, "dense_paths", {}) if widget is not None else {}
+        dense_active = getattr(widget, "dense_edit_mode", "off") != "off" if widget is not None else False
         import cv2
         import numpy as np
         for ann in annotations:
-            verts = (ann.vertices if getattr(ann, "vertices", None)
+            dense_path = dense_paths.get(ann.class_id) if dense_active else None
+            verts = (dense_path.vertices if dense_path is not None
+                     else ann.vertices if getattr(ann, "vertices", None)
                      else ((ann.x1, ann.y1), (ann.x2, ann.y1),
                            (ann.x2, ann.y2), (ann.x1, ann.y2)))
             coords = np.rint(np.asarray(
