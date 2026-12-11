@@ -2234,3 +2234,20 @@ New regression tests cover cache-bypassing mode changes, nearest-segment
 projection and visible selected-path handles. CI and native Qt operator
 retest remain pending; previous 129-test CI does not verify this correction.
 See ADR 0023.
+
+
+## 2026-12-11 — Completed-batch review navigation correction
+
+The final card remains loaded after the annotation batch reports completion.
+The completion state blocks duplicate Space-bar export without disabling
+Previous navigation. A successful previous-card load clears completion state;
+failed loads preserve it. Three regression tests were added, and the operator
+reported 34 passing tests in the focused local suite (not CI). Native Qt
+acceptance remains pending.
+
+The operator reaffirmed the intended workflow: keep the four-corner Original
+Quad editor as the simple default, inspect/adjust the two detected borders,
+press Space to save/export and advance. Dense contours stay available but
+opt-in for the rare irregular card. No additional shortcut/toolbar workflow
+is planned. The next major objective is valid dual-contour segmentation data
+through Dataset Studio, not further annotation UI expansion.
