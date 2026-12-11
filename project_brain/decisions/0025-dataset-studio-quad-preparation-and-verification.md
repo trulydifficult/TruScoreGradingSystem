@@ -1,7 +1,7 @@
 # ADR 0025 — Dataset Studio quad preparation and verification review
 
 Date: 2026-12-11
-Status: IMPLEMENTED IN PR #6; CI AND NATIVE OPERATOR ACCEPTANCE PENDING
+Status: IMPLEMENTED; CI VERIFIED AT PR #6 HEAD 2f0795b; NATIVE OPERATOR ACCEPTANCE PENDING
 Follows: ADR 0020, ADR 0021, ADR 0023 and ADR 0024
 Traceability: BORDER-01, DATASET-SEG-01, FACT-01, FACT-02
 
@@ -86,9 +86,20 @@ idempotence, existing-sidecar preservation and the Labels/Verification
 wiring. Dataset Integrity also needs the shared physical-card identity and
 annotation-review modules in its sparse checkout.
 
-At the current PR head, GitHub Actions is being rerun after fixing the
-sparse-checkout and source-contract test expectations. CI results must be
-checked against the latest head before this ADR is considered CI-verified.
+At PR #6 head `2f0795b1e868232c3999680b7d4cfa553acb4841`, all five
+required GitHub Actions workflows passed:
+
+- Dataset Integrity — **83 passed** (run 48739909837).
+- Annotation Integrity — passed (run 48739909720).
+- Phoenix Foundation — passed (run 48739909553).
+- Phoenix Dataset Handoff — passed (run 48739909699).
+- Project Memory Integrity — passed (run 48739909620).
+
+The suite includes source/image pairing, exact four-vertex preservation,
+idempotence, source immutability, existing-sidecar preservation, physical-card
+identity rejection, Labels worker wiring and explicit Verification review
+receipt wiring. These are CI/source-contract results, not native Qt acceptance.
+
 Native Qt acceptance and a real-corpus batch conversion of the operator's
 existing annotations remain pending. No claim is made that the full corpus
-has already been converted or exported.
+has already been converted, visually reviewed or exported.
