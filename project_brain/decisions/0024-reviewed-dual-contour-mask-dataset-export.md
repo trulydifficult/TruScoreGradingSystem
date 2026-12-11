@@ -102,7 +102,8 @@ surface-defect U-Net. The new adapter consumes three-channel RGB and two
 independent binary masks with BCE-with-logits loss. It requires the persisted
 `truscore_physical_card_split_v1` manifest and does not generate a random
 image split. Source images and masks remain native resolution; the initial
-training sampler uses 512x512 patches. Validation reports separate outer and
+training sampler uses 512x512 patches and masks padded edge pixels out of
+loss/metrics. Validation reports separate outer and
 graphic Dice/IoU plus their means. The trainer verifies source-image SHA-256
 and rejects physical-card groups crossing split boundaries. After model
 selection it evaluates the untouched test split once and writes
@@ -121,8 +122,13 @@ The dataset contract marks a split-ready dataset training-ready because the
 matching trainer is now registered; queue publication still requires the
 operator's explicit action.
 
+A disposable end-to-end one-epoch smoke script is available at
+`scripts/verify_dual_contour_trainer.py`; it writes diagnostics to
+`src/Logs/dual_contour_trainer_smoke.log` and checks best/final checkpoints
+plus held-out metrics without touching project data.
+
 This is implementation evidence, not a completed training result. Remaining
-acceptance includes running the queue on the operator's Arch/ROCm machine,
+acceptance includes running the smoke script and queue on the operator's Arch/ROCm machine,
 training on reviewed real cards and verifying exported masks visually in
 Dataset Studio. The code now reports held-out test metrics after training; a
 real-corpus result has not yet been produced. Photometric stereo
