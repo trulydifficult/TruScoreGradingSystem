@@ -73,6 +73,7 @@ from shared.dataset_tools.border_quad import (
     moved_corner, moved_side, moved_quad, quad_inside_image,
 )
 from shared.dataset_tools.dual_contour_editor import EditableContourPath
+from shared.dataset_tools.physical_card_identity import parse_physical_card_filename
 from shared.dataset_tools.dual_contour_ground_truth import (
     validate_dual_contour_record, DualContourError,
 )
@@ -2648,6 +2649,15 @@ class BorderDetectionSettingsWidget(QWidget):
                 width, height = opened.size
                 opened.verify()
 
+            identity = parse_physical_card_filename(exported.name)
+            selected_face = self.dense_face_combo.currentData() or "unknown"
+            if identity is not None and selected_face != identity["face"]:
+                raise ValueError(
+                    f"Filename {exported.name!r} identifies the {identity['face']} "
+                    f"side, but Card face is set to {selected_face!r}. "
+                    "Correct the Card face selection before saving."
+                )
+
             record = {
                 "schema": "dual_contour_v1",
                 "image_file": exported.name,
@@ -2657,8 +2667,10 @@ class BorderDetectionSettingsWidget(QWidget):
                 "source_image_sha256": proposal.get("source_image_sha256"),
                 "coordinate_frame": "exported_rotated_image_pixels",
                 "rotation_degrees": float(proposal.get("rotation_degrees", self.rotation_angle)),
-                "face": self.dense_face_combo.currentData() or "unknown",
-                "physical_card_id": None,
+                "face": identity["face"] if identity is not None else selected_face,
+                "physical_card_id": (
+                    identity["physical_card_id"] if identity is not None else None
+                ),
                 "contours": [
                     self.dense_paths[class_id].to_component_record()
                     for class_id in (0, 1)
