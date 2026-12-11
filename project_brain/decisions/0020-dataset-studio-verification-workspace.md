@@ -1,7 +1,7 @@
 # ADR 0020 — Dataset Studio verification workspace views
 
 Date: 2026-12-10
-Status: SOURCE + CI VERIFIED ON FEATURE BRANCH — NATIVE GUI ACCEPTANCE PENDING
+Status: ITERATIVE GUI FEEDBACK INCORPORATED — LATEST LEGIBILITY/FIT PATCH CI PENDING
 Traceability: ADR 0012, ADR 0013, ADR 0018, ADR 0019
 
 ## Context
@@ -34,6 +34,8 @@ its import, project, pipeline, export or Phoenix architecture.
   global grid selector. Until generated targets exist, it displays an explicit
   NOT GENERATED explanation rather than a fabricated mask.
 - Existing non-contour COCO/YOLO preview paths remain in place.
+- Use electric-cyan outer and vivid-magenta graphic strokes with a dark under-stroke. Compute native stroke width from final display scale so the visible line width is consistent in grid and detail preview.
+- Verification thumbnail image area must fit within the true inner card width after frame borders and layout margins; render to QLabel.contentsRect().
 
 ## Scope and evidence
 
