@@ -1,13 +1,15 @@
 
 
-**PR #6 follow-up:** auto-detection now initializes dense editable paths;
-diagnostics go only to the dedicated Border Detection log. Shared review
-receipts are SHA-bound to sidecars and image bytes. Dataset Studio exports
-reviewed native-resolution dual-contour masks. PR #6 now adds a grouped split,
-dedicated 3-channel RGB / two-mask U-Net trainer, and explicit Phoenix queue
-publication. Training uses 512px patches, separate Dice/IoU metrics and atomic
-resumable checkpoints. Real-corpus training, held-out test evaluation, native
-queue launch and Qt acceptance remain pending.
+**PR #6 active workflow:** Labels import now prepares missing
+`dual_contour_v1` sidecars from saved quads without changing source files.
+Verification displays the prepared contours and creates explicit SHA-bound
+review receipts only after the operator confirms both borders. Conversion
+preserves four vertices exactly; it does not infer curved edges or pixel detail.
+Export/Analysis remains the native-resolution mask-export stage. See ADR 0025.
+Latest CI and native Qt acceptance must be checked; the operator's real corpus
+has not yet been batch-converted. RGB/two-mask training and Phoenix queue work
+remain separate from photometric-stereo training.
+
 ## 2026-12-11 — Batch-completion review navigation correction (PR #6)
 
 The completion state now retains the final loaded card, plugin geometry and
