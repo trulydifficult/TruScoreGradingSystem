@@ -1362,7 +1362,7 @@ class TruScoreDatasetFrame(QFrame):
                      else "Mask 2 — Printed Graphic Border")
         self.verification_mask_preview_label.setPixmap(QPixmap())
         self.verification_mask_preview_label.setText(
-            f"{mask_name}\\n\\nNOT GENERATED\\n\\n"
+            f"{mask_name}\n\nNOT GENERATED\n\n"
             "This dataset contains contour proposals, not approved segmentation "
             "ground truth. A validated model-specific mask converter is not "
             "available yet."
