@@ -22,10 +22,10 @@ Integrity also passed (workflow runs 48720715659, 48720715692,
 review/export acceptance and real-corpus export are pending.
 
 Remaining gates: Verification-tab display/inspection of generated masks,
-deterministic physical-card-grouped train/validation/test splitting using the
-confirmed strict filename identity, and the real high-resolution RGB
-segmentation trainer. Do not split by image until front/back leakage is
-prevented. See ADR 0024.
+integration of the new deterministic physical-card-grouped split utility
+with Dataset Studio/Phoenix, and a dedicated high-resolution RGB
+multi-label dual-contour trainer. The existing U-Net is not a substitute: it
+expects six-channel RGB+normal input and one grayscale mask. See ADR 0024.
 
 ## 2026-12-11 — Completed-batch review navigation correction (PR #6)
 
