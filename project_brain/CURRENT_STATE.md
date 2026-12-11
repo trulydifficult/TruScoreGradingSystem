@@ -529,3 +529,19 @@ geometry, and atomically creates a content-hash-versioned immutable
 `segmentation_ground_truth=false`, `training_ready=false`. Original quad,
 YOLO and Space-bar proposal exports remain separate. Annotation Integrity
 48689740416 passed (129 tests); native Qt acceptance pending. See ADR 0023.
+
+## Physical-card identity convention (operator-confirmed)
+
+The operator's export naming convention is exactly six decimal digits plus
+`_a` for a front scan or `_b` for a back scan (for example, `000123_a.jpg`
+and `000123_b.jpg`). The shared parser in
+`src/shared/dataset_tools/physical_card_identity.py` accepts only that exact
+stem and returns the six-digit physical-card ID plus side/face. Dense sidecar
+save derives the ID for matching names and refuses a filename/face-selector
+conflict. Legacy/nonmatching names remain usable and retain a null ID; no
+identity is guessed. Reviewed-mask export also derives the ID for matching
+legacy sidecars and rejects conflicting stored IDs/faces. Front-only cards
+are valid; no back is required. The next gate is a deterministic splitter
+that groups by this physical-card ID and rejects missing IDs before any
+train/validation/test assignment. Existing corpus filenames have not been
+renamed or assumed to match this convention.
