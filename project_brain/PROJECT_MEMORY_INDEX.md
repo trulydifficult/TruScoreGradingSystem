@@ -1,6 +1,6 @@
 # TruScore Project Memory — Document Index and Authority Map
 
-Reviewed: 2026-12-11 (PR #6 Labels-to-Verification integration added; all five CI workflows passed at head 2f0795b; native Qt and real-corpus acceptance pending)
+Reviewed: 2026-12-11 (PR #6 explicit Labels conversion and pre-review mask previews implemented; CI and native Qt acceptance pending)
 Repository: trulydifficult/TruScoreGradingSystem
 Active development branch: feature/annotation-dense-contour-canvas (stacked on PR #5, PR #4 and operator-accepted Dataset Studio Verification PR #3)
 Protocol: decisions/0010-authoritative-memory-and-session-recovery.md
@@ -154,6 +154,11 @@ the conflict instead of merging claims silently.
   Labels converts matching quads to immutable dense sidecars; Verification
   displays them and creates explicit SHA-bound review receipts. Four source
   vertices are preserved exactly; irregular edges still require refinement.
+- [0026 — Explicit dual-contour preparation and mask previews](decisions/0026-explicit-dual-contour-preparation-and-mask-previews.md):
+  conversion and mask generation are two separately confirmed Labels actions;
+  saved preview masks are visible in Verification before human review and do
+  not create receipts or training-ready data. ADR 0026 supersedes ADR 0025's
+  automatic preparation and export-only mask-preview workflow.
 - [0022 — Safe dense contour editing primitives](decisions/0022-safe-dense-contour-editing-primitives.md):
   Qt-independent insertion/movement/removal operations preserve semantic
   corners and side arcs; canvas integration remains pending.
