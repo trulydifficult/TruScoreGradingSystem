@@ -74,7 +74,7 @@ The earlier data commit `20b5df6` includes card094 (1571×2174, 0°) with two fi
 
 ## Explicitly not implemented or verified
 
-- Current `dual_contour_proposal_v1` records remain proposals: `human_reviewed=false` and `segmentation_ground_truth=false`, even when `human_corrected=true`. Four vertices may be insufficient for irregular/curved boundaries. No approved `dual_contour_v1` dense contour contract or production instance-mask exporter exists yet.
+- Current `dual_contour_proposal_v1` records remain proposals: `human_reviewed=false` and `segmentation_ground_truth=false`, even when `human_corrected=true`. Four vertices may be insufficient for irregular/curved boundaries. A standalone reviewed-sidecar exporter now creates two true masks and COCO instances; Dataset Studio integration and real-corpus acceptance remain pending.
 - Dataset Studio currently imports/previews proposals but its existing conversion route is bbox/COCO detection (`bbox_only=True`), not true segmentation masks. Its two contour pipeline choices currently refuse conversion rather than falsely claiming support.
 - The intended Dataset Studio → Phoenix high-resolution segmentation route, real RX 7900 XTX ROCm training, held-out boundary/station measurements and approved model acceptance are open.
 - `src/shared/truscore_system/twentyfour_centering.py` needs independent audit: reported 48-perimeter sampling may select short side segments for 5/5/7/7 stations; ray failure may return zero/false 50:50. Inspect current code and historical/Checkplz implementations before changes; invalid geometry must fail explicitly.
@@ -84,7 +84,7 @@ The earlier data commit `20b5df6` includes card094 (1571×2174, 0°) with two fi
 - Annotation Studio UI, Qt layout, transforms and magnifier: `src/modules/annotation_studio/modular_annotation_studio.py`, `magnifier_geometry.py`.
 - Border editor/export/proposals: `src/modules/annotation_studio/plugins/border_detection_plugin.py`.
 - Batch pairing/resume: `src/modules/annotation_studio/existing_label_sessions.py` (local state at `$XDG_STATE_HOME/TruScore/annotation_batch_v1.json`, fallback `~/.local/state/TruScore/annotation_batch_v1.json`; unsaved drags are not checkpointed).
-- Shared geometry/proposals/review: `src/shared/dataset_tools/{border_quad,dual_quad_dataset,annotation_review,annotation_export_paths}.py`.
+- Shared geometry/proposals/review/export: `src/shared/dataset_tools/{border_quad,dual_quad_dataset,dual_contour_ground_truth,dual_contour_editor,annotation_review,dual_contour_mask_export,annotation_export_paths}.py`.
 - Dataset Studio: `src/modules/dataset_studio/dataset_studio.py`, `components/{professional_dataset_selector,pipeline_compatibility_engine}.py`.
 - Phoenix handoff/trainer: `src/shared/dataset_tools/{phoenix_contract,phoenix_handoff}.py`, `src/modules/phoenix_trainer/trainer_registry.py`.
 - 24-station geometry: `src/shared/truscore_system/twentyfour_centering.py`.
@@ -95,14 +95,14 @@ The earlier data commit `20b5df6` includes card094 (1571×2174, 0°) with two fi
 2. Gate 1 of the dense contour contract is implemented on `feature/dual-contour-ground-truth-contract`: read-only `dual_contour_v1` schema validator and deterministic tests for native-pixel provenance, ordered dense paths, semantic corners/side arcs, partial/unavailable/ambiguous states, self-intersection, nesting and non-self-certified training state. See ADR 0021. PR #4 is open draft; head `391c0dad3a3eda51f7c5e1deabd7f93cdf896f97` passed Dataset Integrity 48688001419 (70 tests) and Project Memory Integrity 48688001625.
 3. Gate 2a is implemented on `feature/annotation-dense-contour-editor`: Qt-independent `EditableContourPath` supports safe insertion, movement and removal of intermediate vertices while preserving semantic corners and side arcs; invalid edits roll back and any successful edit clears human review. See ADR 0022. PR #5 is open draft; latest head `e299ac589a82755cc78706965f1a0c11bc7ea0c8` passed Dataset Integrity 48688776939 (78 tests) and Project Memory Integrity 48688776999.
 4. Gate 2b includes the dense canvas, immutable sidecars, redraw/insertion correction and SHA-bound review preflight for complete `dual_contour_v1` records. The receipt binds exact sidecar and exported-image bytes; partial/unavailable contours are rejected. Focused tests and workflow integration are added; CI and native Qt acceptance remain pending. PR #6 remains draft; see ADR 0023.
-5. Add an operator-facing review receipt workflow, then build Dataset Studio adapters for two true independent full-resolution masks/COCO instances from current reviewed sidecars. No box-to-mask approximation.
-6. Only after verified mask conversion, add explicit Phoenix model contracts/training and held-out boundary/station benchmarks. Audit/fix 24-station geometry after source and historical review.
+5. Wire the reviewed mask exporter (ADR 0024) into Dataset Studio's review/export and Verification UI; then implement physical-card-grouped splits and connect the RGB segmentation trainer.
+6. Validate real reviewed-corpus export, physical-card-grouped train/validation/test splits, Phoenix model contracts/training and held-out boundary/station benchmarks. Audit 24-station geometry after source and historical review.
 
 Operator may continue annotating during development. Future splits must group physical-card identity to prevent front/back leakage. Report eligible/excluded/train/validation/test counts by physical card; never assume a fixed 550-card dataset.
 
 ## Required startup references
 
-Read [PROJECT_MEMORY_INDEX.md](PROJECT_MEMORY_INDEX.md), [PROJECT_BOOTSTRAP.md](PROJECT_BOOTSTRAP.md), [PROJECT_MISSION.md](PROJECT_MISSION.md), [PROJECT_REQUIREMENTS.md](PROJECT_REQUIREMENTS.md), [CURRENT_STATE.md](CURRENT_STATE.md), [REFACTOR_STATUS.md](REFACTOR_STATUS.md), relevant ADRs 0012–0023, and [DATASET_TO_PHOENIX_HANDOFF_AUDIT.md](DATASET_TO_PHOENIX_HANDOFF_AUDIT.md). Use [HANDOFF.md](HANDOFF.md) and [CODE_ARCHAEOLOGY.md](CODE_ARCHAEOLOGY.md) for history. Inspect current source/tests and historical/Checkplz implementations before substantial replacements. A passing CI task does not verify an entire module.
+Read [PROJECT_MEMORY_INDEX.md](PROJECT_MEMORY_INDEX.md), [PROJECT_BOOTSTRAP.md](PROJECT_BOOTSTRAP.md), [PROJECT_MISSION.md](PROJECT_MISSION.md), [PROJECT_REQUIREMENTS.md](PROJECT_REQUIREMENTS.md), [CURRENT_STATE.md](CURRENT_STATE.md), [REFACTOR_STATUS.md](REFACTOR_STATUS.md), relevant ADRs 0012–0024, and [DATASET_TO_PHOENIX_HANDOFF_AUDIT.md](DATASET_TO_PHOENIX_HANDOFF_AUDIT.md). Use [HANDOFF.md](HANDOFF.md) and [CODE_ARCHAEOLOGY.md](CODE_ARCHAEOLOGY.md) for history. Inspect current source/tests and historical/Checkplz implementations before substantial replacements. A passing CI task does not verify an entire module.
 
 
 ## 2026-12-10 — Dataset Studio Verification workspace (feature branch)
