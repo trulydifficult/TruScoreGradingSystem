@@ -9,6 +9,8 @@ on:
       - "src/shared/dataset_tools/border_quad.py"
       - "src/shared/dataset_tools/annotation_review.py"
       - "src/shared/dataset_tools/dual_quad_dataset.py"
+      - "src/shared/dataset_tools/dual_contour_ground_truth.py"
+      - "src/shared/dataset_tools/dual_contour_editor.py"
       - "src/shared/dataset_tools/annotation_export_paths.py"
       - "tools/audit_dual_quad_exports.py"
       - "tests/annotation/**"
@@ -19,6 +21,8 @@ on:
       - "src/shared/dataset_tools/annotation_review.py"
       - "src/shared/dataset_tools/dual_quad_dataset.py"
       - "src/shared/dataset_tools/annotation_export_paths.py"
+      - "src/shared/dataset_tools/dual_contour_ground_truth.py"
+      - "src/shared/dataset_tools/dual_contour_editor.py"
       - "src/modules/annotation_studio/**"
       - "tests/annotation/**"
       - ".github/workflows/annotation-integrity.yml"
@@ -34,11 +38,17 @@ jobs:
           sparse-checkout: |
             src/modules/annotation_studio/modular_annotation_studio.py
             src/modules/annotation_studio/plugins/border_detection_plugin.py
+            src/shared/dataset_tools/dual_contour_ground_truth.py \
+            src/shared/dataset_tools/dual_contour_editor.py \
+            src/shared/dataset_tools/dual_contour_ground_truth.py
+            src/shared/dataset_tools/dual_contour_editor.py
             src/modules/annotation_studio/plugins/base_plugin.py
             tests/annotation
             src/shared/dataset_tools/border_quad.py
             src/shared/dataset_tools/annotation_review.py
             src/shared/dataset_tools/dual_quad_dataset.py
+            src/shared/dataset_tools/dual_contour_ground_truth.py
+            src/shared/dataset_tools/dual_contour_editor.py
             src/shared/dataset_tools/annotation_export_paths.py
             tools/audit_dual_quad_exports.py
             src/modules/annotation_studio/existing_label_sessions.py
