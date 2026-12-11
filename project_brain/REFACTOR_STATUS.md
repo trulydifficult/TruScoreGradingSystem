@@ -939,3 +939,15 @@ See ADR 0022. Qt canvas controls/overlays and sidecar writing remain pending.
 Gate 2a source/test head `6e3d5192907a83ff93de79f8ea3dfa163b1be70f` passed Dataset Integrity 48688655794
 (78 tests) and Project Memory Integrity 48688655817. Native Qt editor
 integration remains pending.
+
+
+## 2026-12-10 — Dense contour canvas and sidecar save (Gate 2b)
+
+PR #6 adds opt-in dense editing controls to Annotation Studio. Dense paths
+are separate from original BorderAnnotation quads, render in canvas and
+magnifier only when dense mode is active, and use the tested path operations
+for insert/move/remove. Explicit face metadata and atomic, content-hash-
+versioned immutable `dual_contour_v1` sidecars are included. No review
+receipt, Dataset Studio importer, mask converter or Phoenix route exists
+yet. Annotation Integrity run 48689740416 passed (129 tests); native Qt
+operator acceptance pending. See ADR 0023.
