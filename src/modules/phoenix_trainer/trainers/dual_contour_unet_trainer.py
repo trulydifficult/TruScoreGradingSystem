@@ -97,7 +97,12 @@ class DualContourPatchDataset(Dataset):
 
         image_tensor = torch.from_numpy(image_array).permute(2, 0, 1).contiguous()
         target_tensor = torch.from_numpy(target).permute(2, 0, 1).contiguous()
-        return image_tensor, target_tensor
+        valid = np.zeros((patch, patch), dtype=np.float32)
+        valid_height = max(0, min(patch, record["size"][1] - top))
+        valid_width = max(0, min(patch, record["size"][0] - left))
+        valid[:valid_height, :valid_width] = 1.0
+        valid_tensor = torch.from_numpy(valid).unsqueeze(0)
+        return image_tensor, target_tensor, valid_tensor
 
 
 class DualContourUNetTrainer(BaseTrainer):
@@ -116,7 +121,7 @@ class DualContourUNetTrainer(BaseTrainer):
         self.model = None
         self.optimizer = None
         self.scheduler = None
-        self.criterion = nn.BCEWithLogitsLoss()
+        self.criterion = nn.BCEWithLogitsLoss(reduction="none")
         self.training_runtime = None
         self.train_loader = None
         self.val_records: list[dict] = []
@@ -252,11 +257,14 @@ class DualContourUNetTrainer(BaseTrainer):
         total_loss = 0.0
         total_batches = len(self.train_loader)
         self.training_runtime.begin_epoch()
-        for batch_index, (images, targets) in enumerate(self.train_loader):
-            images, targets = images.to(self.device), targets.to(self.device)
+        for batch_index, (images, targets, valid) in enumerate(self.train_loader):
+            images = images.to(self.device)
+            targets = targets.to(self.device)
+            valid = valid.to(self.device)
             with self.training_runtime.autocast():
                 logits = self.model(images)
-                loss = self.criterion(logits, targets)
+                per_pixel_loss = self.criterion(logits, targets)
+                loss = (per_pixel_loss * valid).sum() / (valid.sum() * 2).clamp_min(1)
             self.training_runtime.backward_and_step(
                 loss, self.model, batch_index, total_batches
             )
@@ -277,16 +285,21 @@ class DualContourUNetTrainer(BaseTrainer):
         patch_dataset = DualContourPatchDataset(self.val_records, self.image_size, False)
         loader = DataLoader(patch_dataset, batch_size=1, shuffle=False, num_workers=0)
         with torch.no_grad():
-            for images, targets in loader:
-                images, targets = images.to(self.device), targets.to(self.device)
+            for images, targets, valid in loader:
+                images = images.to(self.device)
+                targets = targets.to(self.device)
+                valid = valid.to(self.device)
                 with self.training_runtime.autocast():
                     logits = self.model(images)
-                    loss = self.criterion(logits, targets)
+                    per_pixel_loss = self.criterion(logits, targets)
+                    loss = (per_pixel_loss * valid).sum() / (valid.sum() * 2).clamp_min(1)
                 total_loss += float(loss.item())
                 predicted = torch.sigmoid(logits) >= 0.5
                 truth = targets >= 0.5
+                valid_pixels = valid[:, 0] >= 0.5
                 for channel in range(2):
-                    p, t = predicted[:, channel], truth[:, channel]
+                    p = predicted[:, channel] & valid_pixels
+                    t = truth[:, channel] & valid_pixels
                     intersections[channel] += torch.logical_and(p, t).sum().item()
                     unions[channel] += torch.logical_or(p, t).sum().item()
                     predicted_counts[channel] += p.sum().item()
@@ -310,14 +323,18 @@ class DualContourUNetTrainer(BaseTrainer):
         dataset = DualContourPatchDataset(self.test_records, self.image_size, False)
         loader = DataLoader(dataset, batch_size=1, shuffle=False, num_workers=0)
         with torch.no_grad():
-            for images, targets in loader:
-                images, targets = images.to(self.device), targets.to(self.device)
+            for images, targets, valid in loader:
+                images = images.to(self.device)
+                targets = targets.to(self.device)
+                valid = valid.to(self.device)
                 with self.training_runtime.autocast():
                     logits = self.model(images)
                 predicted = torch.sigmoid(logits) >= 0.5
                 truth = targets >= 0.5
+                valid_pixels = valid[:, 0] >= 0.5
                 for channel in range(2):
-                    p, t = predicted[:, channel], truth[:, channel]
+                    p = predicted[:, channel] & valid_pixels
+                    t = truth[:, channel] & valid_pixels
                     intersections[channel] += torch.logical_and(p, t).sum().item()
                     unions[channel] += torch.logical_or(p, t).sum().item()
                     predicted_counts[channel] += p.sum().item()
