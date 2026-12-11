@@ -391,3 +391,26 @@ contour strokes still too heavy. Latest patch:
   preview; dark under-stroke reduced to a subtle display-equivalent 0.35px.
 - No source images, labels, or annotation coordinates changed.
 CI and operator retest pending.
+
+
+## 2026-12-10 — Dataset Studio Verification accepted; dense contour Gate 1
+
+Operator supplied a final native Qt screenshot and explicitly accepted the
+Verification workspace: 25/25 labels matched when original image basenames
+were preserved; both source quads displayed; compact adjacent grid cells,
+thumbnail fit, cyan/magenta contour weight and side-by-side preview looked
+correct. This is GUI acceptance of import/verification presentation only,
+not mask GT or training.
+
+The next feature branch, `feature/dual-contour-ground-truth-contract`,
+adds a read-only model-independent `dual_contour_v1` validator and tests.
+See ADR 0021. It validates exact exported image hash/dimensions, front/back
+face metadata, class semantics, ordered native-pixel dense paths, semantic
+corner indices, side-arc ranges, complete/partial/unavailable/ambiguous
+states, path topology and nested contour relationship. Source records cannot
+self-certify masks or training readiness.
+
+Gate 1 is structural validation only. No dense Annotation Studio editor or
+writer, review receipt integration, mask conversion, Phoenix training or
+24-station measurement changes are implemented. Existing quad proposals,
+images, labels and checkpoints remain untouched. CI pending.
