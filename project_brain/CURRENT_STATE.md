@@ -355,4 +355,4 @@ workspace. Original Annotations draws the two hash-validated source quads.
 Mask 1/Mask 2 grid options remain disabled; the detail pane has an independent
 mask selector and explicitly reports NOT GENERATED. This is UI/source work
 only: no approved dense contour labels, mask adapter, training route or
-Phoenix changes. CI and native Qt GUI acceptance are pending. See ADR 0020.
+Phoenix changes. Dataset Integrity 48678002366, Phoenix Dataset Handoff 48678002370, and Project Memory Integrity 48678002388 PASSED on head `2fdfecde2ffce268c9e7899e383a477a54c4bd62`. Native Qt GUI acceptance remains pending. See ADR 0020.
