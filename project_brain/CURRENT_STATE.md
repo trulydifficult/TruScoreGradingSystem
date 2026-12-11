@@ -1,3 +1,19 @@
+## 2026-12-11 — Completed-batch review navigation correction (PR #6)
+
+The annotation completion handler retains the final card's loaded image and
+plugin/magnifier geometry. The completion flag still prevents duplicate
+Space-bar exports, while Previous remains enabled. A successful previous
+card load clears completion state; failed loads do not. Three regression
+tests cover the behavior. Operator-reported focused local suite: 34 passed;
+this is not CI evidence. Native Qt final-card review/revisit acceptance is
+pending.
+
+Workflow direction: Original Quad remains the everyday default (inspect,
+adjust four corners per border only when needed, Space to save/export and
+advance). Dense contour editing remains opt-in for exceptional boundaries.
+No additional shortcut/toolbar workflow is planned. Dataset Studio's true
+dual-contour segmentation output is the next major engineering objective.
+
 ## 2026-12-10 — Automatic dense contour initialization correction (PR #6)
 
 The operator log showed that mouse dispatch and Insert mode worked, but the
