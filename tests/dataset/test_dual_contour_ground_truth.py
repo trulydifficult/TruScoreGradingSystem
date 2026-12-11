@@ -140,7 +140,7 @@ def test_rejects_out_of_bounds_and_non_finite_points(tmp_path):
 def test_rejects_bad_corner_and_side_arc_mapping(tmp_path):
     record, image = _fixture(tmp_path)
     record["contours"][0]["corners"]["top_right"] = 3
-    with pytest.raises(DualContourError, match="side arc"):
+    with pytest.raises(DualContourError, match="Side arc"):
         validate_dual_contour_record(record, image)
 
 
