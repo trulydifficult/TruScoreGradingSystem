@@ -42,9 +42,9 @@ def _contour(name, class_id, x0, y0, x1, y1):
     }
 
 
-def _reviewed_candidate(tmp_path):
+def _reviewed_candidate(tmp_path, image_name="card-front.jpg", physical_card_id="card-000001"):
     tmp_path.mkdir(parents=True, exist_ok=True)
-    image = tmp_path / "card-front.jpg"
+    image = tmp_path / image_name
     Image.new("RGB", (120, 120), "white").save(image, quality=95)
     record = {
         "schema": "dual_contour_v1",
@@ -56,7 +56,7 @@ def _reviewed_candidate(tmp_path):
         "coordinate_frame": "exported_rotated_image_pixels",
         "rotation_degrees": 0.0,
         "face": "front",
-        "physical_card_id": "card-000001",
+        "physical_card_id": physical_card_id,
         "contours": [
             _contour("outer_border", 0, 10, 10, 110, 110),
             _contour("graphic_border", 1, 35, 35, 85, 85),
@@ -227,3 +227,20 @@ def test_review_discovery_refuses_multiple_valid_reviewed_revisions(tmp_path):
 
     with pytest.raises(DualContourMaskExportError, match="Multiple reviewed sidecar revisions"):
         discover_reviewed_dual_contour_items([image], tmp_path)
+
+
+def test_export_derives_physical_card_identity_from_strict_filename(tmp_path):
+    candidate, receipt, _, _ = _reviewed_candidate(
+        tmp_path, image_name="000123_a.jpg", physical_card_id=None
+    )
+    result = build_reviewed_dual_contour_instances(candidate, receipt)
+    assert result["image"]["physical_card_id"] == "000123"
+    assert result["image"]["face"] == "front"
+
+
+def test_export_rejects_filename_identity_conflicting_with_sidecar(tmp_path):
+    candidate, receipt, _, _ = _reviewed_candidate(
+        tmp_path, image_name="000123_b.jpg", physical_card_id="000999"
+    )
+    with pytest.raises(DualContourMaskExportError, match="physical_card_id conflicts"):
+        build_reviewed_dual_contour_instances(candidate, receipt)
