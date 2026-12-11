@@ -2700,6 +2700,11 @@ class TruScoreDatasetFrame(QFrame):
             self.queue_reviewed_dual_contour_dataset
         )
         contour_export_layout.addWidget(self.queue_dual_contour_btn)
+        self.open_export_queue_btn = QPushButton("Queue Existing Reviewed Export")
+        self.open_export_queue_btn.setStyleSheet(get_quantum_button_style())
+        self.open_export_queue_btn.clicked.connect(self.queue_existing_dual_contour_export)
+        contour_export_layout.addWidget(self.open_export_queue_btn)
+
 
         self.dual_contour_export_status_label = QLabel(
             "No reviewed dual-contour export has been created."
@@ -5158,15 +5163,24 @@ Proceed with export?
         )
         self._dual_contour_export_worker = None
 
-    def queue_reviewed_dual_contour_dataset(self):
+    def queue_existing_dual_contour_export(self):
+        """Select a completed export independently of workspace approval."""
+        selected = QFileDialog.getExistingDirectory(self, "Select reviewed dual-contour export")
+        if selected:
+            self.queue_reviewed_dual_contour_dataset(existing_export=selected)
+
+    def queue_reviewed_dual_contour_dataset(self, checked=False, *, existing_export=None):
         """Copy a trainable reviewed export into Phoenix pending atomically."""
         import shutil
         import tempfile
 
         try:
-            if self._approved_membership != self._dataset_membership_signature(self._dataset_review_candidates()):
-                raise ValueError("Dataset changed; approve and export again.")
-            source = Path(self._last_dual_contour_export_path).resolve()
+            if existing_export is None:
+                if self._approved_membership != self._dataset_membership_signature(self._dataset_review_candidates()):
+                    raise ValueError("Dataset changed; approve and export again.")
+                source = Path(self._last_dual_contour_export_path).resolve()
+            else:
+                source = Path(existing_export).resolve()
         except (ValueError, TypeError, OSError) as error:
             QMessageBox.warning(self, "Phoenix Queue Blocked", str(error))
             return
@@ -5193,7 +5207,15 @@ Proceed with export?
             shutil.rmtree(staging)
             try:
                 shutil.copytree(source, staging)
-                image_count = len(json.loads((source / "annotations.json").read_text(encoding="utf-8")).get("images", []))
+                # Use the trainer's actual preflight against the staged copy.
+                from types import SimpleNamespace
+                from src.modules.phoenix_trainer.trainers.dual_contour_unet_trainer import DualContourUNetTrainer
+                validator = SimpleNamespace(dataset_path=staging)
+                staged_contract, split, coco = DualContourUNetTrainer._read_contract(validator)
+                if not staged_contract.get("training_ready") or not staged_contract.get("split_ready") or not staged_contract.get("segmentation_ground_truth"):
+                    raise ValueError("Staged export is not reviewed and training-ready")
+                records = DualContourUNetTrainer._build_records(validator, staged_contract, split, coco)
+                image_count = sum(len(group) for group in records)
                 dataset_config = {
                     "schema": "truscore_phoenix_dataset_config_v1",
                     "dataset_name": source.name,
