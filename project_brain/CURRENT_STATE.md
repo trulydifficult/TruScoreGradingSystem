@@ -21,11 +21,11 @@ Integrity also passed (workflow runs 48720715659, 48720715692,
 48720715590 and 48720715715). This is source/CI evidence only: native Qt
 review/export acceptance and real-corpus export are pending.
 
-Remaining gates: reliable physical-card identity (the current sidecar writer
-stores physical_card_id=null), Verification-tab display/inspection of the
-generated masks, physical-card-grouped train/validation/test splitting, and
-the real high-resolution RGB segmentation trainer. Do not split by image
-until front/back leakage is prevented. See ADR 0024.
+Remaining gates: Verification-tab display/inspection of generated masks,
+deterministic physical-card-grouped train/validation/test splitting using the
+confirmed strict filename identity, and the real high-resolution RGB
+segmentation trainer. Do not split by image until front/back leakage is
+prevented. See ADR 0024.
 
 ## 2026-12-11 — Completed-batch review navigation correction (PR #6)
 
