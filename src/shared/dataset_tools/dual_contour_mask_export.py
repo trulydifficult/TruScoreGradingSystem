@@ -19,6 +19,7 @@ from PIL import Image, ImageChops, ImageDraw
 from .annotation_review import AnnotationReviewError, validate_attestation
 from .dual_contour_ground_truth import DualContourError, load_dual_contour_record
 from .physical_card_identity import parse_physical_card_filename
+from .dual_contour_split import DualContourSplitError, build_physical_card_split
 
 
 class DualContourMaskExportError(ValueError):
@@ -328,6 +329,63 @@ def export_reviewed_dual_contour_dataset(items, output_dir: str | Path) -> dict:
         )
         annotation_digest = hashlib.sha256(annotation_path.read_bytes()).hexdigest()
 
+        # Persist the leakage-safe split alongside the immutable labels. A
+        # draft export may still be useful before enough correctly identified
+        # physical cards exist, but it cannot enter Phoenix until this succeeds.
+        split_manifest = None
+        split_block_reason = None
+        try:
+            split_manifest = build_physical_card_split(coco_images)
+            split_path = staging / "split_manifest.json"
+            split_path.write_text(
+                json.dumps(split_manifest, indent=2, sort_keys=True) + "\n",
+                encoding="utf-8",
+            )
+        except DualContourSplitError as exc:
+            split_block_reason = str(exc)
+
+        dataset_contract = {
+            "schema": "truscore_dataset_contract_v1",
+            "task": "semantic_segmentation",
+            "dataset_type": "dual_contour_segmentation",
+            "input": {
+                "modality": "rgb",
+                "channels": 3,
+                "color_space": "RGB",
+                "resolution": "native",
+                "image_root": "images",
+            },
+            "targets": {
+                "encoding": "two_independent_binary_masks",
+                "channels": 2,
+                "components": ["outer_border", "graphic_border"],
+                "mask_root": "masks",
+                "mask_manifest": "mask_manifest.json",
+            },
+            "annotations": "annotations.json",
+            "split_manifest": "split_manifest.json" if split_manifest else None,
+            "split_ready": split_manifest is not None,
+            "split_block_reason": split_block_reason,
+            "physical_card_grouping": True,
+            "photometric_stereo": {
+                "available": False,
+                "required": False,
+                "note": "RGB-only task; multimodal datasets declare additional modalities separately.",
+            },
+            "segmentation_ground_truth": True,
+            "training_ready": False,
+            "training_readiness_reason": (
+                "A compatible dual-contour Phoenix trainer is not registered yet."
+                if split_manifest else
+                "A valid physical-card-grouped train/validation/test split is not available: "
+                + str(split_block_reason)
+            ),
+        }
+        (staging / "dataset_contract.json").write_text(
+            json.dumps(dataset_contract, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+
         if destination.exists():
             raise DualContourMaskExportError(
                 f"Refusing to overwrite an existing dataset: {destination}"
@@ -341,6 +399,10 @@ def export_reviewed_dual_contour_dataset(items, output_dir: str | Path) -> dict:
             "annotation_count": len(coco_annotations),
             "mask_count": len(mask_manifest) * 2,
             "annotations_sha256": annotation_digest,
+            "split_ready": split_manifest is not None,
+            "split_block_reason": split_block_reason,
+            "split_manifest": destination / "split_manifest.json" if split_manifest else None,
+            "dataset_contract": destination / "dataset_contract.json",
             "segmentation_ground_truth": True,
             "training_ready": False,
         }
