@@ -384,3 +384,40 @@ def test_studio_resets_widget_before_plugin_restores_saved_annotations():
         STUDIO.read_text(encoding="utf-8"), methods["load_current_image"]
     )
     assert source.index("current_plugin_widget.set_current_image") < source.index("current_plugin.on_image_changed")
+
+
+def test_completed_batch_keeps_final_card_loaded_for_review():
+    methods = _studio_methods()
+    complete = ast.get_source_segment(
+        STUDIO.read_text(encoding="utf-8"), methods["_show_annotation_complete"]
+    )
+    assert "self._annotation_complete = True" in complete
+    assert "self.image_label.clear()" not in complete
+    assert "self.current_image = None" not in complete
+    assert "self.current_image_path = None" not in complete
+    assert "self.update_status(" in complete
+
+
+def test_completion_disables_repeat_space_but_not_previous_navigation():
+    methods = _studio_methods()
+    navigation = ast.get_source_segment(
+        STUDIO.read_text(encoding="utf-8"), methods["update_navigation_buttons"]
+    )
+    save = ast.get_source_segment(
+        STUDIO.read_text(encoding="utf-8"), methods["save_and_next_image"]
+    )
+    assert 'has_images = bool(self.image_files)' in navigation
+    assert 'not getattr(self, "_annotation_complete", False)' not in navigation
+    assert 'getattr(self, "_annotation_complete", False)' in save
+
+
+def test_returning_to_previous_card_exits_completion_state_after_successful_load():
+    methods = _studio_methods()
+    previous = ast.get_source_segment(
+        STUDIO.read_text(encoding="utf-8"), methods["prev_image_placeholder"]
+    )
+    assert "if success:" in previous
+    assert previous.index("if success:") < previous.index("self._annotation_complete = False")
+    assert previous.index("self._annotation_complete = False") < previous.index(
+        "self.update_navigation_buttons()"
+    )
