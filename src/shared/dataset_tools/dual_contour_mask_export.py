@@ -344,6 +344,14 @@ def export_reviewed_dual_contour_dataset(items, output_dir: str | Path) -> dict:
         except DualContourSplitError as exc:
             split_block_reason = str(exc)
 
+        # Keep the COCO summary aligned with the authoritative dataset contract.
+        coco["info"]["training_ready"] = split_manifest is not None
+        annotation_path.write_text(
+            json.dumps(coco, indent=2, sort_keys=True) + "\\n",
+            encoding="utf-8",
+        )
+        annotation_digest = hashlib.sha256(annotation_path.read_bytes()).hexdigest()
+
         dataset_contract = {
             "schema": "truscore_dataset_contract_v1",
             "task": "semantic_segmentation",
