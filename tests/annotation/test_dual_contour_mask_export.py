@@ -42,6 +42,7 @@ def _contour(name, class_id, x0, y0, x1, y1):
 
 
 def _reviewed_candidate(tmp_path):
+    tmp_path.mkdir(parents=True, exist_ok=True)
     image = tmp_path / "card-front.jpg"
     Image.new("RGB", (120, 120), "white").save(image, quality=95)
     record = {
