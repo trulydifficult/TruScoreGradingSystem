@@ -1,3 +1,25 @@
+## 2026-12-11 — Dataset Studio Labels → Verification integration (PR #6)
+
+Labels import now prepares missing `dual_contour_v1` sidecars from matching
+`dual_contour_proposal_v1` records in a background worker. Conversion
+preserves the exact four source vertices, native image hash/dimensions and
+provenance; it is idempotent and never overwrites existing valid dense
+sidecars or source annotations. It does not invent curved-edge detail or
+approve the geometry. The strict physical-card filename parser is used for
+identity; nonconforming names remain unknown.
+
+Verification now checks the prepared dense sidecar, displays its contours,
+distinguishes prepared from human-reviewed, and offers explicit two-contour
+review using immutable SHA-bound `annotation_review_v1` receipts. Export/
+Analysis remains the mask-export path. See ADR 0025.
+
+At the latest code updates, CI reruns are in progress; earlier failures were
+from stale test assertions and missing sparse-checkout dependencies and are
+not evidence of a passing final head. Native Qt acceptance and batch
+conversion of the operator's real corpus remain pending. Do not claim the
+524-item corpus is converted until the operator runs the workflow and the
+resulting counts/logs are inspected.
+
 ## 2026-12-11 — Reviewed dual-contour export integration (PR #6)
 
 The shared review workflow now supports both quad proposals and complete
