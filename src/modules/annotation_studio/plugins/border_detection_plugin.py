@@ -2230,7 +2230,7 @@ class BorderDetectionSettingsWidget(QWidget):
                         "source_image_sha256": (
                             hashlib.sha256(Path(image_path).read_bytes()).hexdigest()
                             if Path(image_path).is_file() else None
-                        )),
+                        ),
                         "coordinate_frame": "exported_rotated_image_pixels",
                         "rotation_degrees": float(getattr(studio, 'rotation_angle', 0.0)),
                         "segmentation_ground_truth": False,
