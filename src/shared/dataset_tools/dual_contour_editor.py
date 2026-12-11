@@ -14,6 +14,7 @@ from .border_quad import validate_quad
 from .dual_contour_ground_truth import (
     CORNER_NAMES, SIDE_NAMES, DualContourError,
     _point, _validate_side_arcs, _validate_simple_closed_path,
+    INITIALIZATION_SOURCES,
 )
 
 
@@ -38,6 +39,8 @@ class EditableContourPath:
             raise DualContourError("Contour component/class mapping must remain outer=0, graphic=1")
         if type(self.human_reviewed) is not bool:
             raise DualContourError("human_reviewed must be an explicit boolean")
+        if self.initialization_source not in INITIALIZATION_SOURCES:
+            raise DualContourError("Unsupported contour initialization provenance")
         self.vertices = [tuple(point) for point in self.vertices]
         self.corners = dict(self.corners)
         self._validate()
@@ -82,24 +85,30 @@ class EditableContourPath:
         )
         return index, distance
 
+    def _segment_projection(self, segment_index: int, point: tuple[float, float]):
+        start = self.vertices[segment_index]
+        end = self.vertices[(segment_index + 1) % len(self.vertices)]
+        dx, dy = end[0] - start[0], end[1] - start[1]
+        length_sq = dx * dx + dy * dy
+        t = 0.0 if length_sq == 0 else (
+            (point[0] - start[0]) * dx + (point[1] - start[1]) * dy
+        ) / length_sq
+        t = min(1.0, max(0.0, t))
+        projection = (start[0] + t * dx, start[1] + t * dy)
+        distance = math.hypot(point[0] - projection[0], point[1] - projection[1])
+        return distance, projection
+
     def nearest_segment(self, point: Any) -> tuple[int, float, tuple[float, float]]:
         """Return segment start index, point-to-segment distance and projection."""
-        x, y = _point(point, self.width, self.height)
-        best = None
-        for index, start in enumerate(self.vertices):
-            end = self.vertices[(index + 1) % len(self.vertices)]
-            dx, dy = end[0] - start[0], end[1] - start[1]
-            length_sq = dx * dx + dy * dy
-            t = 0.0 if length_sq == 0 else (
-                (x - start[0]) * dx + (y - start[1]) * dy
-            ) / length_sq
-            t = min(1.0, max(0.0, t))
-            projection = (start[0] + t * dx, start[1] + t * dy)
-            distance = math.hypot(x - projection[0], y - projection[1])
-            candidate = (index, distance, projection)
-            if best is None or distance < best[1]:
-                best = candidate
-        return best
+        candidate = _point(point, self.width, self.height)
+        choices = [
+            (index, *self._segment_projection(index, candidate))
+            for index in range(len(self.vertices))
+        ]
+        return min(choices, key=lambda item: item[1])
+
+    def _mark_edited(self) -> None:
+        self.human_reviewed = False
 
     def insert_vertex(self, segment_index: int, point: Any,
                       max_distance: float = 12.0) -> int:
@@ -109,7 +118,7 @@ class EditableContourPath:
         if not isinstance(max_distance, (int, float)) or not math.isfinite(max_distance) or max_distance < 0:
             raise DualContourError("max_distance must be a finite nonnegative number")
         candidate = _point(point, self.width, self.height)
-        _, distance, _ = self.nearest_segment(candidate)
+        distance, _ = self._segment_projection(segment_index, candidate)
         if distance > max_distance:
             raise DualContourError("Insertion point is too far from the selected contour edge")
         new_vertices = list(self.vertices)
@@ -125,6 +134,7 @@ class EditableContourPath:
         except Exception:
             self.vertices, self.corners = old_vertices, old_corners
             raise
+        self._mark_edited()
         return segment_index + 1
 
     def move_vertex(self, vertex_index: int, point: Any) -> None:
@@ -140,14 +150,15 @@ class EditableContourPath:
         except Exception:
             self.vertices = old_vertices
             raise
+        self._mark_edited()
 
     def remove_vertex(self, vertex_index: int) -> None:
         if type(vertex_index) is not int or not 0 <= vertex_index < len(self.vertices):
             raise DualContourError("Invalid contour vertex index")
-        if vertex_index in self.corners.values():
-            raise DualContourError("Semantic card corners cannot be removed")
         if len(self.vertices) <= 4:
             raise DualContourError("A contour must retain at least four vertices")
+        if vertex_index in self.corners.values():
+            raise DualContourError("Semantic card corners cannot be removed")
         new_vertices = list(self.vertices)
         new_vertices.pop(vertex_index)
         new_corners = {
@@ -161,6 +172,7 @@ class EditableContourPath:
         except Exception:
             self.vertices, self.corners = old_vertices, old_corners
             raise
+        self._mark_edited()
 
     def to_component_record(self) -> dict:
         self._validate()
