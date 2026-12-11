@@ -1109,14 +1109,17 @@ class ModularAnnotationStudio(QMainWindow):
                 if not self._load_existing_card_labels():
                     raise AnnotationBatchError("Imported annotations were not applied")
             else:
-                # Preserve the tested fresh YOLO inference lifecycle unchanged.
-                self.logger.debug(f"DEBUG: hasattr current_plugin: {hasattr(self, 'current_plugin')}")
-                self.logger.debug(f"DEBUG: current_plugin value: {getattr(self, 'current_plugin', None)}")
+                # Reset the settings widget first. The plugin then either restores
+                # saved annotations or queues fresh YOLO inference; reversing this
+                # order would erase a synchronous saved-card restore.
+                if hasattr(self, 'current_plugin_widget') and self.current_plugin_widget:
+                    if hasattr(self.current_plugin_widget, 'set_current_image'):
+                        self.current_plugin_widget.set_current_image(self.original_image)
+                    else:
+                        self.logger.warning("Plugin widget exists but no set_current_image method!")
                 if hasattr(self, 'current_plugin') and self.current_plugin:
-                    self.logger.debug(
-                        f"DEBUG: Plugin has on_image_changed: "
-                        f"{hasattr(self.current_plugin, 'on_image_changed')}"
-                    )
+                    self.logger.debug(f"DEBUG: Plugin has on_image_changed: "
+                                      f"{hasattr(self.current_plugin, 'on_image_changed')}")
                     if hasattr(self.current_plugin, 'on_image_changed'):
                         self.logger.info("Notifying plugin of image change")
                         self.current_plugin.on_image_changed(str(image_path), self.original_image)
@@ -1124,11 +1127,6 @@ class ModularAnnotationStudio(QMainWindow):
                         self.logger.warning("Plugin exists but no on_image_changed method!")
                 else:
                     self.logger.warning("No current_plugin set!")
-                if hasattr(self, 'current_plugin_widget') and self.current_plugin_widget:
-                    if hasattr(self.current_plugin_widget, 'set_current_image'):
-                        self.current_plugin_widget.set_current_image(self.original_image)
-                    else:
-                        self.logger.warning("Plugin widget exists but no set_current_image method!")
 
             self.logger.info(f"✅ Loaded image: {image_path.name}")
             return True
