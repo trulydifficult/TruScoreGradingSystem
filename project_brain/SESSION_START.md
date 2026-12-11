@@ -55,7 +55,7 @@ The earlier data commit `20b5df6` includes card094 (1571×2174, 0°) with two fi
 
 ## NEXT tasks, in order
 
-1. Finish PR #2 CI repairs and inspect all current workflow results. Operator can pull/test the shared-image export after checks pass; preserve the five verified local exports.
+1. PR #2 CI repairs passed all three workflows on `af9c3e2`; PR #3 Dataset Studio source checks also pass (three workflows above). Next operator gate: pull PR #3 and inspect the Verification tab in the native Qt app; record any layout/interaction issues before enabling mask choices.
 2. Complete honest contour ground truth: audit quad-to-edge fidelity, define editable ordered dense contours (including extra points/tracing and partial/missing boundaries), preserve native-pixel coordinates, image hashes, face/class provenance and immutable source records.
 3. Build Dataset Studio model-specific conversion adapters for actual independent masks. Verification must display original annotations and generated masks distinctly; no box-to-mask approximation. Validate source and generated targets before queueing.
 4. Package validated datasets and explicit model configuration for Phoenix; then run real segmentation training and evaluate held-out boundary/station errors and overlays.
@@ -65,7 +65,7 @@ Operator may continue annotating during development. Future splits must group ph
 
 ## Required startup references
 
-Read [PROJECT_MEMORY_INDEX.md](PROJECT_MEMORY_INDEX.md), [PROJECT_BOOTSTRAP.md](PROJECT_BOOTSTRAP.md), [PROJECT_MISSION.md](PROJECT_MISSION.md), [PROJECT_REQUIREMENTS.md](PROJECT_REQUIREMENTS.md), [CURRENT_STATE.md](CURRENT_STATE.md), [REFACTOR_STATUS.md](REFACTOR_STATUS.md), relevant ADRs 0012–0019, and [DATASET_TO_PHOENIX_HANDOFF_AUDIT.md](DATASET_TO_PHOENIX_HANDOFF_AUDIT.md). Use [HANDOFF.md](HANDOFF.md) and [CODE_ARCHAEOLOGY.md](CODE_ARCHAEOLOGY.md) for history. Inspect current source/tests and historical/Checkplz implementations before substantial replacements. A passing CI task does not verify an entire module.
+Read [PROJECT_MEMORY_INDEX.md](PROJECT_MEMORY_INDEX.md), [PROJECT_BOOTSTRAP.md](PROJECT_BOOTSTRAP.md), [PROJECT_MISSION.md](PROJECT_MISSION.md), [PROJECT_REQUIREMENTS.md](PROJECT_REQUIREMENTS.md), [CURRENT_STATE.md](CURRENT_STATE.md), [REFACTOR_STATUS.md](REFACTOR_STATUS.md), relevant ADRs 0012–0020, and [DATASET_TO_PHOENIX_HANDOFF_AUDIT.md](DATASET_TO_PHOENIX_HANDOFF_AUDIT.md). Use [HANDOFF.md](HANDOFF.md) and [CODE_ARCHAEOLOGY.md](CODE_ARCHAEOLOGY.md) for history. Inspect current source/tests and historical/Checkplz implementations before substantial replacements. A passing CI task does not verify an entire module.
 
 
 ## 2026-12-10 — Dataset Studio Verification workspace (feature branch)
