@@ -5165,6 +5165,7 @@ Proceed with export?
 
     def queue_existing_dual_contour_export(self):
         """Select a completed export independently of workspace approval."""
+        from PyQt6.QtWidgets import QFileDialog
         selected = QFileDialog.getExistingDirectory(self, "Select reviewed dual-contour export")
         if selected:
             self.queue_reviewed_dual_contour_dataset(existing_export=selected)
@@ -5209,7 +5210,7 @@ Proceed with export?
                 shutil.copytree(source, staging)
                 # Use the trainer's actual preflight against the staged copy.
                 from types import SimpleNamespace
-                from src.modules.phoenix_trainer.trainers.dual_contour_unet_trainer import DualContourUNetTrainer
+                from modules.phoenix_trainer.trainers.dual_contour_unet_trainer import DualContourUNetTrainer
                 validator = SimpleNamespace(dataset_path=staging)
                 staged_contract, split, coco = DualContourUNetTrainer._read_contract(validator)
                 if not staged_contract.get("training_ready") or not staged_contract.get("split_ready") or not staged_contract.get("segmentation_ground_truth"):
