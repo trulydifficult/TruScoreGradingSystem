@@ -3068,6 +3068,61 @@ class BorderDetectionPlugin(BaseAnnotationPlugin):
                 raise ValueError(
                     "Unsaved border changes: export the current card before review"
                 )
+        # When the operator explicitly enters a dense edit mode, review the
+        # immutable dense sidecar currently displayed—not the underlying quad
+        # proposal. Off mode retains the established quad-review behavior.
+        if getattr(widget, "dense_edit_mode", "off") != "off":
+            if getattr(widget, "_dense_paths_dirty", False):
+                raise ValueError(
+                    "Unsaved dense contour edits: save the current dense sidecar before review"
+                )
+            from shared.dataset_tools.dual_contour_ground_truth import (
+                load_dual_contour_record, DualContourError,
+            )
+            sidecar_dir = base / "dual_contour_ground_truth"
+            matching = []
+            for sidecar in sorted(sidecar_dir.glob("*.json")) if sidecar_dir.is_dir() else ():
+                try:
+                    dense = load_dual_contour_record(sidecar, exported)
+                except (DualContourError, OSError, ValueError):
+                    continue
+                if dense["source_image_sha256"] != record.get("source_image_sha256"):
+                    continue
+                if not dense["geometry_complete"]:
+                    continue
+                if set(getattr(widget, "dense_paths", {})) != {0, 1}:
+                    continue
+                geometry_matches = True
+                for class_id, contour in enumerate(dense["contours"]):
+                    live_path = widget.dense_paths[class_id]
+                    live_vertices = getattr(live_path, "vertices", ())
+                    saved_vertices = contour["vertices"]
+                    if len(live_vertices) != len(saved_vertices) or any(
+                        abs(float(live[axis]) - float(saved[axis])) > 1e-5
+                        for live, saved in zip(live_vertices, saved_vertices)
+                        for axis in (0, 1)
+                    ):
+                        geometry_matches = False
+                        break
+                if geometry_matches:
+                    matching.append(sidecar)
+
+            if len(matching) != 1:
+                if len(matching) > 1:
+                    raise ValueError(
+                        "Multiple dense sidecar revisions match the visible geometry; "
+                        "resolve the revision before review"
+                    )
+                raise ValueError(
+                    "No saved dense sidecar matches the visible contours and current image. "
+                    "Save Dense Contours before reviewing."
+                )
+            return {
+                "kind": "dual_contour_v1",
+                "annotation_path": matching[0],
+                "image_path": exported,
+            }
+
         return {
             "kind": "dual_contour_proposal_v1",
             "annotation_path": proposal,
