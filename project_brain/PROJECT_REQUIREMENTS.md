@@ -75,6 +75,37 @@ tested change. See [ADR 0010](decisions/0010-authoritative-memory-and-session-re
 for the verification hierarchy. Current implementation states are maintained
 in SESSION_START, REFACTOR_STATUS, owner audits and the source itself.
 
+## Operator-confirmed staged model strategy — 2026-12-11 (ADR 0028)
+
+The first full-corpus model is the existing high-resolution RGB
+`dual_contour_unet`: 3-channel RGB input and two independent outer-card /
+printed-graphic masks. The operator-confirmed first full training target is
+524 sports-card images, fronts only. This target is not evidence that all
+samples have been reviewed/exported or are Phoenix-ready.
+
+This model is an intentional foundation and is expected to provide improved
+initial border proposals in Annotation Studio after inference integration.
+It is not the final architecture decision. Detectron2/PointRend and other
+candidate families may be compared later against the same reviewed held-out
+corpus. Do not delay this milestone to implement candidates.
+
+The 24-station centering measurement function is a separate second model or
+component consuming the two contours: top 5, bottom 5, left 7, right 7.
+Segmentation and measurement must retain separate contracts and acceptance.
+The pipeline is modular and each specialized model must have explicit
+versioned I/O, provenance, dataset contract and trainer support.
+
+Guru is intended as a multi-model orchestration/reasoning layer, not one
+monolithic model. R-Zero is an operator-provided inspiration/reference only,
+not an implementation requirement.
+
+**Current milestone:** verify and prepare the 524 front-only samples through
+the existing reviewed dual-contour workflow, publish a training-ready
+Phoenix job, and complete the first meaningful RGB dual-contour training.
+Back-side/year expansion, candidate architecture implementation,
+measurement-model implementation, photometric trainers and Guru orchestration
+are outside this milestone. See ADR 0028 and SESSION_START.md.
+
 ## Immediate accepted direction (not completed implementation)
 
 ADR 0012 corrects the YOLO11s-as-primary mistake: YOLO boxes can be a
