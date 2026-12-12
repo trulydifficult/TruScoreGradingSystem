@@ -91,7 +91,7 @@ class ProjectMemoryContractTests(unittest.TestCase):
         self.assertIn("20b5df6", current)
         self.assertIn("NEXT tasks", current)
         self.assertIn("checkpoint schema version 2", current)
-        self.assertIn("native ROCm interruption", current)
+        self.assertIn("native rocm interruption", current.lower())
         archive = BRAIN / "history" / "SESSION_START_ARCHIVE_THROUGH_2026-10-19.md"
         self.assertTrue(archive.is_file())
 
@@ -111,7 +111,7 @@ class ProjectMemoryContractTests(unittest.TestCase):
         self.assertIn("decisions/0027-phoenix-interrupted-run-recovery.md", index)
         self.assertIn("immutable continuation", adr.lower())
         self.assertIn("## 2026-12-12 — Implementation progress update", adr)
-        self.assertIn("native ROCm", adr.lower())
+        self.assertIn("native rocm", adr.lower())
 
 
 if __name__ == "__main__":
