@@ -643,18 +643,13 @@ class PhoenixTrainingQueueApp:
         self._refresh_monitor_view()
 
     def refresh_queue(self):
-        """Refresh the queue by scanning pending directory"""
-        self.datasets.clear()
-        
-        # Scan pending directory for datasets
-        for dataset_dir in self.pending_dir.iterdir():
-            if dataset_dir.is_dir():
-                self.load_dataset_info(dataset_dir)
-        
-        self.update_queue_display()
-    
+        """Reconcile pending jobs without discarding historical records."""
+        self._reconcile_pending_directory()
+
     def load_dataset_info(self, dataset_path: Path):
         """Load dataset configuration from directory"""
+        if dataset_path.name.startswith(".") or not dataset_path.is_dir():
+            return
         config_file = dataset_path / "dataset_config.json"
         
         if config_file.exists():
@@ -1239,6 +1234,10 @@ class PhoenixTrainingQueueApp:
                 self.queue_running = False
                 return
         dataset_path = Path(dataset["path"])
+        if dataset_path.name.startswith(".") or not dataset_path.is_dir():
+            self._record_monitor_event("invalid_job_path", "Temporary or missing dataset cannot be dispatched.", dataset=dataset.get("name"), status="pending")
+            self.queue_running = False
+            return
         active_path = self.active_dir / dataset_path.name
         # Legacy jobs may reuse a basename; never let an old terminal directory
         # masquerade as the result of a new worker.
@@ -1479,7 +1478,7 @@ class PhoenixTrainingQueueApp:
                 self._record_monitor_event("repeat_" + state, detail, dataset=name, status=state)
             elif kind == "new_dataset":
                 dataset_path = Path(event[1])
-                if dataset_path.exists() and not any(
+                if not dataset_path.name.startswith(".") and dataset_path.is_dir() and not any(
                     Path(d["path"]) == dataset_path for d in self.datasets
                 ):
                     self.load_dataset_info(dataset_path)
@@ -1631,7 +1630,8 @@ class PhoenixTrainingQueueApp:
     
     def on_new_dataset(self, dataset_path: Path):
         """Queue a filesystem event for the Dear PyGui main thread."""
-        self._ui_events.put(("new_dataset", str(dataset_path)))
+        if not dataset_path.name.startswith("."):
+            self._ui_events.put(("new_dataset", str(dataset_path)))
     def on_viewport_resize(self):
         """Handle viewport resize events"""
         pass  # Placeholder for future resize logic
