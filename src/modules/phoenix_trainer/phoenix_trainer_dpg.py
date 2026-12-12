@@ -271,6 +271,10 @@ class PhoenixTrainer:
         
         dpg.add_separator()
         
+        dpg.add_text("AMD GPU Telemetry", color=self.theme_colors["accent"])
+        dpg.add_text("Waiting for hardware sample", tag="amd_telemetry_text", wrap=620)
+        dpg.add_separator()
+
         # Training log with premium styling
         dpg.add_text("Training Log:", color=self.theme_colors['accent'])
         with dpg.child_window(tag="training_log", height=-1, border=True):
@@ -1680,9 +1684,31 @@ class PhoenixTrainer:
             self._append_log_to_ui(message, normalized_level)
         else:
             self._ui_events.put(("log", message, normalized_level))
+    def _sample_amd_hardware(self):
+        """Read driver sensors without touching the training GPU context."""
+        from modules.phoenix_trainer.amd_telemetry import sample_single_amd_gpu
+        try:
+            sample = sample_single_amd_gpu()
+            if not sample["available"]:
+                return sample["reason"]
+            def fmt(value, unit="", scale=1):
+                return "N/A" if value is None else f"{value / scale:.1f}{unit}"
+            temperatures = " | ".join(f"{name}: {fmt(value, ' °C')}" for name, value in sample["temperatures_c"].items()) or "Temperatures: N/A"
+            return "\\n".join([
+                f"GPU: {fmt(sample['gpu_utilization_pct'], '%' )} | Clock: {fmt(sample['gpu_clock_mhz'], ' MHz')}",
+                f"VRAM: {fmt(sample['vram_used_bytes'], ' GiB', 1024**3)} / {fmt(sample['vram_total_bytes'], ' GiB', 1024**3)}",
+                temperatures,
+                f"Power: {fmt(sample['power_w'], ' W')} | Fan: {fmt(sample['fan_rpm'], ' RPM')}",
+            ])
+        except Exception:
+            logger.exception("AMD telemetry sample failed")
+            return "Hardware telemetry unavailable"
+
     def run(self):
         """Start the trainer application."""
         self.setup_dpg()
+        import time
+        next_sample = 0.0
 
         while dpg.is_dearpygui_running():
             callback_jobs = dpg.get_callback_queue()
@@ -1690,6 +1716,11 @@ class PhoenixTrainer:
                 dpg.run_callbacks(callback_jobs)
 
             self._drain_ui_events()
+            now = time.monotonic()
+            if now >= next_sample:
+                next_sample = now + 2.0
+                if dpg.does_item_exist("amd_telemetry_text"):
+                    dpg.set_value("amd_telemetry_text", self._sample_amd_hardware())
             dpg.render_dearpygui_frame()
 
         dpg.destroy_context()
