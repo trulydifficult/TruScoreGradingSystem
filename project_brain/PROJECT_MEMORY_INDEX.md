@@ -1,6 +1,6 @@
 # TruScore Project Memory — Document Index and Authority Map
 
-Reviewed: 2026-12-12 (PR #6 head dc963cc; queue-driven Phoenix continuation implemented in source; native ROCm acceptance pending)
+Reviewed: 2026-12-11 operator-scope clarification; PR #6 branch snapshot `dc963cc`; first full-corpus target clarified
 Repository: trulydifficult/TruScoreGradingSystem
 Active development branch: feature/annotation-dense-contour-canvas (stacked on PR #5, PR #4 and operator-accepted Dataset Studio Verification PR #3)
 Protocol: decisions/0010-authoritative-memory-and-session-recovery.md
@@ -8,6 +8,18 @@ Protocol: decisions/0010-authoritative-memory-and-session-recovery.md
 ## Current active checkpoint (2026-12-12)
 
 PR #6 remains open/draft on `feature/annotation-dense-contour-canvas`; reviewed source head `dc963cc`. All five required CI workflow families pass at this head. Queue-driven checkpoint continuation for the dedicated RGB dual-contour trainer is now source-implemented under [ADR 0027](decisions/0027-phoenix-interrupted-run-recovery.md). The next gate is native ROCm interruption → application restart → queue continuation and parent/child artifact verification. Real-corpus Qt acceptance and 24-station quality benchmarking remain separate. Read [SESSION_START.md](SESSION_START.md) for exact state and next steps.
+
+## Current operator-confirmed delivery scope (2026-12-11)
+
+ADR 0028 records the current model strategy: first train the existing
+high-resolution RGB `dual_contour_unet` on the operator's 524-card,
+front-only target corpus; use it as a foundation and later as an Annotation
+Studio initial-border proposal source. This does not assert the corpus is
+already reviewed or training-ready. The 24-station measurement model is a
+separate component (5/5/7/7 stations). Detectron2/PointRend remains a future
+candidate for evidence-based comparison, not a current blocker. Guru is a
+multi-model orchestration layer. The immediate objective is first full-corpus
+training, not architecture expansion. See SESSION_START.md and ADR 0028.
 
 ## One active entrypoint
 
