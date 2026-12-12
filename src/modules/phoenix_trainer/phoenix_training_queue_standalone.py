@@ -761,6 +761,8 @@ class PhoenixTrainingQueueApp:
         config = dataset.get("config", {})
         dataset_path = Path(dataset["path"])
         requested_training = config.get("training_config", {})
+        draft = config.get("training_configuration_draft", {})
+        editor_training = dict(requested_training, **draft)
         requested_json = json.dumps(
             requested_training,
             indent=2,
@@ -839,13 +841,13 @@ class PhoenixTrainingQueueApp:
                     ("image_size", "Patch size (px)", 512),
                     ("checkpoint_interval", "Checkpoint interval", 5),
                 ):
-                    fields[key] = dpg.add_input_int(label=label, default_value=int(requested_training.get(key, default)), width=140, callback=self._invalidate_configuration_edit, user_data=dataset_id)
+                    fields[key] = dpg.add_input_int(label=label, default_value=int(editor_training.get(key, default)), width=140, callback=self._invalidate_configuration_edit, user_data=(dataset_id, key))
                 for key, label, default in (
                     ("learning_rate", "Learning rate", 0.0001),
                     ("weight_decay", "Weight decay (AdamW)", 0.01),
                 ):
-                    fields[key] = dpg.add_input_double(label=label, default_value=float(requested_training.get(key, default)), format="%.8f", width=140, callback=self._invalidate_configuration_edit, user_data=dataset_id)
-                fields["optimizer"] = dpg.add_combo(["adamw", "adam"], label="Optimizer", default_value=requested_training.get("optimizer", "adamw"), width=140, callback=self._invalidate_configuration_edit, user_data=dataset_id)
+                    fields[key] = dpg.add_input_double(label=label, default_value=float(editor_training.get(key, default)), format="%.8f", width=140, callback=self._invalidate_configuration_edit, user_data=(dataset_id, key))
+                fields["optimizer"] = dpg.add_combo(["adamw", "adam"], label="Optimizer", default_value=editor_training.get("optimizer", "adamw"), width=140, callback=self._invalidate_configuration_edit, user_data=(dataset_id, "optimizer"))
                 dpg.add_text("Scheduler: cosine annealing (backend fixed)")
                 status_item = dpg.add_text("Ready" if self._configuration_ready(dataset) else "Configuration approval required", tag="configuration_status")
                 dpg.add_button(label="Save and Approve Configuration", callback=self._save_dual_contour_configuration, user_data=(dataset_id, fields, status_item))
@@ -993,14 +995,16 @@ class PhoenixTrainingQueueApp:
     @staticmethod
     def _configuration_ready(dataset):
         config = dataset.get("config", {})
-        return config.get("model_key") != "dual_contour_unet" or (config.get("training_configuration_approved") is True and config.get("approved_training_config") == config.get("training_config"))
+        return config.get("model_key") != "dual_contour_unet" or (config.get("training_configuration_approved") is True and not config.get("training_configuration_draft") and config.get("approved_training_config") == config.get("training_config"))
 
     def _invalidate_configuration_edit(self, sender=None, app_data=None, user_data=None):
-        dataset = next((d for d in self.datasets if d["id"] == user_data), None)
+        dataset_id, key = user_data
+        dataset = next((d for d in self.datasets if d["id"] == dataset_id), None)
         if not dataset or dataset.get("status") not in {"pending", "queued"}:
             return
         config = dict(dataset.get("config", {}))
         config["training_configuration_approved"] = False
+        config["training_configuration_draft"] = dict(config.get("training_configuration_draft", {}), **{key: app_data})
         dataset["config"] = config
         try:
             atomic_write_json(Path(dataset["path"]) / "dataset_config.json", config)
@@ -1036,6 +1040,7 @@ class PhoenixTrainingQueueApp:
             if values["learning_rate"] <= 0 or values["optimizer"] not in {"adam", "adamw"}:
                 raise ValueError("Invalid learning rate or optimizer")
             config["training_config"] = dict(config.get("training_config", {}), **values)
+            config.pop("training_configuration_draft", None)
             config["training_configuration_approved"] = True
             config["approved_training_config"] = dict(config["training_config"])
             with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as handle:
