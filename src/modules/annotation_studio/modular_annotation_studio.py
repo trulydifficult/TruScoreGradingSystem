@@ -11,6 +11,7 @@ Maintains the precision spacebar workflow and ultra-fine rotation we perfected.
 
 import sys
 import os
+import logging
 from pathlib import Path
 from typing import Optional, List, Dict, Any
 
@@ -33,6 +34,7 @@ try:
 except ImportError:  # Fallback for direct execution
     from shared.essentials.truscore_logging import setup_truscore_logging
     logger = setup_truscore_logging("AnnotationStudio", "annotation_studio.log")
+
 
 # Import TruScore essentials
 from shared.essentials.truscore_theme import TruScoreTheme
@@ -145,8 +147,14 @@ class ModularAnnotationStudio(QMainWindow):
     
     def __init__(self, parent=None):
         super().__init__(parent)
+        self._application_logger = logger
         self.logger = logger
-        
+        self.diagnostics_logger = logging.getLogger("TruScore.BorderDetectionDiagnostics")
+        self.diagnostics_logger.setLevel(logging.DEBUG)
+        self.diagnostics_logger.propagate = False
+        if not self.diagnostics_logger.handlers:
+            self.diagnostics_logger.addHandler(logging.NullHandler())
+
         # Initialize plugin manager
         self.plugin_manager = get_plugin_manager(self)
         # Provide shared studio context for plugins that request it
@@ -1101,14 +1109,17 @@ class ModularAnnotationStudio(QMainWindow):
                 if not self._load_existing_card_labels():
                     raise AnnotationBatchError("Imported annotations were not applied")
             else:
-                # Preserve the tested fresh YOLO inference lifecycle unchanged.
-                self.logger.debug(f"DEBUG: hasattr current_plugin: {hasattr(self, 'current_plugin')}")
-                self.logger.debug(f"DEBUG: current_plugin value: {getattr(self, 'current_plugin', None)}")
+                # Reset the settings widget first. The plugin then either restores
+                # saved annotations or queues fresh YOLO inference; reversing this
+                # order would erase a synchronous saved-card restore.
+                if hasattr(self, 'current_plugin_widget') and self.current_plugin_widget:
+                    if hasattr(self.current_plugin_widget, 'set_current_image'):
+                        self.current_plugin_widget.set_current_image(self.original_image)
+                    else:
+                        self.logger.warning("Plugin widget exists but no set_current_image method!")
                 if hasattr(self, 'current_plugin') and self.current_plugin:
-                    self.logger.debug(
-                        f"DEBUG: Plugin has on_image_changed: "
-                        f"{hasattr(self.current_plugin, 'on_image_changed')}"
-                    )
+                    self.logger.debug(f"DEBUG: Plugin has on_image_changed: "
+                                      f"{hasattr(self.current_plugin, 'on_image_changed')}")
                     if hasattr(self.current_plugin, 'on_image_changed'):
                         self.logger.info("Notifying plugin of image change")
                         self.current_plugin.on_image_changed(str(image_path), self.original_image)
@@ -1116,11 +1127,6 @@ class ModularAnnotationStudio(QMainWindow):
                         self.logger.warning("Plugin exists but no on_image_changed method!")
                 else:
                     self.logger.warning("No current_plugin set!")
-                if hasattr(self, 'current_plugin_widget') and self.current_plugin_widget:
-                    if hasattr(self.current_plugin_widget, 'set_current_image'):
-                        self.current_plugin_widget.set_current_image(self.original_image)
-                    else:
-                        self.logger.warning("Plugin widget exists but no set_current_image method!")
 
             self.logger.info(f"✅ Loaded image: {image_path.name}")
             return True
@@ -1215,9 +1221,18 @@ class ModularAnnotationStudio(QMainWindow):
         Set force_redraw=True during dragging to skip cache.
         """
         try:
+            diagnostics = getattr(self, "diagnostics_logger", None) if type(getattr(self, "current_plugin", None)).__name__ == "BorderDetectionPlugin" else None
             if self.original_image is None:
+                if diagnostics and force_redraw:
+                    diagnostics.warning("STUDIO_REDRAW_SKIPPED reason=no_original_image force_redraw=True")
                 return
-            
+
+            if diagnostics and force_redraw:
+                diagnostics.info(
+                    "STUDIO_REDRAW_REQUEST force_redraw=True plugin_widget=%s",
+                    type(getattr(self, "current_plugin_widget", None)).__name__,
+                )
+
             import cv2
             
             # Check if we're dragging - if so, SKIP cache and force redraw
@@ -1246,6 +1261,12 @@ class ModularAnnotationStudio(QMainWindow):
                         display_image = self._cached_annotated_image
                         use_cache = True
             
+            if diagnostics and force_redraw:
+                diagnostics.info(
+                    "STUDIO_REDRAW_CACHE_DECISION use_cache=%s force_redraw=True",
+                    use_cache,
+                )
+
             if not use_cache:
                 # Need to redraw - get clean rotated image
                 if hasattr(self, 'rotation_angle') and abs(self.rotation_angle) > 0.001:
@@ -1265,7 +1286,14 @@ class ModularAnnotationStudio(QMainWindow):
                         'subpixel_snap': getattr(self.current_plugin_widget, 'subpixel_snap_enabled', False),
                     }
                     display_image = self.current_plugin_widget.draw_overlay(display_image, transform_context)
-                
+                    if diagnostics and force_redraw:
+                        diagnostics.info(
+                            "STUDIO_OVERLAY_CALL_COMPLETE widget=%s",
+                            type(self.current_plugin_widget).__name__,
+                        )
+                elif diagnostics and force_redraw:
+                    diagnostics.error("STUDIO_OVERLAY_NOT_CALLED reason=no_draw_overlay_widget")
+
                 # Cache the annotated image
                 self._cached_annotated_image = display_image.copy()
                 current_selection = None
@@ -1305,6 +1333,9 @@ class ModularAnnotationStudio(QMainWindow):
             self.image_label.setPixmap(scaled_pixmap)
             
         except Exception as e:
+            diagnostics = getattr(self, "diagnostics_logger", None) if type(getattr(self, "current_plugin", None)).__name__ == "BorderDetectionPlugin" else None
+            if diagnostics:
+                diagnostics.exception("STUDIO_QUICK_REDRAW_FAILED")
             self.logger.error(f"Quick redraw error: {e}")
     
     def display_current_image(self):
@@ -1663,6 +1694,9 @@ class ModularAnnotationStudio(QMainWindow):
                 )
                 return
             if success:
+                # A completed batch remains reviewable. Re-enter normal editor
+                # state only after the previous card has actually loaded.
+                self._annotation_complete = False
                 self.update_image_counter()
                 self.update_navigation_buttons()
 
@@ -1751,7 +1785,8 @@ class ModularAnnotationStudio(QMainWindow):
     
     def update_navigation_buttons(self):
         """Update navigation button states"""
-        has_images = bool(self.image_files) and not getattr(self, "_annotation_complete", False)
+        # Completion blocks another Space export, not review navigation.
+        has_images = bool(self.image_files)
         can_go_prev = has_images and self.current_index > 0
         can_go_next = has_images and self.current_index < len(self.image_files) - 1
         
@@ -1804,31 +1839,20 @@ class ModularAnnotationStudio(QMainWindow):
             return False
 
     def _show_annotation_complete(self):
-        """Replace the last edited card with an explicit session summary."""
+        """Mark the batch complete while keeping the final card available for review."""
         completed = len(self._successfully_saved_indices)
         total = len(self.image_files)
         self._annotation_complete = True
 
-        # No card remains active; this prevents a second Space-bar save and
-        # invalidates any delayed detector callback bound to the last image.
-        self.original_image = None
-        self.current_image = None
-        self.current_image_path = None
-        widget = getattr(self, "current_plugin_widget", None)
-        if widget is not None:
-            widget.current_image = None
-            widget.current_image_path = None
-
-        self.image_label.clear()
         if completed == total:
-            message = f"Annotation complete!\n{completed}/{total} successfully annotated"
+            message = f"Annotation complete! {completed}/{total} successfully annotated"
         else:
-            message = f"Annotation session finished\n{completed}/{total} successfully saved"
-        self.image_label.setText(message)
+            message = f"Annotation session finished: {completed}/{total} successfully saved"
+
+        # Keep the final image, plugin geometry, and magnifier alive. The
+        # completion flag prevents another Space export; Previous remains usable.
         self.card_counter.setText(f"{completed}/{total} saved")
-        self._magnifier_locked_center = None
-        if hasattr(self, "magnifier_display"):
-            self.magnifier_display.clear()
+        self.update_status(f"{message} — use Previous to review saved cards")
         self.update_navigation_buttons()
         self.logger.info("Annotation session finished: %d/%d saved", completed, total)
 
@@ -2077,10 +2101,14 @@ class ModularAnnotationStudio(QMainWindow):
                        if widget is not None else getattr(plugin, "annotations", None))
         if not annotations:
             return magnified_image
+        dense_paths = getattr(widget, "dense_paths", {}) if widget is not None else {}
+        dense_active = getattr(widget, "dense_edit_mode", "off") != "off" if widget is not None else False
         import cv2
         import numpy as np
         for ann in annotations:
-            verts = (ann.vertices if getattr(ann, "vertices", None)
+            dense_path = dense_paths.get(ann.class_id) if dense_active else None
+            verts = (dense_path.vertices if dense_path is not None
+                     else ann.vertices if getattr(ann, "vertices", None)
                      else ((ann.x1, ann.y1), (ann.x2, ann.y1),
                            (ann.x2, ann.y2), (ann.x1, ann.y2)))
             coords = np.rint(np.asarray(
@@ -2198,7 +2226,16 @@ class ModularAnnotationStudio(QMainWindow):
             
             # MASTER COORDINATE TRANSFORM - Studio does this, not plugin
             image_x, image_y = self.canvas_to_image_coords(canvas_x, canvas_y)
-            
+            diagnostics = getattr(self, "diagnostics_logger", None) if type(getattr(self, "current_plugin", None)).__name__ == "BorderDetectionPlugin" else None
+            if diagnostics:
+                diagnostics.info(
+                    "STUDIO_MOUSE_PRESS canvas=(%.2f,%.2f) image=(%.2f,%.2f) "
+                    "plugin=%s widget=%s",
+                    canvas_x, canvas_y, image_x, image_y,
+                    type(getattr(self, "current_plugin", None)).__name__,
+                    type(getattr(self, "current_plugin_widget", None)).__name__,
+                )
+
             # Check if coordinates are valid
             if image_x < 0 or image_y < 0:
                 return  # Click outside image bounds
@@ -2208,6 +2245,8 @@ class ModularAnnotationStudio(QMainWindow):
                 # Try new interface method first (handle_click)
                 if hasattr(self.current_plugin, 'handle_click'):
                     handled = self.current_plugin.handle_click(image_x, image_y)
+                    if diagnostics:
+                        diagnostics.info("STUDIO_CLICK_DISPATCH_RESULT handler=handle_click handled=%s", handled)
                     if handled:
                         target = (self.current_plugin.precision_target_point()
                                   if hasattr(self.current_plugin, "precision_target_point")
@@ -2222,9 +2261,16 @@ class ModularAnnotationStudio(QMainWindow):
                 # Fallback to old method for backward compatibility
                 elif hasattr(self.current_plugin, 'on_canvas_click'):
                     # Old plugins still get canvas coords (they do their own transform)
+                    if diagnostics:
+                        diagnostics.info("STUDIO_CLICK_DISPATCH handler=on_canvas_click")
                     self.current_plugin.on_canvas_click(canvas_x, canvas_y)
-                    
+                elif diagnostics:
+                    diagnostics.error("STUDIO_CLICK_NOT_DISPATCHED reason=no_click_handler")
+
         except Exception as e:
+            diagnostics = getattr(self, "diagnostics_logger", None) if type(getattr(self, "current_plugin", None)).__name__ == "BorderDetectionPlugin" else None
+            if diagnostics:
+                diagnostics.exception("STUDIO_MOUSE_PRESS_FAILED")
             self.logger.error(f"Mouse press handling failed: {e}")
 
     def on_image_mouse_move(self, event):
@@ -2276,6 +2322,9 @@ class ModularAnnotationStudio(QMainWindow):
                 self.update_magnifier(canvas_x, canvas_y)
 
         except Exception as e:
+            diagnostics = getattr(self, "diagnostics_logger", None) if type(getattr(self, "current_plugin", None)).__name__ == "BorderDetectionPlugin" else None
+            if diagnostics:
+                diagnostics.exception("STUDIO_MOUSE_MOVE_FAILED")
             self.logger.error(f"Mouse move handling failed: {e}")
 
     def on_image_mouse_release(self, event):
@@ -2296,6 +2345,13 @@ class ModularAnnotationStudio(QMainWindow):
             # MASTER COORDINATE TRANSFORM
             image_x, image_y = self.canvas_to_image_coords(canvas_x, canvas_y)
             
+            diagnostics = getattr(self, "diagnostics_logger", None) if type(getattr(self, "current_plugin", None)).__name__ == "BorderDetectionPlugin" else None
+            if diagnostics and had_active_press:
+                diagnostics.info(
+                    "STUDIO_MOUSE_RELEASE canvas=(%.2f,%.2f) image=(%.2f,%.2f)",
+                    canvas_x, canvas_y, image_x, image_y,
+                )
+
             if had_active_press and hasattr(self, 'current_plugin') and self.current_plugin:
                 # Release clears the drag even when the pointer is outside.
                 if hasattr(self.current_plugin, 'handle_release'):
@@ -2315,6 +2371,9 @@ class ModularAnnotationStudio(QMainWindow):
                 self._magnifier_locked_center = None
 
         except Exception as e:
+            diagnostics = getattr(self, "diagnostics_logger", None) if type(getattr(self, "current_plugin", None)).__name__ == "BorderDetectionPlugin" else None
+            if diagnostics:
+                diagnostics.exception("STUDIO_MOUSE_RELEASE_FAILED")
             self.logger.error(f"Mouse release handling failed: {e}")
 
     def on_plugin_selected(self, plugin_name):
@@ -2325,14 +2384,19 @@ class ModularAnnotationStudio(QMainWindow):
                 self.logger.debug(f"Ignoring empty plugin selection during refresh")
                 return
                 
-            self.logger.info(f"Plugin selected (already loaded by panel): {plugin_name}")
-            
             # CRITICAL FIX: Don't load plugin again! Just get the already-loaded instance
             # The plugin_panel.load_selected_plugin() already loaded it
             plugin = None
             if hasattr(self, 'plugin_manager') and self.plugin_manager:
                 plugin = self.plugin_manager.loaded_plugins.get(plugin_name)
-            
+
+            # Keep all Studio activity file-only while Border Detection is active.
+            if type(plugin).__name__ == "BorderDetectionPlugin":
+                self.logger = self.diagnostics_logger
+            else:
+                self.logger = getattr(self, "_application_logger", self.logger)
+            self.logger.info(f"Plugin selected (already loaded by panel): {plugin_name}")
+
             if not plugin:
                 self.logger.warning(f"Plugin {plugin_name} not found in loaded_plugins - was it loaded by panel?")
                 return
@@ -2520,6 +2584,10 @@ class ModularAnnotationStudio(QMainWindow):
 
             # Create plugin instance
             self.current_plugin = plugin_class()
+            if type(self.current_plugin).__name__ == "BorderDetectionPlugin":
+                self.logger = self.diagnostics_logger
+            else:
+                self.logger = getattr(self, "_application_logger", self.logger)
 
             # Create StudioContext if using new interface
             from modules.annotation_studio.plugins.base_plugin import StudioContext

@@ -149,3 +149,38 @@ bbox handoff remains registered. See ADR 0013.
 ## 2026-10-17 clarification — dual-border precision geometry
 
 The operator's primary task is not COCO/YOLO axis-aligned box detection. It is two independent true contours (physical card perimeter and printed graphic boundary) suitable for a 24-station centering/skew measurement, with 5 top, 5 bottom, 7 left, 7 right full-side measurements. ADR 0012 overrides the assumption in ADR 0011 that YOLO11s detection fulfills this task. Preserve YOLO11s only as optional coarse localization; it is NOT a precision contour trainer. Plain YOLO-to-COCO bounding boxes are not segmentation ground truth. The high-precision trainer/annotation output remains NOT IMPLEMENTED until genuine polygon/edge labels, measurement tests and held-out contour accuracy benchmarks are accepted. The actual source geometry and model candidates are recorded in DUAL_BORDER_PRECISION_GEOMETRY_AUDIT.md.
+
+
+## 2026-12-11 current PR #6 capability correction
+
+The dated 2026-10-17 inventory above is historical and must not be used as
+the current status for the dual-contour pipeline. Source inspection at PR #6
+head `36f6851e60864e36300fa521d65e8ef98012fcbc` confirms a dedicated
+`DualContourUNetTrainer` and Dataset Studio reviewed-mask export/handoff.
+
+Current status for `dual_contour_segmentation`:
+- **Source route implemented:** Annotation Studio `dual_contour_v1`
+  sidecars → explicit SHA-bound two-contour review → reviewed native-resolution
+  two-mask/COCO export → physical-card-grouped split → staged Phoenix queue
+  publication → exact `dual_contour_unet` registry dispatch.
+- **Trainer contract:** RGB input (3 channels), two independent binary
+  contour targets, native-resolution source/mask data sampled as 512px
+  training patches, separate outer/graphic Dice and IoU, validation-based
+  model selection, held-out test evaluation after training.
+- **Native execution evidence:** five-epoch BF16 and separate five-epoch
+  FP16 runs completed on RX 7900 XTX / ROCm 7.2; see SESSION_START.md and
+  HANDOFF.md for exact metrics and run identities. Do not treat the two
+  non-controlled runs as a precision comparison.
+- **Still partial:** operator's full real-corpus conversion/review/export,
+  complete native Qt acceptance, broader dataset-size validation and
+  approved boundary/24-station quality benchmark.
+- **Hard distinction:** preview masks are not reviewed segmentation ground
+  truth. Only reviewed export masks with valid source receipts are training
+  labels. Import does not automatically approve or publish a training job.
+
+The dedicated dual-contour trainer is not the existing six-channel RGB+normal
+photometric U-Net. Photometric-stereo dataset types remain unsupported unless
+their own acquisition, label contract and concrete trainer are explicitly
+implemented and verified. The old table and dated notes remain useful as
+history for the earlier state; this dated correction is authoritative for
+the current dual-contour route.

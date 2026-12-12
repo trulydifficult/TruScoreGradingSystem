@@ -1348,8 +1348,9 @@ class DatasetStudioView(QWidget):
     
     back_to_dashboard = pyqtSignal()
     
-    def __init__(self, project_config: ProjectConfig, parent=None):
+    def __init__(self, project_config: ProjectConfig, parent=None, restored_data=None):
         super().__init__(parent)
+        self.restored_data = restored_data
         self.project_config = project_config
         self.logger = setup_truscore_logging("DatasetStudio.Studio", "dataset_studio.log")
         self.setup_ui()
@@ -1380,6 +1381,8 @@ class DatasetStudioView(QWidget):
                     'pipeline': self.project_config.pipeline,
                     'model_architecture': self.project_config.model_architecture
                 }
+                if self.restored_data is not None:
+                    project_data = dict(self.restored_data, _restoring=True)
                 self.dataset_frame.set_project_configuration(project_data)
             
             layout.addWidget(self.dataset_frame)
@@ -1491,7 +1494,7 @@ class EnterpriseDatasetStudio(QMainWindow):
         self.stacked_widget.setCurrentWidget(self.project_manager_view)
         log_component_status("Project Manager", True)
     
-    def show_dataset_studio(self, project_config: ProjectConfig):
+    def show_dataset_studio(self, project_config: ProjectConfig, restored_data=None):
         """Show dataset studio with project configuration"""
         self.logger.info(f"Transitioning to dataset studio for project: {project_config.name}")
         
@@ -1502,10 +1505,11 @@ class EnterpriseDatasetStudio(QMainWindow):
             self.dataset_studio_view.deleteLater()
         
         # Save project data when entering dataset studio (for new projects)
-        self.save_project_data(project_config)
+        if restored_data is None:
+            self.save_project_data(project_config)
         
         # Create new dataset studio view with project config
-        self.dataset_studio_view = DatasetStudioView(project_config)
+        self.dataset_studio_view = DatasetStudioView(project_config, restored_data=restored_data)
         self.dataset_studio_view.back_to_dashboard.connect(self.show_dashboard)
         
         # Add to stack and show
@@ -1560,15 +1564,16 @@ class EnterpriseDatasetStudio(QMainWindow):
             print(f"DEBUG: data_path from project JSON: {data_path}")
             
             # Show dataset studio with project config
-            self.show_dataset_studio(project_config)
+            self.show_dataset_studio(project_config, restored_data=project_data)
             
             # CRITICAL: Load the actual images and labels from data directory
-            if data_path and Path(data_path).exists():
+            if 'image_paths' in project_data or data_path:
                 print(f"DEBUG: data_path exists, setting QTimer to load data")
                 self.logger.info(f"Loading images and labels from: {data_path}")
                 # Use QTimer to ensure dataset_studio_view is fully initialized
                 from PyQt6.QtCore import QTimer
-                QTimer.singleShot(500, lambda: self._do_load_project_data(data_path))
+                view = self.dataset_studio_view
+                QTimer.singleShot(500, lambda: self._do_load_project_data(data_path) if self.dataset_studio_view is view else None)
             else:
                 print(f"DEBUG: data_path check failed - exists: {data_path and Path(data_path).exists()}")
                 self.logger.warning(f"No data_path in project or path doesn't exist: {data_path}")
@@ -1599,21 +1604,16 @@ class EnterpriseDatasetStudio(QMainWindow):
             )
     
     def _do_load_project_data(self, data_path: str):
-        """Load images and labels from project data directory (called after delay)"""
-        print(f"DEBUG: _do_load_project_data called with: {data_path}")
-        if hasattr(self, 'dataset_studio_view') and self.dataset_studio_view:
-            print(f"DEBUG: dataset_studio_view exists")
-            if hasattr(self.dataset_studio_view, 'dataset_frame') and self.dataset_studio_view.dataset_frame:
-                print(f"DEBUG: dataset_frame exists, calling load_project_data")
-                self.logger.info(f"Calling load_project_data on dataset_frame with: {data_path}")
-                self.dataset_studio_view.dataset_frame.load_project_data(data_path)
-            else:
-                print(f"DEBUG: dataset_frame NOT available")
-                self.logger.error("dataset_frame not available in dataset_studio_view")
-        else:
-            print(f"DEBUG: dataset_studio_view NOT available")
-            self.logger.error("dataset_studio_view not available for loading data")
+        """Contain restoration errors at the Qt callback boundary."""
+        from PyQt6.QtWidgets import QMessageBox
+        try:
+            frame = self.dataset_studio_view.dataset_frame
+            frame.load_project_data(data_path)
+        except Exception as error:
+            self.logger.exception("Project data restoration failed")
+            QMessageBox.warning(self, "Project restoration blocked", str(error))
     
+
     def save_project_data(self, project_config: ProjectConfig):
         """Save project data to projects directory"""
         try:

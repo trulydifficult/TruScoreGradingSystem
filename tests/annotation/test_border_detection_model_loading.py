@@ -180,8 +180,11 @@ def test_manual_run_loads_real_model_and_draws_two_boxes(monkeypatch, tmp_path):
             self.__dict__.update(kw)
     def bump():
         widget.changes += 1
+    lifecycle = []
     def render():
         widget.rendered += 1
+        lifecycle.append("redraw")
+    widget.initialize_dense_paths = lambda: lifecycle.append("initialize_dense_paths")
     widget._bump_annotation_version = bump
     widget.update_visualization = render
     widget.update_statistics = lambda: None
@@ -196,6 +199,7 @@ def test_manual_run_loads_real_model_and_draws_two_boxes(monkeypatch, tmp_path):
         (0, "outer_border"), (1, "inner_border")]
     assert widget.selected_annotation.class_id == 0
     assert widget.rendered == 1
+    assert lifecycle == ["initialize_dense_paths", "redraw"]
     assert widget._detecting is False
     assert widget._completed_detection_token is None
     assert widget.model.calls[0][1] == 0.25

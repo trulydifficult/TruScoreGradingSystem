@@ -2194,3 +2194,361 @@ tested corner removal on a four-vertex path, where the minimum-size guard
 correctly fired first; the test was corrected to test protected-corner
 removal on a five-vertex path. Production geometry code was unchanged by
 that test correction. Qt canvas integration remains the next step.
+
+
+## 2026-12-10 — Dense contour canvas and sidecar save (Gate 2b)
+
+PR #6 adds opt-in dense contour modes (Off / Insert / Move / Remove),
+separate dense overlays and vertex handles in the main canvas and magnifier,
+and an explicit face selector. The Save Dense Contours action requires the
+existing current saved image/quad pair, validates the new dual_contour_v1
+record against exported image bytes/dimensions, and publishes a content-
+hash-versioned sidecar atomically without overwriting prior revisions.
+Sidecars remain unreviewed and not training-ready. Existing quad, YOLO and
+Space-bar exports are unchanged. Annotation Integrity run 48689740416
+passed (129 tests). Native Qt acceptance and real sidecar-save retest remain
+pending. See ADR 0023.
+
+
+
+## 2026-12-11 — Dense contour mode redraw/cache defect and correction
+
+Operator testing found that selecting Insert Vertex did not visibly expose
+the dense vertices and that insertion was not usable. Source inspection
+showed that the Studio's generic quick-redraw cache is keyed to rotation,
+selection and annotation geometry version, but not to plugin-owned
+`dense_edit_mode`. The border plugin changed modes and called the cached
+redraw, so the old overlay could be reused. The click interface itself
+already existed; the earlier hypothesis that the widget lacked
+`handle_click` was incorrect and was not implemented.
+
+The correction remains in the border plugin. Its
+`update_visualization(force_redraw=False)` now forwards the force flag to
+the Studio's existing redraw method, and `set_dense_edit_mode` requests a
+forced redraw. Insert Vertex uses the nearest projected point on the active
+contour segment and enforces an 18-source-pixel hit tolerance. Selected-path
+vertex handles are enlarged and receive a dark contrast halo. The generic
+`modular_annotation_studio.py` is unchanged.
+
+New regression tests cover cache-bypassing mode changes, nearest-segment
+projection and visible selected-path handles. CI and native Qt operator
+retest remain pending; previous 129-test CI does not verify this correction.
+See ADR 0023.
+
+
+## 2026-12-11 — Completed-batch review navigation correction
+
+The final card remains loaded after the annotation batch reports completion.
+The completion state blocks duplicate Space-bar export without disabling
+Previous navigation. A successful previous-card load clears completion state;
+failed loads preserve it. Three regression tests were added, and the operator
+reported 34 passing tests in the focused local suite (not CI). Native Qt
+acceptance remains pending.
+
+The operator reaffirmed the intended workflow: keep the four-corner Original
+Quad editor as the simple default, inspect/adjust the two detected borders,
+press Space to save/export and advance. Dense contours stay available but
+opt-in for the rare irregular card. No additional shortcut/toolbar workflow
+is planned. The next major objective is valid dual-contour segmentation data
+through Dataset Studio, not further annotation UI expansion.
+
+
+## 2026-12-11 — Explicit dual-contour conversion and pre-review mask previews
+
+Operator clarified that Labels must expose two ordered, separately confirmed
+actions: first convert imported quad labels to dual-contour sidecars; only
+after that operation completes, generate the outer and graphic masks. Neither
+operation may run on import, project selection, pipeline selection or other
+background triggers. Verification compares the original contours with the
+saved masks; it is not the first mask-generation stage.
+
+PR #6 now implements this workflow. Conversion is manual and preserves valid
+sidecars. The second action is disabled until conversion reports at least one
+generated or existing valid sidecar. The preview-mask service validates the
+exact source image and sidecar, requires both complete contours, writes
+native-resolution grayscale PNGs to a separate preview directory, and uses
+create-if-absent publication. It does not create review receipts, certify
+segmentation ground truth, or mark a dataset training-ready. Verification's
+grid and independent detail selector load the saved preview files. The final
+reviewed exporter remains separately gated by current SHA-bound receipts.
+
+Added tests for binary native-resolution masks, absence of review receipts,
+idempotence and preservation of existing masks; updated Dataset Studio source
+contract tests and the sparse-checkout Dataset Integrity workflow. Project
+brain decision ADR 0026 records the new contract and supersedes ADR 0025's
+automatic-preparation/export-only-preview workflow.
+
+At head `9c48f3b`, Dataset Integrity, Annotation Integrity, Phoenix Dataset
+Handoff and Project Memory Integrity passed. Phoenix Foundation was still
+running at the last check. Native Qt acceptance and real-corpus processing
+remain pending. No corpus annotations or images were changed.
+
+
+### Verification overlay follow-up — 2026-12-11
+Operator confirmed explicit Labels conversion and mask generation succeeded. Native Verification showed disabled grid mask modes and unequal preview scale. Screenshot supported the padding discrepancy. Commit c591464 enables available mask modes, adds independent 0–100% opacity controls (50% default), removes unequal padding and caches display-sized mask/source layers. No dataset files changed. Shared Images-tab thumbnail reuse, cache lifecycle, missing-mask behavior, regression tests and native GUI acceptance remain to be verified; do not claim training readiness or completed training from this change alone.
+
+
+### Native Verification acceptance — 2026-12-11
+Operator tested 50 images and labels, confirmed existing masks rediscovered after restart without conversion or generation, detail opacity and preview working, grid mask overlays visible at default 50%. Initial grid slider was compressed by header layout. Commit 2973010 moved opacity to a separate row within the header; operator confirmed the fix worked. Native visual acceptance of the requested controls is complete. Pixel-level alignment regression, stale-mask hash binding and latest CI evidence remain outstanding. Next priority: review/approval and dataset export to Phoenix, followed by actual corpus training. No corpus training claimed.
+
+
+### Dataset-wide approval and exclusion — 2026-12-11
+Operator requested one approval for all included prepared cards, with opt-in exclusion in the Verification header. Commits fe8af46, 2463897 and 79c302f implement batch approval, membership-bound export gating, non-destructive exclusion, project exclusion-path serialization, restore-all and stale queue guards. All five CI workflows passed at 79c302f. Native GUI behavior, project reload through the enterprise loader, mask content freshness and actual corpus export remain unverified. Approval is session-local; original images, sidecars and masks are retained. Next: native acceptance on a small subset, including exclusion, restore, restart and export. No training claimed.
+
+
+### Pipeline-aware export dashboard — 2026-12-11
+Operator confirmed native exclusion and restoration of two cards, batch approval of 50 images, and successful export reporting 50 RGB images, 100 masks and 100 COCO instances. Split manifest and training-ready contract have not yet been inspected; no training claimed. Operator screenshot revealed detection-only metrics on the contour pipeline and clipped export panel labels. Commit bcde2b0 switches analysis and visible export controls by contour pipeline, scopes frame styles to named panels, and distinguishes contour validity, mask file presence, approval and export readiness. All five CI workflows passed at bcde2b0. Commit 38cccfa adds pipeline switching and scoped-style regression checks; latest CI and native layout acceptance pending. Preserve exported corpus. Future architecture should use an extensible capability registry with modality-specific requirements including photometric stereo, rather than proliferating UI conditionals.
+
+
+### Restoration failure and native legacy export recovery — 2026-12-11
+Native loading of test5 aborted in a Qt timer callback calling a missing load_project_data method. Earlier initialization saved empty progress before restoration. Commits ed2704e, 758dd30 and bf05087 guard the callback, persist explicit image/label membership and exclusions, suppress premature saves and atomically publish progress. Commit 632a984 adds exact-membership, missing-file and legacy rejection tests. All five CI workflows passed at bf05087 and 632a984. Native reload remains unverified; legacy project metadata may already have been overwritten. Do not infer membership from the source directory.
+
+Original export test5_DualContour_20261211_165248 contains 50 RGB images, 100 masks and 100 COCO instances, but contract split_ready/training_ready were false because TestNNN.jpg names had no physical card identity. Operator explicitly confirmed all 50 are distinct physical card fronts. Commit b9f43bc adds scripts/recover_legacy_dual_contour.py, requiring explicit confirmation, verifying image hashes and binary native-size masks, assigning six-digit IDs, using the existing deterministic grouped splitter, and publishing a separate copy with identity provenance. Operator successfully ran it: test5_Recovered, train 40, validation 5, test 5. Original export preserved. All five CI workflows passed at b9f43bc; recovery-specific automated tests remain outstanding. Commit 4e459ea replaces deprecated Pillow getdata with getcolors; latest CI/native verification pending. No actual corpus training yet.
+
+Operator explicitly prioritizes Load Existing Project and Export tab as vital production workflow. Next acceptance gates: restore exact membership and exclusions without premature writes; safely recover legacy membership from verified export evidence; rediscover prepared masks and current SHA-bound reviews; display correct pipeline metrics and readiness; validate and reopen existing exports independently of session-local approval state; publish separate Phoenix queue copy and train. Do not require reannotation, re-export or manual metadata edits merely because the app restarted. Preserve original source and export files. Native dashboard layout, failure-state UI, recovery regression tests, trainer queue handoff and actual ROCm training remain outstanding. Default 512 training resolution is a smoke-oriented setting, not proof of high-resolution training.
+
+### Existing-export queue and worker lifecycle — 2026-12-11
+Full annotated corpus is 524 cards; test5 is only a 50-card subset. Preserve all original annotations. Commits 939a727 and 2f436dd add Queue Existing Reviewed Export to the contour Export tab, independent of session-local approval, with trainer contract/record preflight on a separate staged copy. Commit 1c1e3a7 moves copying and validation into QThread with phase status, failure logging and staging cleanup. Commit 88f39b8 guards duplicate destination names within the process and waits for active queue workers at Qt shutdown. Native GUI, shutdown and queue acceptance, cross-process publication safety, dedicated regression coverage, and current CI remain unverified. Existing project restoration and legacy membership recovery remain outstanding. No actual training yet. Test test5_Recovered first, then scale to the full 524-card corpus after acceptance.
+
+### Native restoration acceptance — 2026-12-11
+All five CI workflows passed at fcd0784. Legacy test5 initially reopened empty without crashing: its saved JSON had zero counts, null data_path, and no membership lists. User confirmed 524 original images and proposals in /home/dewster/Vanguard, with 50 prepared contours and 100 preview masks in Vanguard-pr6. Read-only checks matched all 50 exported image hashes, proposals, revision-qualified prepared contours (using the actual lookup helper), and both preview mask paths. With explicit user permission, local project JSON membership was recovered atomically with timestamped backup test5.json.backup_20261211_181202_683869. User confirmed restoration worked; screenshot shows 50 images, 50 valid contours, 50 masks per component, 50 approved images, 100% coverage and current batch approval. Existing export location is still not automatically restored; panel says no export created. Next native gate: Queue Existing Reviewed Export -> test5_Recovered -> Phoenix. Permanent in-app legacy recovery and automatic export pointer restoration remain outstanding. No source annotations changed.
+
+### Native queue acceptance — 2026-12-11
+User confirmed Queue Existing Reviewed Export succeeded and published /home/dewster/Vanguard-pr6/exports/training_queue/pending/test5_Recovered. Native existing-export handoff passed for the 50-card recovered subset. Next gate: Phoenix queue discovery, job configuration and actual ROCm training. Default queue configuration uses 512-pixel inputs, batch 1, 50 epochs; this is a baseline, not final high-resolution training. Failure and shutdown cases remain untested.
+
+### First real training acceptance — 2026-12-11
+Native test5_Recovered run completed successfully on user's ROCm workstation. Run ID test5_Recovered__20261211_190133_147370. 40 train images/800 patches, 5 validation, 5 held-out test; 31,043,586 parameters; FP16, AdamW, lr 0.0001, batch 1, 50 requested epochs. Early stopping at epoch 14 restored epoch 4 best validation mean Dice 0.9290. Held-out outer Dice 0.9644753, graphic Dice 0.9097744, mean Dice 0.9371249, mean IoU 0.8829354. Logs confirm best/final checkpoints, periodic checkpoints 5/10, resolved config, history, test metrics, completed queue lifecycle. Five test cards are insufficient for grading-level accuracy claims. Boundary displacement/corner/centering metrics and visual inference acceptance outstanding.
+User reported queue launched separate trainer GUI which displayed stale defaults, epoch 0/0, no useful live metrics and closed automatically at completion. Source inspection confirmed subprocess --dataset --auto-start --auto-exit. Preserve independent queue process and allow new submissions/configuration while worker trains. User requires control of epochs, LR, batch, scheduler and other supported hyperparameters; defaults must be editable, unsupported settings disabled with explanation. Queue jobs must persist resolved configuration, lock active configuration, and trainer GUI must show actual worker vitals/metrics, graphs and retained completion results. Audit existing backend capabilities before wiring controls; no fake settings. Dedicated logs, fault isolation and checkpoint safety remain required. No GUI fix implemented yet.
+
+### Phoenix responsibility separation — user direction 2026-12-11
+User proposes the independent Phoenix Queue GUI own model selection and training configuration, allowing configuration of future datasets while the trainer executes an active job. Phoenix Trainer should execute the configured job and provide accurate live monitoring and retained results, not a second conflicting configuration UI. Dataset Studio publishes validated dataset contracts; queue owns editable per-job settings and scheduling; trainer consumes a locked resolved job configuration. Proposed acceptance criteria: explicit unconfigured/ready states, reusable presets, multiple independent runs against the same dataset, supported-only settings with explanations, immutable active configuration, independent process lifecycle, persistent metrics and completion view, safe checkpoints and concurrent submissions. Audit actual backend capabilities and existing queue/trainer wiring before implementation. These are design requirements, not implemented features.
+
+### Queue configuration and trainer monitoring implementation
+Commits 3647405, c9b73c2, 84fac3c, 8bb76d2: pending dual-contour jobs now expose epochs, batch size, patch size, LR, Adam/AdamW, weight decay and checkpoint interval; cosine scheduler remains fixed. Explicit approval is bound to saved settings, invalidated on edits, and required for dispatch. Trainer callbacks populate loss series, contour metrics and resolved config; queue-managed mode hides standalone controls. Completion status uses actual epoch rather than requested total. All five existing CI workflows passed on c9b73c2 and 84fac3c; latest presentation commit and native GUI remain unverified. Outstanding: targeted regression tests, draft preservation on queue refresh, full backend configuration coverage, persistent completion viewer independent of worker exit, hardware telemetry, multi-run dataset reuse, and safe recovery. No native pull requested yet.
+
+### GPU-first queue configuration
+User explicitly requires actual RX 7900 XTX/ROCm capabilities to drive offered training options. 220dbe5 persists unapproved drafts; 33c5d8d adds regression tests (all five CI workflows passed). 241c367 exposes precision, early stopping, accumulation, clipping, seed, deterministic mode and loader workers. 52d1480 adds mixed precision convolution/autocast/backward/AdamW probes. 16cb268 runs capability probe in isolated child process, filters queue precision options and blocks unverified dispatch before moving dataset; f846657 adds capability selection tests. Latest changes await CI/native verification. Probe is a small workload, not a guarantee of full model compatibility. Outstanding: worker-side precision enforcement audit, refresh/reprobe controls, telemetry, persistent completion monitor, scheduler choices, full configuration validation and recovery. Preserve all user datasets and completed artifacts.
+
+### Native AMD telemetry
+Primary native environment: CachyOS (Arch Linux), fish shell, RX 7900 XTX 24 GiB, ROCm 7.2, PyTorch 2.13.0+rocm7.2. Preserve portability across Arch-based distributions. 5079c86 validates resolved precision in trainer preflight. aa8f626 adds read-only sysfs telemetry; 8c6e606 tests sensor units and ambiguous device discovery; 28c045f integrates two-second sampling into trainer UI. Missing sensors display N/A; multiple AMD devices require explicit PCI mapping. Sampling currently runs on GUI thread, not training thread; persistent telemetry history and worker-independent completion view remain outstanding. CI and native verification required before declaring ready.
+
+### Native queue usability feedback
+All five CI workflows passed at 1229ef3. User opened updated queue on CachyOS and reported FP32, FP16 and BF16 available in pending-job editor. Completed job retained; reviewed export queued again. f2b29ed increases cards to 110px and adds Copy Dataset Details including accelerator report and drafts. 37f05ee/f1cbd72 default operations monitor to current session with optional recent history (350 events); full JSONL retained. c07fb99 tests fresh session and preserved historical errors. New changes await CI and native visual verification. Next native gate: short approved run, verify live trainer metrics and GPU sensors, preserve prior artifacts. Completed-job reuse and searchable history remain outstanding.
+
+### Native BF16 training gate — 2026-12-11
+CachyOS RX 7900 XTX, ROCm 7.2.53211, PyTorch 2.13.0+rocm7.2: queue capability report ready, fp32/fp16/bf16/backward_step true, no precision errors. Approved config matched requested settings; BF16 run test5_Recovered__20261211_200653_875243 completed 5/5 epochs, batch1, patch512, AdamW lr0.0001, accumulation1, seed42, deterministic, early stopping disabled, checkpoint interval1. Queue start 20:06:50, completed 20:12:14. Epoch times 98.04/53.16/51.78/51.85/53.48s. Best validation mean Dice .8890 epoch4; held-out test outer Dice .9181353, graphic Dice .8613505, mean Dice .8897429, mean IoU .8025633, five test images. All five periodic checkpoints plus best/final and history reported saved. User confirmed native AMD telemetry functioning, GPU ~100%, VRAM ~4.8 GiB. User explicitly wants detailed training logs and live metrics in trainer, queue limited to scheduling/lifecycle. 2506e99 adds throttled batch reporting; 85aba4c adds trainer batch UI and log height; these post-run changes need verification. BF16 slower than previous FP16 baseline in these noncontrolled runs; do not infer precision-only accuracy difference. Outstanding: queue log separation, live validation phase, elapsed/ETA, persistent completion view, controlled benchmark, native batch UI verification.
+
+### Trainer tabs and independent results viewer
+User requested dedicated tabs and results remaining open after training. 4e53d42 separates overview, analytics, hardware and console; 35fc792 adds results tab; 2f6c9c6 reads actual held-out metrics artifact. 79d77d2 adds standalone read-only results viewer (no torch imports); 8b64892 launches viewer before worker exits, preserving queue process-based dispatch. Viewer currently presents JSON reports, not graphical historical dashboard. Native process handoff, CI, report filename verification and regression coverage required. Important unresolved issue: repeated dataset names may collide in completed/failed directories; queue poll currently checks directory existence rather than unique run identity. Fix before next repeated native run. Do not move or delete existing user artifacts. Queue log ownership, ETA and hardware graphs remain outstanding.
+
+### Queue identity safeguards
+32521b2 assigns UUID-backed directory names and queue_job_id to newly submitted reviewed exports, retaining dataset_name. f870014 excludes hidden staging directories from pending reconciliation, allocates numeric UI IDs above current maximum, and blocks dispatch when a terminal directory already exists with the same basename. Existing legacy entries are not migrated. Remaining: test these guards, audit other discovery paths and worker-side terminal publication, implement repeat-run and historical viewer actions, verify CI/native lifecycle. No existing artifacts modified.
+
+### Repeat training and historical results
+3d9ab9f adds terminal-job Create New Training Run and Open Training Results actions. eb4d984 stages independent UUID jobs, copies only reviewed payload and requested configuration, clears approval and excludes historical run references. 16c8089 validates staged payload using actual trainer contract/record preflight. 4be572d tests unique copies, approval reset, original preservation and rejection cleanup (mocked validator). 63e97b5 reports copying/ready/failure through queue main-thread events and explicitly registers the published job. Four CI workflows passed at 4be572d; Phoenix Foundation was still running when checked. Latest CI and native verification outstanding. Verify real export filenames and approval gate, watcher ignores hidden staging, viewer artifact filenames and independent process handoff. No native data changed.
+
+### Native repeat run and dashboard redesign
+Native aa510be: phantom .repeat staging entry gone after restart; two completed and one unconfigured job preserved. Repeat job FP16 5 epochs, 512 patch, batch1, checkpoint every epoch, no early stopping completed; live batch 645/800 at 22.1 patches/s confirmed. Run test5_Recovered__20261211_204548_587879: held-out mean Dice .9295736082, mean IoU .8693247735, outer Dice .9531970447, graphic Dice .9059501717, five test images; best validation epoch4 mean Dice .9214169394; epoch durations 40.53/38.96/39.94/39.90/38.31 seconds. Independent results viewer opened, but manifest filename incorrect; 2dc03e0 fixes to run.json. User wants full-height queue config, analytics without nested scroll, graphical hardware and results. 22487a9 expands analytics and GPU/VRAM bars; a28113a moves diagnostics to separate tab; fd89b7b adds rolling hardware history; 1802e7e adds results summary; 9a50541 adds batch-based overall progress and estimated remaining time. Native verification and latest CI pending. ETA excludes independent phase estimates; hardware history session-only; dedicated sensor cards and config grouping outstanding. No existing datasets or checkpoints modified.
+
+### Live phase reporting
+f4f598d/481086c/1856264 connect actual base trainer and held-out test execution phases to Overview via worker UI events. All five CI workflows passed at 1856264. eea16b3 adds profiling/final checkpoint/history phases; 372e0a7 reports actual validation/test patch counts at first, every tenth, and final patch. Latest CI/native verification pending. Phase text is implemented, not a graphical timeline. No training math or existing artifacts changed. Overall progress remains training-epoch-based, not a full-job time estimate.
+
+### Dashboard integration gate
+f388793 adds AMD sensor tiles; 4f23ff5 groups queue settings into Training & Optimizer and Stability & Reproducibility with shared approval; 7f61fdb records per-run hardware_telemetry.jsonl; b63bd86 displays historical utilization, temperatures and power in independent results viewer; b77cf0c adds missing/interrupted sample regression. All five CI workflows passed at b77cf0c. Next native gate: existing reviewed 50-card dataset, repeat job, approve config, dispatch, inspect all trainer tabs and phase progress, complete held-out evaluation, inspect independent results and hardware history, verify next queued job dispatch while viewer remains open. No native GUI verification yet; historical telemetry is unavailable for old runs. Preserve all existing datasets and artifacts.
+
+### Checkpoint recovery safeguards
+1e14fb8 adds strict resume compatibility validation before restoring model/optimizer/scheduler state. It checks optimizer, LR, weight decay, scheduler, batch/image size, precision, channel counts, model identity, accumulation, clipping, deterministic seed and epoch schedule; checkpoints without saved config are rejected. ce17a1e adds AST regression coverage for validation-before-restore and missing-config rejection. This is a safety gate only: queue-driven resume job creation, original best_model preservation into continuation output, recovery provenance and end-to-end resume testing remain unimplemented. CI on 1e14fb8 was still running when last checked; no native test performed. Do not describe queue resume as ready.
+
+
+## 2026-12-11 — PR #6 Phoenix observability, dual-contour training and recovery safety
+
+Active branch `feature/annotation-dense-contour-canvas`, PR #6 (open/draft).
+Reviewed head `36f6851e60864e36300fa521d65e8ef98012fcbc`. This is the
+current evidence checkpoint; SESSION_START.md owns the active next objective.
+
+### Dashboard and trainer experience
+
+The queue/trainer presentation has matured into separate operational views:
+Overview, Analytics, Hardware, Console and Results. Source includes live
+training phase events from actual execution boundaries, batch progress,
+batch/running loss, throughput, elapsed/approximate remaining training time,
+per-contour metrics, AMD telemetry and persistent per-run
+`hardware_telemetry.jsonl`. Results can be opened in an independent
+read-only viewer after worker completion; it reads saved run artifacts
+without importing torch. Queue remains responsible for scheduling and
+lifecycle; detailed execution and logs belong to the trainer.
+
+Operator reviewed screenshots and reported the Monitor looked good and the
+Results page was much more useful. An Analytics graph was observed empty
+after three epochs in an earlier view; do not claim every chart is populated
+without a focused run with actual metric history.
+
+### Dual-contour native training evidence
+
+The dedicated `DualContourUNetTrainer` is registered for exact
+`dual_contour_unet` model identity, RGB 3-channel input and two independent
+binary contour outputs. It validates contract/split/image provenance,
+trains using 512px patches from native-resolution images and masks, reports
+outer/graphic Dice and IoU, selects on validation and evaluates held-out test
+data after training.
+
+Native operator runs on RX 7900 XTX / ROCm 7.2:
+- BF16, five epochs, batch 1, patch 512, AdamW, learning rate 0.0001,
+  checkpoint interval 1. Run `test5_Recovered__20261211_200653_875243`.
+  Held-out outer Dice 0.9181353, graphic Dice 0.8613505, mean Dice
+  0.8897429, mean IoU 0.8025633, five test images. Best validation mean
+  Dice 0.8890 at epoch 4.
+- Separate FP16 five-epoch repeat run
+  `test5_Recovered__20261211_204548_587879`. Held-out outer Dice
+  0.9531970, graphic Dice 0.9059502, mean Dice 0.9295736, mean IoU
+  0.8693248, five test images. Best validation mean Dice 0.9214169 at
+  epoch 4.
+
+These are two separate non-controlled runs; do not claim the difference is
+caused by FP16/BF16. They demonstrate real execution and held-out metric
+publication, not approved production model quality or 24-station precision.
+The user reported the RX 7900 XTX reached approximately full utilization
+with about 4.8 GiB VRAM during the BF16 run.
+
+### Cooperative interruption and queue reconciliation
+
+Recent source commits:
+- `8eb3352`: stop/pause boundary semantics and interruption guard.
+- `4476c83`: preserve completed-epoch checkpoint/history on interruption.
+- `33136cf`: skip held-out evaluation for interrupted dual-contour runs.
+- `a594951`: publish interrupted runs separately and retain artifacts.
+- `ded5746`: recognize interrupted terminal jobs and actions.
+- `4546799`: reconcile interrupted terminal jobs after queue restart.
+- `0a08263`: connect pause/stop controls and main-thread UI feedback.
+- `1e14fb8`: validate saved training config before restoring mutable state.
+- `ce17a1e`: AST tests for resume compatibility and restore ordering.
+- `36f6851`: document safety gate and remaining recovery work.
+
+Checkpoint compatibility validation compares optimizer, learning rate,
+weight decay, scheduler, batch/image dimensions, precision, input/target
+channels, model identity, accumulation, clipping, deterministic seed and
+epoch schedule. A checkpoint with no saved config is rejected. Loading maps
+to CPU before restoring state, protecting CPU RNG tensor restoration.
+
+This is deliberately only the safety foundation. A queue-driven continuation
+from an interrupted run is not implemented. Best checkpoint carry-forward,
+immutable continuation output, parent/child lineage, checkpoint digest and
+end-to-end/native ROCm resume acceptance remain open. "Create New Training
+Run" clones a fresh job; it is not resume.
+
+### Dataset Studio dual-contour workflow clarification
+
+Labels import/conversion prepares immutable dense sidecars; it does not
+create final approved training masks. An explicit preview action writes
+native-resolution outer/graphic masks for visual comparison only. Explicit
+two-contour review produces SHA-bound receipts. Export/Analysis then creates
+the actual reviewed masks/COCO instances and physical-card-grouped split.
+Only a training-ready export is staged to Phoenix. The user's imported
+50-image/50-proposal batch has not been verified as processed; inspect
+generated counts, logs and artifacts after the operator runs the explicit
+actions.
+
+### CI checkpoint
+
+At head `36f6851`, all five PR-required workflow families passed:
+- Annotation Integrity — 48926303323
+- Dataset Integrity — 48926303234
+- Phoenix Dataset Handoff — 48926303232
+- Phoenix Foundation — 48926303235
+- Project Memory Integrity — 48926303242
+
+These are CI/source checks. Native Qt, real-corpus conversion/export and
+native checkpoint continuation remain distinct gates.
+
+
+# NEW SESSION START HERE — 2026-12-11 PR #6 continuity pointer
+
+The current authoritative continuation is [SESSION_START.md](SESSION_START.md).
+This pointer does not create a second backlog; the active objective,
+verified evidence and next tasks live only in that bounded snapshot.
+The older October 15 marker and all intervening dated markers below/above
+are retained as historical evidence, not current instructions. Use
+[PROJECT_MEMORY_INDEX.md](PROJECT_MEMORY_INDEX.md) for the current document
+authority map and ADR 0027 for the checkpoint-recovery contract.
+
+
+## 2026-12-12 — Phoenix checkpoint continuation source slice (PR #6)
+
+Implemented the first queue-owned continuation path for interrupted
+`dual_contour_unet` runs. This supersedes the earlier handoff note that
+queue-driven resume was still unimplemented; native ROCm acceptance remains
+open.
+
+The queue now distinguishes **Resume Interrupted Run** from **Create New
+Training Run**. The new `resume_run.py` owner validates parent run status,
+run-reference and manifest identity, resolved-config agreement, dataset
+fingerprint, training-ready reviewed dual-contour contract, required artifact
+inventory, schema version and checkpoint/best-checkpoint digests. It stages
+an independent UUID-backed pending dataset copy and atomically publishes it.
+No parent dataset, run, checkpoint or history is moved or modified.
+
+The isolated worker validates the recovery request again, copies the parent's
+best validation checkpoint and optional early-stopping best weights into the
+child run, and records parent/child lineage in `recovery.json` and the run
+manifest. The lineage includes parent source revision, run/checkpoint paths,
+checkpoint hashes, parent dataset fingerprint, parent and child config
+identity, recovery timestamp and continuation run identity.
+
+BaseTrainer now requires checkpoint schema v2 and preflights model parameter
+shapes, optimizer groups/state tensor shapes, scheduler type/state, runtime
+scaler, CPU/CUDA RNG, metrics history, early-stopping state and trainer
+extension state before mutating live training state. It verifies the
+interruption checkpoint SHA-256 before loading. DualContourUNetTrainer
+persists/restores the DataLoader generator so the next epoch's shuffle and
+worker seed sequence continue correctly. The original best checkpoint is
+carried separately from the latest interruption checkpoint.
+
+Historical Checkplz enterprise trainer/queue code was inspected. It contains
+no equivalent complete recovery contract; its reduced checkpoint payload
+does not replace current work. The current `repeat_run.py` remains a fresh
+dataset/config clone, not a resume implementation.
+
+Regression tests cover immutable staging/parent preservation, repeated
+unique children, invalid parent status, changed dataset/checkpoint digests,
+unsupported checkpoint schema, queue action separation, worker preflight,
+checkpoint restore ordering, DataLoader generator state and run lineage.
+All five required CI workflows passed at source head `dc963cc`; see
+SESSION_START.md for run IDs. No native ROCm resume test has been run.
+
+**Next:** create a fresh schema-v2 dual-contour run on the operator workstation,
+interrupt after a completed epoch, restart the app, resume through the queue,
+verify parent hashes/child lineage and state continuity, then complete and
+inspect held-out results. Old schema checkpoints must fail explicitly.
+
+
+## 2026-12-11 — Operator clarification and next delivery milestone (ADR 0028)
+
+The operator clarified why the existing high-resolution RGB
+`dual_contour_unet` is the intentional first model: make practical progress
+with a real foundation rather than delay delivery for a presumed final
+architecture. The first full training target is 524 sports-card images,
+fronts only. This is a target scope, not proof that all 524 are reviewed,
+exported or Phoenix-ready. Verify conversion/review/export counts and actual
+artifacts before dispatch.
+
+The first model is expected to establish the meaningful end-to-end training
+workflow and, after validated inference integration, supply improved initial
+outer/graphic border proposals to Annotation Studio. It is not the final
+architecture decision. Detectron2/PointRend and other candidate models are
+future comparison candidates, not current blockers. The separate 24-station
+measurement model/component consumes contours and evaluates top 5, bottom 5,
+left 7 and right 7 stations; it is not part of this first segmentation model.
+The grading pipeline is intended to use specialized, versioned, replaceable
+stages. Guru is a multi-model orchestration/reasoning layer, with R-Zero
+provided as inspiration only, not as a clone specification or implemented
+dependency.
+
+**Next delivery:** verify and prepare the 524 front-only samples through the
+existing Labels → Verification → Export/Analysis workflow, publish a valid
+training-ready Phoenix job, and complete the first meaningful RGB
+dual-contour training run on the RX 7900 XTX/ROCm workstation. Keep backs,
+additional model families, the 24-station measurement model, photometric
+specialists and Guru orchestration out of this milestone. Queue-driven
+checkpoint continuation is already source-implemented under ADR 0027;
+native ROCm acceptance remains a separate open gate. No new model-family
+implementation is authorized by this clarification.

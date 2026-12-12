@@ -52,6 +52,231 @@ from shared.essentials.button_styles import (
 from modules.dataset_studio.flowlayout import FlowLayout
 from shared.dataset_tools.dataset_analysis import analyze_project_dataset
 
+class DualQuadPreparationWorker(QThread):
+    """Prepare missing dual_contour_v1 sidecars from imported quad labels."""
+    preparation_completed = pyqtSignal(dict)
+
+    def __init__(self, images, imported_labels, annotation_root):
+        super().__init__()
+        self.images = list(images)
+        self.imported_labels = list(imported_labels)
+        self.annotation_root = Path(annotation_root)
+        self.logger = setup_truscore_logging(
+            "DatasetStudio.DualQuadPreparation", "dataset_studio.log"
+        )
+
+    def run(self):
+        from shared.dataset_tools.dual_quad_dataset import (
+            json_label_kind, convert_dual_quad_to_contour_v1,
+            DualQuadDatasetError,
+        )
+        proposals_by_stem = {}
+        for item in self.imported_labels:
+            try:
+                label_path = Path(item["path"]) if isinstance(item, dict) else Path(item)
+                if label_path.suffix.lower() == ".json" and json_label_kind(label_path) == "dual_quad_proposal":
+                    proposals_by_stem.setdefault(label_path.stem.casefold(), []).append(label_path)
+            except (DualQuadDatasetError, OSError, ValueError) as exc:
+                self.logger.warning("Imported label could not be indexed: %s", exc)
+        summary = {"generated": 0, "existing": 0, "skipped": 0, "invalid": 0}
+        for image_path in self.images:
+            try:
+                candidates = proposals_by_stem.get(Path(image_path).stem.casefold(), [])
+                if not candidates:
+                    summary["skipped"] += 1
+                    continue
+                if len(candidates) > 1:
+                    raise DualQuadDatasetError(
+                        f"Ambiguous duplicate quad labels for {Path(image_path).name}: "
+                        + ", ".join(path.name for path in candidates)
+                    )
+                proposal = candidates[0]
+                result = convert_dual_quad_to_contour_v1(
+                    proposal, image_path,
+                    self.annotation_root / "dual_contour_ground_truth",
+                )
+                summary[result["status"]] += 1
+            except (DualQuadDatasetError, OSError, ValueError) as exc:
+                summary["invalid"] += 1
+                self.logger.warning(
+                    "Dual-contour preparation needs attention for %s: %s",
+                    Path(image_path).name, exc,
+                )
+            except Exception:
+                summary["invalid"] += 1
+                self.logger.exception(
+                    "Unexpected dual-contour preparation failure for %s",
+                    Path(image_path).name,
+                )
+        self.logger.info(
+            "Dual-contour label preparation complete: generated=%d existing=%d "
+            "skipped=%d invalid=%d",
+            summary["generated"], summary["existing"],
+            summary["skipped"], summary["invalid"],
+        )
+        self.preparation_completed.emit(summary)
+
+
+class DualContourMaskPreviewWorker(QThread):
+    """Generate unreviewed native-resolution mask previews on explicit request."""
+    preview_completed = pyqtSignal(dict)
+
+    def __init__(self, images, annotation_root):
+        super().__init__()
+        self.images = list(images)
+        self.annotation_root = Path(annotation_root)
+        self.logger = setup_truscore_logging(
+            "DatasetStudio.DualContourMaskPreview", "dataset_studio.log"
+        )
+
+    def run(self):
+        try:
+            from shared.dataset_tools.dual_contour_mask_preview import generate_dual_contour_preview_masks
+            summary = generate_dual_contour_preview_masks(self.images, self.annotation_root)
+            self.logger.info("Manual dual-contour mask preview complete: %s", summary)
+            self.preview_completed.emit(summary)
+        except Exception:
+            self.logger.exception("Manual dual-contour mask preview failed")
+            self.preview_completed.emit({
+                "generated": 0, "existing": 0, "skipped": 0, "invalid": len(self.images),
+                "masks_generated": 0, "masks_existing": 0, "error": "See dataset_studio.log",
+            })
+
+
+class DualContourQueueWorker(QThread):
+    progress = pyqtSignal(str)
+    succeeded = pyqtSignal(str)
+    failed = pyqtSignal(str)
+
+    def __init__(self, source, logger):
+        super().__init__()
+        self.source = source
+        self.logger = logger
+
+    def run(self):
+        import shutil
+        import tempfile
+        source = self.source
+        contract_path = source / "dataset_contract.json"
+        try:
+            contract = json.loads(contract_path.read_text(encoding="utf-8"))
+            if contract.get("dataset_type") != "dual_contour_segmentation" or not contract.get("training_ready"):
+                raise ValueError(contract.get("training_readiness_reason", "Dataset is not training-ready."))
+            project_root = Path(__file__).resolve().parents[3]
+            pending = project_root / "exports" / "training_queue" / "pending"
+            pending.mkdir(parents=True, exist_ok=True)
+            from uuid import uuid4
+            job_id = uuid4().hex
+            queue_name = f"{source.name}__{job_id}"
+            destination = pending / queue_name
+            if destination.exists():
+                raise FileExistsError(f"Queue entry already exists: {destination}")
+            staging = Path(tempfile.mkdtemp(prefix=f".{queue_name}.staging-", dir=str(pending)))
+            shutil.rmtree(staging)
+            try:
+                self.progress.emit("Copying reviewed export…")
+                shutil.copytree(source, staging)
+                self.progress.emit("Validating staged images, masks and splits…")
+                # Use the trainer's actual preflight against the staged copy.
+                from types import SimpleNamespace
+                from modules.phoenix_trainer.trainers.dual_contour_unet_trainer import DualContourUNetTrainer
+                validator = SimpleNamespace(dataset_path=staging)
+                staged_contract, split, coco = DualContourUNetTrainer._read_contract(validator)
+                if not staged_contract.get("training_ready") or not staged_contract.get("split_ready") or not staged_contract.get("segmentation_ground_truth"):
+                    raise ValueError("Staged export is not reviewed and training-ready")
+                records = DualContourUNetTrainer._build_records(validator, staged_contract, split, coco)
+                image_count = sum(len(group) for group in records)
+                dataset_config = {
+                    "schema": "truscore_phoenix_dataset_config_v1",
+                    "dataset_name": source.name,
+                    "queue_job_id": job_id,
+                    "model_type": "Dual-Contour U-Net",
+                    "model_architecture": "Dual-Contour U-Net (RGB, two independent binary outputs)",
+                    "model_key": "dual_contour_unet",
+                    "dataset_type": "dual_contour_segmentation",
+                    "pipeline": "Dual-Contour U-Net",
+                    "input_channels": 3,
+                    "target_channels": 2,
+                    "input_modality": "rgb",
+                    "target_encoding": "two_independent_binary_masks",
+                    "split_manifest": "split_manifest.json",
+                    "image_count": image_count,
+                    "priority": 1,
+                    "hardware_hint": "gpu",
+                    "export_source": "Dataset Studio reviewed dual-contour segmentation",
+                    "export_time": datetime.now().isoformat(),
+                    "training_config": {
+                        "image_size": 512,
+                        "batch_size": 1,
+                        "epochs": 50,
+                        "learning_rate": 0.0001,
+                        "optimizer": "adamw",
+                        "weight_decay": 0.01,
+                        "checkpoint_interval": 5,
+                        "monitor_metric": "mean_dice",
+                        "monitor_mode": "max",
+                    },
+                }
+                (staging / "dataset_config.json").write_text(
+                    json.dumps(dataset_config, indent=2, sort_keys=True) + "\n",
+                    encoding="utf-8",
+                )
+                os.rename(staging, destination)
+            except Exception:
+                shutil.rmtree(staging, ignore_errors=True)
+                raise
+
+            self.succeeded.emit(str(destination))
+        except Exception as exc:
+            self.logger.exception("Could not publish dual-contour dataset to Phoenix queue")
+            self.failed.emit(str(exc))
+
+
+# Keep active workers alive even if the workspace is closed.
+_ACTIVE_DUAL_CONTOUR_QUEUE_WORKERS = set()
+
+
+def _wait_for_dual_contour_queue_workers():
+    """Finish atomic publication or cleanup before Qt destroys running threads."""
+    for worker in tuple(_ACTIVE_DUAL_CONTOUR_QUEUE_WORKERS):
+        worker.wait()
+
+
+
+class DualContourMaskExportWorker(QThread):
+    """Background export of reviewed native-resolution dual-contour masks."""
+    export_completed = pyqtSignal(dict)
+    export_failed = pyqtSignal(str)
+
+    def __init__(self, images, annotation_root, output_dir):
+        super().__init__()
+        self.images = list(images)
+        self.annotation_root = Path(annotation_root)
+        self.output_dir = Path(output_dir)
+        self.logger = setup_truscore_logging(
+            "DatasetStudio.DualContourMaskExport", "dataset_studio.log"
+        )
+
+    def run(self):
+        try:
+            from shared.dataset_tools.dual_contour_mask_export import (
+                discover_reviewed_dual_contour_items,
+                export_reviewed_dual_contour_dataset,
+            )
+            items = discover_reviewed_dual_contour_items(
+                self.images, self.annotation_root
+            )
+            self.logger.info(
+                "Reviewed dual-contour preflight accepted %d of %d images",
+                len(items), len(self.images),
+            )
+            result = export_reviewed_dual_contour_dataset(items, self.output_dir)
+            self.export_completed.emit(result)
+        except Exception as exc:
+            self.logger.exception("Reviewed dual-contour mask export failed")
+            self.export_failed.emit(str(exc))
+
+
 class ConversionWorker(QThread):
     """Background thread for YOLO to COCO conversion to keep UI responsive"""
     progress_updated = pyqtSignal(int)
@@ -287,6 +512,7 @@ score component is measurable and reproducible.
                     Qt.TransformationMode.SmoothTransformation
                 )
                 self.image_label.setPixmap(scaled_pixmap)
+                self.native_image_size = pixmap.size()
                 # REAL quality analysis for 600dpi scanned cards
                 self.quality_score = self.analyze_image_quality()
                 
@@ -542,6 +768,14 @@ class VerificationImageCard(QFrame):
     def load_image(self):
         """Load and display the image - match ImageCard behavior exactly"""
         try:
+            if hasattr(self.parent_frame, "render_verification_thumbnail"):
+                pixmap = self.parent_frame.render_verification_thumbnail(
+                    self.image_path, self.image_label.contentsRect().size())
+                if pixmap.isNull():
+                    self.image_label.setText("Mask unavailable")
+                else:
+                    self.image_label.setPixmap(pixmap)
+                return
             pixmap = QPixmap(str(self.image_path))
             if not pixmap.isNull():
                 # Use the single global Verification thumbnail mode.
@@ -586,6 +820,9 @@ class TruScoreDatasetFrame(QFrame):
         
         # Initialize core data storage
         self.images = []
+        self._excluded_paths = set()
+        self._exclusion_selection = set()
+        self._approved_membership = None
         self.labels = {}
         self.image_label_map = {}
         self.quality_scores = {}
@@ -603,6 +840,8 @@ class TruScoreDatasetFrame(QFrame):
         """🚨 CRITICAL: Set project configuration for pipeline compatibility checking"""
         try:
             self.current_config = project_data
+            self._excluded_paths = set((project_data or {}).get("excluded_paths", []))
+            self._approved_membership = None
             if project_data and 'pipeline' in project_data:
                 self.current_pipeline = project_data['pipeline']
                 print(f"Pipeline set for compatibility checking: {self.current_pipeline}")
@@ -617,7 +856,8 @@ class TruScoreDatasetFrame(QFrame):
                 self.update_status(f"Project configured: {project_data.get('name', 'Unnamed')}")
                 
                 # Auto-save project after initial configuration
-                self.save_project_progress()
+                if not project_data.get("_restoring"):
+                    self.save_project_progress()
             else:
                 self.current_pipeline = None
                 print("No pipeline configuration available")
@@ -918,6 +1158,16 @@ class TruScoreDatasetFrame(QFrame):
         self.format_indicator_label.setStyleSheet(f"color: {TruScoreTheme.GHOST_WHITE}; padding: 5px;")
         self.format_indicator_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         left_layout.addWidget(self.format_indicator_label)
+
+        self.dual_quad_preparation_status_label = QLabel(
+            "Step 1: convert matching labels to dual contours. Step 2: generate preview masks. Both require your action."
+        )
+        self.dual_quad_preparation_status_label.setWordWrap(True)
+        self.dual_quad_preparation_status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.dual_quad_preparation_status_label.setStyleSheet(
+            f"color: {TruScoreTheme.GHOST_WHITE}; padding: 5px;"
+        )
+        left_layout.addWidget(self.dual_quad_preparation_status_label)
         
         # Label import section with glassmorphism
         import_frame = GlassmorphicFrame(accent_color=QColor(TruScoreTheme.QUANTUM_GREEN), border_radius=10)
@@ -987,7 +1237,7 @@ class TruScoreDatasetFrame(QFrame):
                 border: 1px solid {TruScoreTheme.PLASMA_BLUE};
             }}
         """)
-        self.conversion_frame.setFixedHeight(60)
+        self.conversion_frame.setMinimumHeight(150)
         left_layout.addWidget(self.conversion_frame)
         
         conversion_layout = QVBoxLayout(self.conversion_frame)
@@ -1014,6 +1264,21 @@ class TruScoreDatasetFrame(QFrame):
         """)
         self.convert_btn.setVisible(False)  # Hidden until YOLO files are detected
         conversion_layout.addWidget(self.convert_btn)
+
+        self.convert_dual_contours_btn = QPushButton("CONVERT LABELS → DUAL CONTOURS")
+        self.convert_dual_contours_btn.setFont(QFont("Permanent Marker", 12))
+        self.convert_dual_contours_btn.setFixedHeight(40)
+        self.convert_dual_contours_btn.setStyleSheet(get_quantum_button_style())
+        self.convert_dual_contours_btn.clicked.connect(self._start_dual_quad_preparation)
+        conversion_layout.addWidget(self.convert_dual_contours_btn)
+
+        self.generate_dual_masks_btn = QPushButton("GENERATE OUTER & GRAPHIC MASKS")
+        self.generate_dual_masks_btn.setFont(QFont("Permanent Marker", 12))
+        self.generate_dual_masks_btn.setFixedHeight(40)
+        self.generate_dual_masks_btn.setStyleSheet(get_quantum_button_style())
+        self.generate_dual_masks_btn.clicked.connect(self._start_dual_contour_mask_preview)
+        self.generate_dual_masks_btn.setEnabled(False)
+        conversion_layout.addWidget(self.generate_dual_masks_btn)
     
     def create_coco_labels_subtab(self):
         """Create COCO Labels sub-tab"""
@@ -1159,6 +1424,8 @@ class TruScoreDatasetFrame(QFrame):
         self.setup_verification_preview_panel(main_h_layout)
         
         self.verification_grid_view = "original_annotations"
+        self._verification_layers = {}
+        self._verification_detail_layers = {}
         # Initialize verification data
         self.verification_image_widgets = []
         self.selected_verification_image = None
@@ -1169,16 +1436,24 @@ class TruScoreDatasetFrame(QFrame):
         self.logger.info(f"self.images exists: {hasattr(self, 'images')}")
         self.logger.info(f"self.images count: {len(self.images) if hasattr(self, 'images') else 0}")
         
-        if not hasattr(self, 'images') or not self.images:
-            self.logger.warning("No images found - setting status message")
-            self.verification_status_label.setText("No images to verify - import images first")
-            return
         
+        timer = getattr(self, "verification_timer", None)
+        if timer is not None:
+            timer.stop()
+        self._verification_layers.clear()
+        self._verification_detail_layers.clear()
+        self._verification_import_cards = {str(Path(card.image_path)): card
+                                           for card in self.image_cards}
+        self._refresh_verification_mask_modes()
         self.logger.info(f"Clearing {len(self.verification_image_widgets)} existing verification widgets")
         # Clear existing verification widgets
         for widget in self.verification_image_widgets:
             widget.setParent(None)
         self.verification_image_widgets.clear()
+        if not self.images:
+            self.verification_status_label.setText("No included images to verify")
+            self.verification_review_btn.setEnabled(False)
+            return
         
         # Progressive loading setup
         
@@ -1216,7 +1491,7 @@ class TruScoreDatasetFrame(QFrame):
                 
                 # Create verification image card
                 verification_card = VerificationImageCard(image_path, has_label, self)
-                verification_card.clicked.connect(lambda path=image_path: self.show_verification_preview(path))
+                verification_card.clicked.connect(self._verification_card_clicked)
                 
                 # Add to flow layout
                 self.verification_flow_layout.addWidget(verification_card)
@@ -1235,7 +1510,16 @@ class TruScoreDatasetFrame(QFrame):
             if not self.verification_images_to_load:
                 # All images loaded - stop timer and update final status
                 self.verification_timer.stop()
-                self.verification_status_label.setText(f"Verified: {self.verification_matched_count}/{total_images} images have labels")
+                from shared.dataset_tools.dual_quad_dataset import CONTOUR_PIPELINES
+                if getattr(self, "current_pipeline", None) in CONTOUR_PIPELINES:
+                    self.verification_status_label.setText(
+                        f"Prepared: {self.verification_matched_count}/{total_images} images have valid dual contours"
+                    )
+                else:
+                    self.verification_status_label.setText(
+                        f"Verified: {self.verification_matched_count}/{total_images} images have labels"
+                    )
+                self.verification_review_btn.setEnabled(bool(self.images) and self._approved_membership is None and getattr(self, "current_pipeline", None) in CONTOUR_PIPELINES)
                 self.logger.info(f"Verification tab loaded {total_images} images progressively - {self.verification_matched_count} have labels")
                 
         except Exception as e:
@@ -1256,19 +1540,15 @@ class TruScoreDatasetFrame(QFrame):
         # two independent source-pixel quads. Legacy COCO/bbox presence must
         # never make a mismatched quad look verified.
         from shared.dataset_tools.dual_quad_dataset import (
-            CONTOUR_PIPELINES, find_quad_for_image, load_dual_quad_label,
+            CONTOUR_PIPELINES, find_dual_contour_for_image,
             DualQuadDatasetError,
         )
         if getattr(self, "current_pipeline", None) in CONTOUR_PIPELINES:
             try:
-                label = find_quad_for_image(
-                    image_path, getattr(self, "imported_labels", []))
-                if label is None:
-                    return False
-                load_dual_quad_label(label, image_path)
-                return True
+                sidecar_dir = PROJECT_ROOT / "src" / "shared" / "annotations" / "dual_contour_ground_truth"
+                return find_dual_contour_for_image(image_path, sidecar_dir) is not None
             except (DualQuadDatasetError, OSError) as error:
-                self.logger.warning("Dual-quad verification failed: %s", error)
+                self.logger.warning("Dual-contour verification failed: %s", error)
                 return False
 
         # Only count labels explicitly imported/converted into this project.
@@ -1316,6 +1596,7 @@ class TruScoreDatasetFrame(QFrame):
         """Apply one global thumbnail view to every card in the grid."""
         modes = {0: "original_annotations", 1: "physical_mask", 2: "graphic_mask"}
         self.verification_grid_view = modes.get(index, "original_annotations")
+        self.verification_grid_opacity.setEnabled(index != 0)
         for card in getattr(self, "verification_image_widgets", []):
             card.load_image()
 
@@ -1357,8 +1638,60 @@ class TruScoreDatasetFrame(QFrame):
             painter.drawPolygon(polygon)
         painter.end()
 
+    def _refresh_verification_mask_modes(self):
+        combo = self.verification_grid_view_combo
+        for index, component in enumerate(("outer_border", "graphic_border"), 1):
+            available = any(self._dual_contour_preview_mask_path(p, component).is_file()
+                            for p in getattr(self, "images", []))
+            combo.model().item(index).setEnabled(available)
+        if not combo.model().item(combo.currentIndex()).isEnabled():
+            combo.setCurrentIndex(0)
+
+    @staticmethod
+    def _blend_verification_layers(source, mask, opacity):
+        result = source.copy()
+        painter = QPainter(result)
+        painter.setOpacity(opacity / 100.0)
+        painter.drawPixmap(0, 0, mask)
+        painter.end()
+        return result
+
+    def _verification_grid_opacity_changed(self, value):
+        if self.verification_grid_view != "original_annotations":
+            for card in self.verification_image_widgets:
+                card.load_image()
+
     def render_verification_thumbnail(self, image_path, target_size):
-        """Render saved source quads; never derive a mask from a quad or box."""
+        """Render saved masks using cached display-sized layers."""
+        if self.verification_grid_view in {"physical_mask", "graphic_mask"}:
+            component = ("outer_border" if self.verification_grid_view == "physical_mask"
+                         else "graphic_border")
+            key = (str(image_path), component, target_size.width(), target_size.height())
+            layers = self._verification_layers.get(key)
+            if layers is None:
+                imported = getattr(self, "_verification_import_cards", {}).get(str(Path(image_path)))
+                cached = imported.image_label.pixmap() if imported is not None else None
+                native_size = getattr(imported, "native_image_size", None)
+                mask = QPixmap(str(self._dual_contour_preview_mask_path(image_path, component)))
+                if mask.isNull():
+                    return QPixmap()
+                if cached is not None and not cached.isNull() and native_size == mask.size():
+                    desired = native_size.scaled(target_size, Qt.AspectRatioMode.KeepAspectRatio)
+                    source = cached if cached.width() >= desired.width() and cached.height() >= desired.height() else QPixmap(str(image_path))
+                else:
+                    source = QPixmap(str(image_path))
+                    if source.isNull() or source.size() != mask.size():
+                        return QPixmap()
+                source = source.scaled(target_size, Qt.AspectRatioMode.KeepAspectRatio,
+                                       Qt.TransformationMode.SmoothTransformation)
+                desired = mask.size().scaled(target_size, Qt.AspectRatioMode.KeepAspectRatio)
+                source = source.scaled(desired, Qt.AspectRatioMode.IgnoreAspectRatio,
+                                       Qt.TransformationMode.SmoothTransformation)
+                mask = mask.scaled(desired, Qt.AspectRatioMode.IgnoreAspectRatio,
+                                   Qt.TransformationMode.FastTransformation)
+                layers = (source, mask)
+                self._verification_layers[key] = layers
+            return self._blend_verification_layers(*layers, self.verification_grid_opacity.value())
         pixmap = QPixmap(str(image_path))
         if pixmap.isNull():
             return QPixmap()
@@ -1366,19 +1699,20 @@ class TruScoreDatasetFrame(QFrame):
         if (self.verification_grid_view == "original_annotations"
                 and getattr(self, "current_pipeline", None) in CONTOUR_PIPELINES):
             try:
-                from shared.dataset_tools.dual_quad_dataset import (
-                    find_quad_for_image, load_dual_quad_label
-                )
-                quad_file = find_quad_for_image(
-                    image_path, getattr(self, "imported_labels", [])
-                )
-                if quad_file is not None:
-                    record = load_dual_quad_label(quad_file, image_path)
+                from shared.dataset_tools.dual_quad_dataset import find_dual_contour_for_image
+                from shared.dataset_tools.dual_contour_ground_truth import load_dual_contour_record
+                sidecar_dir = PROJECT_ROOT / "src" / "shared" / "annotations" / "dual_contour_ground_truth"
+                sidecar = find_dual_contour_for_image(image_path, sidecar_dir)
+                if sidecar is not None:
+                    dense = load_dual_contour_record(sidecar, image_path)
                     self._draw_dual_quad_overlay(
-                        pixmap, record, target_size, display_line_width=1.0
+                        pixmap,
+                        {"outer": dense["contours"][0]["vertices"],
+                         "graphic": dense["contours"][1]["vertices"]},
+                        target_size, display_line_width=1.0
                     )
             except (OSError, ValueError) as error:
-                self.logger.warning("Thumbnail source annotation unavailable for %s: %s",
+                self.logger.warning("Thumbnail dense contour unavailable for %s: %s",
                                     image_path, error)
         return pixmap.scaled(
             target_size, Qt.AspectRatioMode.KeepAspectRatio,
@@ -1393,21 +1727,200 @@ class TruScoreDatasetFrame(QFrame):
     def _update_verification_mask_placeholder(self):
         if not hasattr(self, "verification_mask_preview_label"):
             return
-        mask_name = ("Mask 1 — Physical Card Edge"
-                     if getattr(self, "verification_preview_mask", "physical") == "physical"
+        component = ("outer_border" if getattr(self, "verification_preview_mask", "physical") == "physical"
+                     else "graphic_border")
+        mask_name = ("Mask 1 — Physical Card Edge" if component == "outer_border"
                      else "Mask 2 — Printed Graphic Border")
+        image_path = getattr(self, "selected_verification_image", None)
+        mask_path = self._dual_contour_preview_mask_path(image_path, component) if image_path else None
+        if mask_path is not None and mask_path.is_file():
+            key = (str(image_path), component)
+            layers = self._verification_detail_layers.get(key)
+            if layers is None:
+                source = QPixmap(str(image_path))
+                mask = QPixmap(str(mask_path))
+                if not source.isNull() and not mask.isNull() and source.size() == mask.size():
+                    source = source.scaled(self.verification_mask_preview_label.contentsRect().size(),
+                                           Qt.AspectRatioMode.KeepAspectRatio,
+                                           Qt.TransformationMode.SmoothTransformation)
+                    mask = mask.scaled(source.size(), Qt.AspectRatioMode.IgnoreAspectRatio,
+                                       Qt.TransformationMode.FastTransformation)
+                    layers = (source, mask)
+                    self._verification_detail_layers[key] = layers
+            if layers is not None:
+                self.verification_mask_preview_label.setPixmap(self._blend_verification_layers(
+                    *layers, self.verification_detail_opacity.value()))
+                return
         self.verification_mask_preview_label.setPixmap(QPixmap())
         self.verification_mask_preview_label.setText(
-            f"{mask_name}\n\nNOT GENERATED\n\n"
-            "This dataset contains contour proposals, not approved segmentation "
-            "ground truth. A validated model-specific mask converter is not "
-            "available yet."
+            f"{mask_name}\\n\\nNOT GENERATED\\n\\n"
+            "In Labels, explicitly choose GENERATE OUTER & GRAPHIC MASKS. "
+            "Preview masks are for visual comparison only and do not approve "
+            "segmentation ground truth.")
+
+    def _dual_contour_review_state(self, candidate):
+        """Return whether the exact current dense sidecar has a valid receipt."""
+        from shared.dataset_tools.annotation_review import inspect_candidate, validate_attestation
+
+        spec = inspect_candidate(candidate)
+        receipt_dir = spec["annotation_path"].parent.parent / "annotation_reviews" / spec["kind"]
+        receipt_path = receipt_dir / (
+            spec["annotation_path"].stem + "." + spec["annotation_sha256"][:16] + ".review.json"
         )
+        if not receipt_path.is_file():
+            return False, "HUMAN REVIEW REQUIRED — no current receipt"
+        try:
+            receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+            validate_attestation(receipt, candidate)
+        except (OSError, ValueError, TypeError) as error:
+            return False, f"REVIEW RECEIPT INVALID/STALE: {error}"
+        return True, f"HUMAN REVIEWED — receipt {receipt_path.name}"
+
+    def _invalidate_dataset_approval(self):
+        self._approved_membership = None
+        self._last_dual_contour_export_path = None
+        if hasattr(self, "queue_dual_contour_btn"):
+            self.queue_dual_contour_btn.setEnabled(False)
+        if hasattr(self, "verification_review_btn"):
+            self.verification_review_btn.setText("APPROVE ALL PREPARED CARDS")
+            self.verification_review_btn.setEnabled(bool(self.images))
+
+    def _toggle_exclusion_mode(self, enabled):
+        self._exclusion_selection.clear()
+        for card in self.verification_image_widgets:
+            card.filename_label.setStyleSheet("color: #ccc; border: none;")
+        self.restore_exclusions_btn.setVisible(enabled)
+        self.restore_exclusions_btn.setEnabled(bool(self._excluded_paths))
+        self.confirm_exclusion_btn.setVisible(enabled)
+        self.confirm_exclusion_btn.setEnabled(False)
+        self.confirm_exclusion_btn.setText("Confirm Exclusion (0)")
+
+    def _verification_card_clicked(self, image_path):
+        if not self.exclusion_mode.isChecked():
+            self.show_verification_preview(image_path)
+            return
+        key = str(Path(image_path).resolve())
+        if key in self._exclusion_selection:
+            self._exclusion_selection.remove(key)
+        else:
+            self._exclusion_selection.add(key)
+        for card in self.verification_image_widgets:
+            if str(Path(card.image_path).resolve()) == key:
+                card.filename_label.setStyleSheet(
+                    "color: white; background: #b32636;" if key in self._exclusion_selection
+                    else "color: #ccc; border: none;")
+        count = len(self._exclusion_selection)
+        self.confirm_exclusion_btn.setText(f"Confirm Exclusion ({count})")
+        self.confirm_exclusion_btn.setEnabled(bool(count))
+
+    def _confirm_exclusion(self):
+        selected = set(self._exclusion_selection)
+        if not selected:
+            return
+        if QMessageBox.question(self, "Confirm Exclusion",
+                f"Exclude {len(selected)} selected images and their targets from this dataset? Original files will remain on disk.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            return
+        self._excluded_paths.update(selected)
+        self.images[:] = [p for p in self.images if str(Path(p).resolve()) not in selected]
+        for card in list(self.image_cards):
+            if str(Path(card.image_path).resolve()) in selected:
+                self.flow_layout.removeWidget(card)
+                self.image_cards.remove(card)
+                card.deleteLater()
+        self.coco_annotations = {}
+        self.labels_data = {}
+        self._invalidate_dataset_approval()
+        self.exclusion_mode.setChecked(False)
+        self.selected_verification_image = None
+        self.verification_preview_label.setText("Click a card to inspect")
+        self._update_verification_mask_placeholder()
+        self.save_project_progress()
+        self.logger.info("Excluded %d images from active dataset; original files preserved", len(selected))
+        self.populate_verification_tab()
+
+    def _restore_excluded(self):
+        paths = [Path(p) for p in sorted(self._excluded_paths)]
+        if not paths:
+            return
+        if QMessageBox.question(self, "Restore Excluded",
+                f"Restore all {len(paths)} excluded images to this dataset?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            return
+        missing = [p for p in paths if not p.is_file()]
+        if missing:
+            QMessageBox.warning(self, "Restore blocked", f"Missing original image: {missing[0]}")
+            return
+        existing = {str(Path(p).resolve()) for p in self.images}
+        restored = [p for p in paths if str(p.resolve()) not in existing]
+        self.images.extend(restored)
+        self._excluded_paths.clear()
+        self.coco_annotations = {}
+        self.labels_data = {}
+        self._invalidate_dataset_approval()
+        self.exclusion_mode.setChecked(False)
+        self.load_images_into_flow_layout(restored)
+        self.save_project_progress()
+        self.populate_verification_tab()
+        self.logger.info("Restored %d excluded images", len(restored))
+
+    def _dataset_review_candidates(self):
+        from shared.dataset_tools.dual_quad_dataset import find_dual_contour_for_image
+        from shared.dataset_tools.annotation_review import inspect_candidate
+        root = PROJECT_ROOT / "src" / "shared" / "annotations" / "dual_contour_ground_truth"
+        candidates = []
+        for image in self.images:
+            sidecar = find_dual_contour_for_image(image, root)
+            if sidecar is None:
+                raise ValueError(f"Missing prepared contours: {image}")
+            candidate = {"kind": "dual_contour_v1", "annotation_path": str(sidecar),
+                         "image_path": str(image)}
+            spec = inspect_candidate(candidate)
+            for component in ("outer_border", "graphic_border"):
+                if not self._dual_contour_preview_mask_path(image, component).is_file():
+                    raise ValueError(f"Missing preview mask: {image} ({component})")
+            candidates.append((candidate, spec["annotation_sha256"]))
+        if not candidates:
+            raise ValueError("No prepared images")
+        return candidates
+
+    def _dataset_membership_signature(self, candidates):
+        return tuple(sorted((str(Path(c["image_path"]).resolve()), digest)
+                            for c, digest in candidates))
+
+    def review_selected_dual_contours(self):
+        """Approve the entire active dataset in one explicit operation."""
+        from shared.dataset_tools.annotation_review import save_attestation
+        try:
+            candidates = self._dataset_review_candidates()
+            if QMessageBox.question(self, "Approve All Prepared Cards",
+                    f"Confirm both contours for all {len(candidates)} included images?",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+                return
+            self._invalidate_dataset_approval()
+            for candidate, _ in candidates:
+                reviewed, _ = self._dual_contour_review_state(candidate)
+                if not reviewed:
+                    save_attestation(candidate, "Dataset Studio operator",
+                        ("outer_border", "graphic_border"),
+                        notes="Explicit dataset-wide approval in Verification.")
+            self._approved_membership = self._dataset_membership_signature(candidates)
+            self.verification_review_btn.setText("ALL PREPARED CARDS APPROVED")
+            self.verification_review_btn.setEnabled(False)
+            self.logger.info("Dataset-wide approval completed for %d images", len(candidates))
+        except Exception as error:
+            self.logger.exception("Dataset-wide approval failed")
+            QMessageBox.warning(self, "Approval blocked", str(error))
 
     def show_verification_preview(self, image_path):
         """Show source annotations beside the honest generated-mask status."""
         try:
+            self._verification_detail_layers.clear()
             self.selected_verification_image = image_path
+
             
             # Load and display the image
             pixmap = QPixmap(str(image_path))
@@ -1419,42 +1932,56 @@ class TruScoreDatasetFrame(QFrame):
             original_height = pixmap.height()
 
             from shared.dataset_tools.dual_quad_dataset import (
-                CONTOUR_PIPELINES, find_quad_for_image, load_dual_quad_label,
+                CONTOUR_PIPELINES, find_dual_contour_for_image,
                 DualQuadDatasetError,
             )
             if getattr(self, "current_pipeline", None) in CONTOUR_PIPELINES:
                 try:
-                    quad_file = find_quad_for_image(
-                        image_path, getattr(self, "imported_labels", []))
-                    if quad_file is None:
+                    from shared.dataset_tools.dual_contour_ground_truth import load_dual_contour_record
+                    sidecar_dir = PROJECT_ROOT / "src" / "shared" / "annotations" / "dual_contour_ground_truth"
+                    sidecar = find_dual_contour_for_image(image_path, sidecar_dir)
+                    if sidecar is None:
                         raise DualQuadDatasetError(
-                            "No imported matching TruScore quad JSON for this image"
+                            "No prepared dual_contour_v1 sidecar; import the matching quad labels in Labels"
                         )
-                    record = load_dual_quad_label(quad_file, image_path)
+                    dense = load_dual_contour_record(sidecar, image_path)
+                    overlay = {
+                        "outer": dense["contours"][0]["vertices"],
+                        "graphic": dense["contours"][1]["vertices"],
+                    }
                     self._draw_dual_quad_overlay(
-                        pixmap, record,
+                        pixmap, overlay,
                         self.verification_preview_label.contentsRect().size(),
                         display_line_width=1.25
                     )
+                    candidate = {
+                        "kind": "dual_contour_v1",
+                        "annotation_path": str(sidecar),
+                        "image_path": str(Path(image_path)),
+                    }
+                    reviewed, review_message = self._dual_contour_review_state(candidate)
+
                     message = (
                         f"{Path(image_path).name}\n"
-                        "2 saved quads: physical outer (cyan), graphic inner (magenta)\n"
-                        "JPEG SHA-256 and native pixel coordinates verified.\n"
-                        "Quad proposals ONLY — not segmentation ground truth.\n"
-                        "Precision model training/export remains unavailable."
+                        "Prepared dual_contour_v1: outer (cyan), graphic (magenta)\n"
+                        "Native image dimensions/hash and geometry validated.\n"
+                        f"Vertices: outer {len(dense['contours'][0]['vertices'])}, "
+                        f"graphic {len(dense['contours'][1]['vertices'])}.\n"
+                        f"{review_message}\n"
+                        "This is not mask export or training approval."
                     )
                 except (DualQuadDatasetError, OSError, ValueError) as error:
                     self.logger.warning("Dual-contour preview unavailable: %s", error)
                     message = (
                         f"{Path(image_path).name}\n"
-                        f"Quad verification FAILED: {error}\n"
+                        f"Dense-contour verification FAILED: {error}\n"
                         "No substitute YOLO boxes displayed."
                     )
                 # Keep native source proportions in the left comparison pane.
                 self.verification_preview_label.setScaledContents(False)
                 self.verification_preview_label.setPixmap(
                     pixmap.scaled(
-                        self.verification_preview_label.size(),
+                        self.verification_preview_label.contentsRect().size(),
                         Qt.AspectRatioMode.KeepAspectRatio,
                         Qt.TransformationMode.SmoothTransformation))
                 self._update_verification_mask_placeholder()
@@ -1714,22 +2241,39 @@ class TruScoreDatasetFrame(QFrame):
                 border-radius: 8px;
             }}
         """)
-        header_frame.setFixedHeight(50)
+        header_frame.setMinimumHeight(90)
         layout.addWidget(header_frame)
         
-        header_layout = QHBoxLayout(header_frame)
+        header_layout = QVBoxLayout(header_frame)
         header_layout.setContentsMargins(10, 5, 10, 5)
+        header_layout.setSpacing(4)
         
         # Title
         title_label = QLabel("Image/Label Verification")
         title_label.setFont(QFont("Permanent Marker", 16))
         title_label.setStyleSheet(f"color: {TruScoreTheme.NEON_CYAN};")
-        header_layout.addWidget(title_label)
+        title_row = QHBoxLayout()
+        title_row.addWidget(title_label)
+        title_row.addStretch()
+        self.exclusion_mode = QCheckBox("Exclusion Mode")
+        self.exclusion_mode.toggled.connect(self._toggle_exclusion_mode)
+        title_row.addWidget(self.exclusion_mode)
+        self.confirm_exclusion_btn = QPushButton("Confirm Exclusion (0)")
+        self.confirm_exclusion_btn.setVisible(False)
+        self.confirm_exclusion_btn.setEnabled(False)
+        self.confirm_exclusion_btn.clicked.connect(self._confirm_exclusion)
+        title_row.addWidget(self.confirm_exclusion_btn)
+        self.restore_exclusions_btn = QPushButton("Restore Excluded")
+        self.restore_exclusions_btn.setVisible(False)
+        self.restore_exclusions_btn.clicked.connect(self._restore_excluded)
+        title_row.addWidget(self.restore_exclusions_btn)
+        header_layout.addLayout(title_row)
         
-        header_layout.addStretch()
+        controls = QHBoxLayout()
+        header_layout.addLayout(controls)
         
         # One global selector governs every thumbnail.
-        header_layout.addWidget(QLabel("Thumbnail view:"))
+        controls.addWidget(QLabel("Thumbnail view:"))
         self.verification_grid_view_combo = QComboBox()
         self.verification_grid_view_combo.addItems([
             "Original Annotations",
@@ -1739,19 +2283,34 @@ class TruScoreDatasetFrame(QFrame):
         self.verification_grid_view_combo.model().item(1).setEnabled(False)
         self.verification_grid_view_combo.model().item(2).setEnabled(False)
         self.verification_grid_view_combo.setToolTip(
-            "Mask views unlock when approved contour ground truth and a real "
-            "model-specific mask converter are available."
+            "Mask views unlock when generated preview masks are available."
         )
         self.verification_grid_view_combo.currentIndexChanged.connect(
             self.set_verification_grid_view
         )
-        header_layout.addWidget(self.verification_grid_view_combo)
+        controls.addWidget(self.verification_grid_view_combo)
+        opacity_row = QHBoxLayout()
+        opacity_row.addWidget(QLabel("Opacity:"))
+        self.verification_grid_opacity = QSlider(Qt.Orientation.Horizontal)
+        self.verification_grid_opacity.setRange(0, 100)
+        self.verification_grid_opacity.setValue(50)
+        self.verification_grid_opacity.setEnabled(False)
+        self.verification_grid_opacity.valueChanged.connect(self._verification_grid_opacity_changed)
+        self.verification_grid_opacity.setMinimumWidth(120)
+        opacity_row.addWidget(self.verification_grid_opacity, 1)
+        opacity_value = QLabel("50%")
+        opacity_value.setMinimumWidth(38)
+        self.verification_grid_opacity.valueChanged.connect(
+            lambda value: opacity_value.setText(f"{value}%"))
+        opacity_row.addWidget(opacity_value)
+        header_layout.addLayout(opacity_row)
 
         # Status info
         self.verification_status_label = QLabel("No matches to verify")
-        self.verification_status_label.setFont(QFont("Permanent Marker", 12))
+        self.verification_status_label.setFont(QFont("Arial", 10))
+        self.verification_status_label.setWordWrap(True)
         self.verification_status_label.setStyleSheet(f"color: {TruScoreTheme.GHOST_WHITE};")
-        header_layout.addWidget(self.verification_status_label)
+        controls.addWidget(self.verification_status_label, 1)
 
     def setup_verification_flow_grid(self, layout):
         """Setup verification FlowLayout grid - like Images tab but for verification"""
@@ -1810,6 +2369,12 @@ class TruScoreDatasetFrame(QFrame):
         mask_controls.addWidget(self.verification_preview_mask_combo)
         preview_layout.addLayout(mask_controls)
         self.verification_preview_mask = "physical"
+        self.verification_detail_opacity = QSlider(Qt.Orientation.Horizontal)
+        self.verification_detail_opacity.setRange(0, 100)
+        self.verification_detail_opacity.setValue(50)
+        self.verification_detail_opacity.valueChanged.connect(lambda _: self._update_verification_mask_placeholder())
+        mask_controls.addWidget(QLabel("Opacity:"))
+        mask_controls.addWidget(self.verification_detail_opacity)
 
         # Side-by-side comparison keeps both images at the same display scale.
         self.verification_preview_frame = GlassmorphicFrame(
@@ -1839,6 +2404,7 @@ class TruScoreDatasetFrame(QFrame):
 
         mask_column = QVBoxLayout()
         mask_title = QLabel("Generated Segmentation Mask")
+        mask_title.setToolTip("PREVIEW — NOT APPROVED GROUND TRUTH")
         mask_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         mask_title.setStyleSheet(f"color: {TruScoreTheme.NEON_CYAN};")
         mask_column.addWidget(mask_title)
@@ -1848,8 +2414,7 @@ class TruScoreDatasetFrame(QFrame):
         self.verification_mask_preview_label.setWordWrap(True)
         self.verification_mask_preview_label.setStyleSheet(
             f"color: {TruScoreTheme.GHOST_WHITE}; "
-            f"background-color: {TruScoreTheme.VOID_BLACK}; border-radius: 8px; "
-            "padding: 12px;"
+            f"background-color: {TruScoreTheme.VOID_BLACK}; border-radius: 8px;"
         )
         mask_column.addWidget(self.verification_mask_preview_label)
         preview_display_layout.addLayout(mask_column)
@@ -1861,6 +2426,12 @@ class TruScoreDatasetFrame(QFrame):
         self.verification_info_label.setStyleSheet(f"color: {TruScoreTheme.GHOST_WHITE};")
         self.verification_info_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         preview_layout.addWidget(self.verification_info_label)
+
+        self.verification_review_btn = QPushButton("APPROVE ALL PREPARED CARDS")
+        self.verification_review_btn.setEnabled(False)
+        self.verification_review_btn.clicked.connect(self.review_selected_dual_contours)
+        self.verification_review_btn.setStyleSheet(get_quantum_button_style())
+        preview_layout.addWidget(self.verification_review_btn)
 
     def create_export_analysis_tab(self):
         """Create comprehensive Export/Analysis tab"""
@@ -1977,14 +2548,16 @@ class TruScoreDatasetFrame(QFrame):
     def create_export_controls(self, layout):
         """Create export controls panel"""
         export_frame = QFrame()
+        export_frame.setObjectName("exportPanel")
         export_frame.setStyleSheet(f"""
-            QFrame {{
+            QFrame#exportPanel {{
                 background-color: {TruScoreTheme.QUANTUM_DARK};
                 border-radius: 10px;
                 border: 2px solid {TruScoreTheme.QUANTUM_GREEN};
             }}
         """)
-        export_frame.setFixedWidth(350)
+        export_frame.setMinimumWidth(350)
+        export_frame.setMaximumWidth(420)
         layout.addWidget(export_frame)
         
         export_layout = QVBoxLayout(export_frame)
@@ -2000,8 +2573,10 @@ class TruScoreDatasetFrame(QFrame):
         
         # Export format selection
         format_frame = QFrame()
+        self._format_panel = format_frame
+        format_frame.setObjectName("formatPanel")
         format_frame.setStyleSheet(f"""
-            QFrame {{
+            QFrame#formatPanel {{
                 background-color: {TruScoreTheme.NEURAL_GRAY};
                 border-radius: 8px;
             }}
@@ -2058,8 +2633,10 @@ class TruScoreDatasetFrame(QFrame):
         
         # Export options
         options_frame = QFrame()
+        self._options_panel = options_frame
+        options_frame.setObjectName("optionsPanel")
         options_frame.setStyleSheet(f"""
-            QFrame {{
+            QFrame#optionsPanel {{
                 background-color: {TruScoreTheme.NEURAL_GRAY};
                 border-radius: 8px;
             }}
@@ -2124,8 +2701,9 @@ class TruScoreDatasetFrame(QFrame):
         
         # Export destination
         dest_frame = QFrame()
+        dest_frame.setObjectName("destinationPanel")
         dest_frame.setStyleSheet(f"""
-            QFrame {{
+            QFrame#destinationPanel {{
                 background-color: {TruScoreTheme.NEURAL_GRAY};
                 border-radius: 8px;
             }}
@@ -2174,10 +2752,77 @@ class TruScoreDatasetFrame(QFrame):
         dest_h_layout.addWidget(browse_dest_btn)
         dest_layout.addLayout(dest_h_layout)
         
+        # Reviewed dense-contour export is a separate path from YOLO bbox COCO.
+        contour_export_frame = QFrame()
+        self._contour_export_panel = contour_export_frame
+        contour_export_frame.setObjectName("contour_exportPanel")
+        contour_export_frame.setStyleSheet(f"""
+            QFrame#contour_exportPanel {{
+                background-color: {TruScoreTheme.NEURAL_GRAY};
+                border: 1px solid {TruScoreTheme.QUANTUM_GREEN};
+                border-radius: 8px;
+                margin: 6px 0px;
+                padding: 10px;
+            }}
+        """)
+        contour_export_layout = QVBoxLayout(contour_export_frame)
+        contour_export_title = QLabel("High-Resolution Dual-Contour Segmentation")
+        contour_export_title.setFont(QFont("Arial", 12, QFont.Weight.Bold))
+        contour_export_title.setWordWrap(True)
+        contour_export_title.setMinimumHeight(44)
+        contour_export_title.setStyleSheet(f"color: {TruScoreTheme.QUANTUM_GREEN};")
+        contour_export_layout.addWidget(contour_export_title)
+
+        contour_export_desc = QLabel(
+            "RGB images, two native-resolution binary masks per image, COCO segmentation "
+            "and grouped splits when available. Requires approval of all included cards."
+        )
+        contour_export_desc.setWordWrap(True)
+        contour_export_desc.setMinimumHeight(90)
+        contour_export_desc.setStyleSheet(f"color: {TruScoreTheme.GHOST_WHITE};")
+        contour_export_layout.addWidget(contour_export_desc)
+
+        self.export_dual_contour_btn = QPushButton(
+            "Export Reviewed Dataset"
+        )
+        self.export_dual_contour_btn.setFixedHeight(38)
+        self.export_dual_contour_btn.setStyleSheet(get_quantum_button_style())
+        self.export_dual_contour_btn.clicked.connect(
+            self.export_reviewed_dual_contour_masks
+        )
+        contour_export_layout.addWidget(self.export_dual_contour_btn)
+
+        self.queue_dual_contour_btn = QPushButton("Send to Phoenix Queue")
+        self.queue_dual_contour_btn.setFixedHeight(38)
+        self.queue_dual_contour_btn.setStyleSheet(get_quantum_button_style())
+        self.queue_dual_contour_btn.setEnabled(False)
+        self.queue_dual_contour_btn.clicked.connect(
+            self.queue_reviewed_dual_contour_dataset
+        )
+        contour_export_layout.addWidget(self.queue_dual_contour_btn)
+        self.open_export_queue_btn = QPushButton("Queue Existing Reviewed Export")
+        self.open_export_queue_btn.setStyleSheet(get_quantum_button_style())
+        self.open_export_queue_btn.clicked.connect(self.queue_existing_dual_contour_export)
+        contour_export_layout.addWidget(self.open_export_queue_btn)
+
+
+        self.dual_contour_export_status_label = QLabel(
+            "No reviewed dual-contour export has been created."
+        )
+        self.dual_contour_export_status_label.setWordWrap(True)
+        self.dual_contour_export_status_label.setMinimumHeight(80)
+        self.dual_contour_export_status_label.setStyleSheet(
+            f"color: {TruScoreTheme.GHOST_WHITE};"
+        )
+        contour_export_layout.addWidget(self.dual_contour_export_status_label)
+        export_layout.addWidget(contour_export_frame)
+
         # Training Export Section
         training_export_frame = QFrame()
+        self._training_export_panel = training_export_frame
+        training_export_frame.setObjectName("training_exportPanel")
         training_export_frame.setStyleSheet(f"""
-            QFrame {{
+            QFrame#training_exportPanel {{
                 background-color: {TruScoreTheme.NEURAL_GRAY};
                 border: 1px solid {TruScoreTheme.PLASMA_BLUE};
                 border-radius: 8px;
@@ -2267,6 +2912,16 @@ class TruScoreDatasetFrame(QFrame):
             }}
         """)
         export_layout.addWidget(self.main_export_btn)
+        self._sync_export_panels()
+
+    def _sync_export_panels(self):
+        from shared.dataset_tools.dual_quad_dataset import CONTOUR_PIPELINES
+        contour = getattr(self, "current_pipeline", None) in CONTOUR_PIPELINES
+        if hasattr(self, "_contour_export_panel"):
+            self._contour_export_panel.setVisible(contour)
+            for panel in (self._format_panel, self._options_panel, self._training_export_panel, self.main_export_btn):
+                panel.setVisible(not contour)
+        return contour
 
     def setup_status_system(self):
         """Setup status system"""
@@ -2389,10 +3044,12 @@ class TruScoreDatasetFrame(QFrame):
             if valid_paths:
                 # Add to dataset
                 existing_paths = set(str(Path(p).resolve()) for p in self.images)
-                new_paths = [p for p in valid_paths if str(Path(p).resolve()) not in existing_paths]
+                new_paths = [p for p in valid_paths if str(Path(p).resolve()) not in existing_paths
+                             and str(Path(p).resolve()) not in self._excluded_paths]
                 
                 if new_paths:
                     self.images.extend(new_paths)
+                    self._invalidate_dataset_approval()
                     self.coco_annotations = {}  # Invalidate old conversion on dataset change
                     self.labels_data = {}  # Invalidate cached label mapping
                     
@@ -2413,6 +3070,7 @@ class TruScoreDatasetFrame(QFrame):
                     
                     # Save project progress after importing images (enterprise workflow)
                     self.save_project_progress()
+
                     
                     # 🚨 TRIGGER: Populate verification tab after image import (DISABLED - causes UI freeze)
                     # if hasattr(self, 'imported_labels') and self.imported_labels:
@@ -2477,6 +3135,8 @@ class TruScoreDatasetFrame(QFrame):
             
             # Load next image
             path = self.loading_queue.pop(0)
+            if str(Path(path).resolve()) in self._excluded_paths:
+                return
             
             # Create and show image card immediately
             card = ImageCard(Path(path), parent_frame=self)
@@ -2522,6 +3182,7 @@ class TruScoreDatasetFrame(QFrame):
                 # Clear data
                 self.image_cards.clear()
                 self.images.clear()
+                self._invalidate_dataset_approval()
                 self.labels.clear()
                 self.quality_scores.clear()
                 self.image_label_map.clear()
@@ -2582,6 +3243,7 @@ class TruScoreDatasetFrame(QFrame):
                 
                 if card_widget.image_path in self.images:
                     self.images.remove(card_widget.image_path)
+                    self._invalidate_dataset_approval()
                 
                 # Delete the widget
                 card_widget.deleteLater()
@@ -2769,6 +3431,7 @@ class TruScoreDatasetFrame(QFrame):
                 self._show_pipeline_compatibility_report(compatible_count, incompatible_count, self.current_pipeline)
             
             self.update_status(f"Imported {processed_count} label files")
+
             
             # Conversion metadata is no longer current when source labels change.
             if processed_count > 0:
@@ -2786,6 +3449,127 @@ class TruScoreDatasetFrame(QFrame):
         except Exception as e:
             print(f"Error processing label files: {e}")
     
+    def _start_dual_quad_preparation(self):
+        """Run label conversion only after an explicit operator confirmation."""
+        from shared.dataset_tools.dual_quad_dataset import CONTOUR_PIPELINES
+        if getattr(self, "current_pipeline", None) not in CONTOUR_PIPELINES:
+            QMessageBox.information(self, "Dual-Contour Conversion",
+                "Select a supported dual-contour pipeline before converting labels.")
+            return
+        if not getattr(self, "images", None) or not getattr(self, "imported_labels", None):
+            QMessageBox.information(self, "Dual-Contour Conversion",
+                "Load the matching exported images and quad proposal labels first.")
+            return
+        worker = getattr(self, "dual_quad_preparation_worker", None)
+        if worker is not None and worker.isRunning():
+            QMessageBox.information(self, "Conversion in Progress",
+                "The dual-contour conversion is already running.")
+            return
+        reply = QMessageBox.question(
+            self, "Convert Labels to Dual Contours?",
+            f"Convert matching quad labels into dual_contour_v1 sidecars?\\n\\n"
+            f"Loaded images: {len(self.images)}\\n"
+            "Existing valid sidecars will be preserved. Source labels and images "
+            "will not be modified. This does not generate masks or approve ground truth.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+        annotation_root = PROJECT_ROOT / "src" / "shared" / "annotations"
+        self.convert_dual_contours_btn.setEnabled(False)
+        self.generate_dual_masks_btn.setEnabled(False)
+        self.dual_quad_preparation_status_label.setText(
+            f"Converting matching labels for {len(self.images)} images...")
+        self.dual_quad_preparation_worker = DualQuadPreparationWorker(
+            self.images, self.imported_labels, annotation_root)
+        self.dual_quad_preparation_worker.preparation_completed.connect(
+            self._on_dual_quad_preparation_completed)
+        self.dual_quad_preparation_worker.finished.connect(
+            self.dual_quad_preparation_worker.deleteLater)
+        self.dual_quad_preparation_worker.start()
+        self.logger.info("Operator confirmed dual-contour conversion for %d images", len(self.images))
+
+    def _on_dual_quad_preparation_completed(self, summary):
+        self.convert_dual_contours_btn.setEnabled(True)
+        self.generate_dual_masks_btn.setEnabled(
+            summary.get("generated", 0) + summary.get("existing", 0) > 0
+        )
+        self.logger.info("Manual dual-contour conversion summary: %s", summary)
+        summary_text = (
+            "Dual-contour conversion complete: "
+            f"{summary['generated']} generated, {summary['existing']} already present, "
+            f"{summary['skipped']} without quad labels, {summary['invalid']} need attention.")
+        self.dual_quad_preparation_status_label.setText(summary_text)
+        self.update_status(summary_text)
+        QMessageBox.information(self, "Dual-Contour Conversion Complete", summary_text)
+        if hasattr(self, "verification_image_widgets"):
+            self.populate_verification_tab()
+
+    def _start_dual_contour_mask_preview(self):
+        """Generate preview masks only after a separate operator confirmation."""
+        from shared.dataset_tools.dual_quad_dataset import CONTOUR_PIPELINES, find_dual_contour_for_image
+        if getattr(self, "current_pipeline", None) not in CONTOUR_PIPELINES:
+            QMessageBox.information(self, "Generate Preview Masks",
+                "Select a supported dual-contour pipeline first.")
+            return
+        if not getattr(self, "images", None):
+            QMessageBox.information(self, "Generate Preview Masks", "Load exported images first.")
+            return
+        sidecar_root = PROJECT_ROOT / "src" / "shared" / "annotations" / "dual_contour_ground_truth"
+        prepared = sum(1 for image in self.images
+                       if find_dual_contour_for_image(image, sidecar_root) is not None)
+        if prepared == 0:
+            QMessageBox.information(self, "Generate Preview Masks",
+                "Convert labels to dual contours first. No matching prepared sidecars were found.")
+            return
+        reply = QMessageBox.question(
+            self, "Generate Outer & Graphic Masks?",
+            f"Rasterize the two prepared contours into native-resolution preview masks?\\n\\n"
+            f"Images loaded: {len(self.images)}\\nPrepared sidecars found: {prepared}\\n"
+            "Existing valid preview masks will be preserved. These previews do not "
+            "create review receipts, approve segmentation ground truth, or start training.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+        worker = getattr(self, "dual_contour_mask_preview_worker", None)
+        if worker is not None and worker.isRunning():
+            QMessageBox.information(self, "Mask Generation", "Mask generation is already running.")
+            return
+        annotation_root = PROJECT_ROOT / "src" / "shared" / "annotations"
+        self.convert_dual_contours_btn.setEnabled(False)
+        self.generate_dual_masks_btn.setEnabled(False)
+        self.dual_quad_preparation_status_label.setText(
+            "Generating native-resolution outer and graphic preview masks...")
+        worker = DualContourMaskPreviewWorker(self.images, annotation_root)
+        worker.preview_completed.connect(self._on_dual_contour_mask_preview_completed)
+        worker.finished.connect(worker.deleteLater)
+        self.dual_contour_mask_preview_worker = worker
+        worker.start()
+        self.logger.info("Operator confirmed dual-contour preview-mask generation for %d images", len(self.images))
+
+    def _on_dual_contour_mask_preview_completed(self, summary):
+        self.convert_dual_contours_btn.setEnabled(True)
+        self.generate_dual_masks_btn.setEnabled(True)
+        self.logger.info("Manual dual-contour mask preview summary: %s", summary)
+        summary_text = (
+            "Preview masks complete: "
+            f"{summary.get('masks_generated', 0)} generated, "
+            f"{summary.get('masks_existing', 0)} already present; "
+            f"{summary.get('skipped', 0)} skipped, {summary.get('invalid', 0)} need attention.")
+        self.dual_quad_preparation_status_label.setText(summary_text)
+        self.update_status(summary_text)
+        QMessageBox.information(self, "Preview Mask Generation Complete", summary_text)
+        if hasattr(self, "verification_image_widgets"):
+            self.populate_verification_tab()
+        if getattr(self, "selected_verification_image", None):
+            self.show_verification_preview(self.selected_verification_image)
+
+    def _dual_contour_preview_mask_path(self, image_path, component):
+        image_path = Path(image_path)
+        return (PROJECT_ROOT / "src" / "shared" / "annotations"
+                / "dual_contour_mask_previews" / component
+                / (image_path.name + ".png"))
+
     def _show_pipeline_compatibility_report(self, compatible_count, incompatible_count, pipeline_name):
         """Show pipeline compatibility report to user"""
         try:
@@ -2799,10 +3583,13 @@ class TruScoreDatasetFrame(QFrame):
                     f"Pipeline: {pipeline_name}\n\n"
                     f"Recognized labels: {compatible_count}\n"
                     f"Incompatible/invalid labels: {incompatible_count}\n\n"
-                    "Import the matching JPEGs and inspect the two real quads "
-                    "in the Verification tab. Recognized proposals are NOT "
-                    "certified segmentation ground truth. "
-                    "Phoenix export/training for these pipelines is not implemented."
+                    "Import the matching exported JPEGs, then explicitly choose "
+                    "CONVERT LABELS → DUAL CONTOURS in the Labels tab. After that "
+                    "operation completes, choose GENERATE OUTER & GRAPHIC MASKS. "
+                    "Compare the source contours and both saved masks in Verification, "
+                    "then explicitly review both contours before Export/Analysis. "
+                    "Recognized proposals are not automatically approved ground truth. "
+                    "Phoenix queue eligibility is checked against the exported dataset contract."
                 )
                 return
 
@@ -3500,6 +4287,28 @@ Path: {label_info['path']}
         except Exception as e:
             print(f"Error updating status: {e}")
     
+    def load_project_data(self, data_path=None):
+        """Restore explicit membership only; never infer it from a directory."""
+        config = self.current_config
+        if "image_paths" not in config or "label_paths" not in config:
+            raise ValueError("Legacy project has no exact membership manifest. Recover the selected files from an export or reselect them; no directory scan was performed.")
+        images = [Path(p).resolve() for p in config["image_paths"]]
+        labels = [Path(p).resolve() for p in config["label_paths"]]
+        if len(set(images)) != len(images) or len(set(labels)) != len(labels):
+            raise ValueError("Duplicate paths in saved project membership")
+        missing = [str(p) for p in images + labels if not p.is_file()]
+        if missing:
+            raise ValueError(f"Missing {len(missing)} saved files; first: {missing[0]}")
+        if self.images or self.imported_labels:
+            raise ValueError("Restore requires an empty dataset workspace")
+        self.images = [p for p in images if str(p) not in self._excluded_paths]
+        self._process_label_files(labels)
+        if len(self.imported_labels) != len(labels):
+            raise ValueError("Not all saved labels could be restored; project file preserved")
+        self.load_images_into_flow_layout(self.images)
+        config.pop("_restoring", None)
+        self.logger.info("Restored exact project membership: %d images, %d labels", len(self.images), len(labels))
+
     def save_project_progress(self):
         """Save current project state to recent projects (enterprise workflow)"""
         try:
@@ -3507,6 +4316,8 @@ Path: {label_info['path']}
             if not hasattr(self, 'current_config') or not self.current_config:
                 return
                 
+            if self.current_config.get('_restoring'):
+                return
             # Get project data
             project_data = {
                 'name': self.current_config.get('name', 'Dataset Project'),
@@ -3523,6 +4334,9 @@ Path: {label_info['path']}
                 'image_count': len(self.images) if hasattr(self, 'images') else 0,
                 'label_count': len(self.imported_labels) if hasattr(self, 'imported_labels') else 0,
                 # 🚨 CRITICAL: Add data_path to enable "Load Existing Project" to find images/labels
+                'image_paths': [str(Path(p).resolve()) for p in self.images],
+                'label_paths': [str(Path(item['path']).resolve()) for item in self.imported_labels],
+                'excluded_paths': sorted(self._excluded_paths),
                 'data_path': self.current_config.get('data_path', None)
             }
             
@@ -3538,8 +4352,19 @@ Path: {label_info['path']}
             # Save project file
             project_file = project_dir / f"{project_name}.json"
             import json
-            with open(project_file, 'w') as f:
-                json.dump(project_data, f, indent=2)
+            import tempfile
+            import os
+            temporary = None
+            try:
+                with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=project_dir, delete=False) as f:
+                    temporary = Path(f.name)
+                    json.dump(project_data, f, indent=2)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(temporary, project_file)
+            finally:
+                if temporary is not None:
+                    temporary.unlink(missing_ok=True)
             
             # GURU ABSORPTION: Project Progress Save Event
             self.guru.absorb_dataset_event('project_progress_saved', {
@@ -3658,6 +4483,10 @@ Path: {label_info['path']}
             if not hasattr(self, "stats_grid_layout"):
                 return
 
+            if self._sync_export_panels():
+                self._update_contour_export_analysis()
+                return
+
             # No global Annotation Studio directory scan. Never count both
             # imported YOLO and its derived COCO JSON for the same card.
             analysis = analyze_project_dataset(
@@ -3732,6 +4561,64 @@ Path: {label_info['path']}
             if hasattr(self, "pre_export_report"):
                 self.pre_export_report.setPlainText(f"Analysis failed: {exc}")
 
+
+    def _update_contour_export_analysis(self):
+        from shared.dataset_tools.dual_quad_dataset import find_dual_contour_for_image
+        from shared.dataset_tools.annotation_review import inspect_candidate
+        root = PROJECT_ROOT / "src" / "shared" / "annotations" / "dual_contour_ground_truth"
+        total = len(self.images)
+        valid = outer = graphic = 0
+        candidates = []
+        errors = []
+        for image in self.images:
+            try:
+                sidecar = find_dual_contour_for_image(image, root)
+                if sidecar is None:
+                    raise ValueError("Missing prepared contours")
+                candidate = {"kind": "dual_contour_v1", "annotation_path": str(sidecar), "image_path": str(image)}
+                spec = inspect_candidate(candidate)
+                valid += 1
+                has_outer = self._dual_contour_preview_mask_path(image, "outer_border").is_file()
+                has_graphic = self._dual_contour_preview_mask_path(image, "graphic_border").is_file()
+                outer += int(has_outer)
+                graphic += int(has_graphic)
+                if not (has_outer and has_graphic):
+                    raise ValueError("Missing preview mask")
+                candidates.append((candidate, spec["annotation_sha256"]))
+            except Exception as error:
+                errors.append(f"{Path(image).name}: {error}")
+        approved = bool(total and len(candidates) == total and
+                        self._approved_membership == self._dataset_membership_signature(candidates))
+        stats = [("Project Images", total), ("Valid Dual Contours", valid),
+                 ("Physical Card Mask Files", outer), ("Graphic Border Mask Files", graphic),
+                 ("Approved Images", total if approved else 0),
+                 ("Contour Coverage", f"{100 * valid / total if total else 0:.1f}%"),
+                 ("Reviewed Export", "Ready" if approved else "Blocked")]
+        layout = self.stats_grid_layout
+        while layout.count():
+            item = layout.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+        for name, value in stats:
+            label = QLabel(f"{name}:  {value}")
+            label.setFont(QFont("Arial", 10))
+            label.setMinimumHeight(34)
+            label.setStyleSheet("QLabel { color: #f8fafc; background: #0f172a; border: 1px solid #06b6d4; border-radius: 6px; padding: 6px; }")
+            layout.addWidget(label)
+        lines = ["Pipeline: High-Resolution RGB Dual-Contour Segmentation",
+                 "Model: Dual-Contour U-Net (RGB, two independent targets)",
+                 f"Validated contours: {valid}/{total}",
+                 f"Preview mask files present: {outer + graphic}/{2 * total}",
+                 f"Dataset-wide approval: {'CURRENT' if approved else 'REQUIRED'}",
+                 "Export includes all approved images; no quality-based omission.",
+                 "Grouped splits and training readiness are validated during export.",
+                 "Preview file presence alone does not certify mask content."]
+        lines.extend(errors[:5])
+        if len(errors) > 5:
+            lines.append(f"...and {len(errors)-5} more")
+        self.pre_export_report.setPlainText("\n".join(lines))
+        if hasattr(self, "export_dual_contour_btn"):
+            self.export_dual_contour_btn.setEnabled(approved and getattr(self, "_dual_contour_export_worker", None) is None)
 
     def update_quality_analysis(self, high_quality_count, total_count):
         """Update quality analysis section"""
@@ -4266,6 +5153,188 @@ Proceed with export?
             self.logger.exception("Dataset Studio Phoenix handoff failed: %s", exc)
             QMessageBox.critical(self, "Phoenix Handoff Blocked", str(exc))
             return None
+
+    def export_reviewed_dual_contour_masks(self):
+        """Export only complete, currently reviewed dense contours as masks."""
+        from PyQt6.QtWidgets import QFileDialog
+
+        if not getattr(self, "images", None):
+            QMessageBox.warning(
+                self, "No Images", "Import the exact exported card images first."
+            )
+            return
+
+        try:
+            candidates = self._dataset_review_candidates()
+            if self._approved_membership != self._dataset_membership_signature(candidates):
+                raise ValueError("Approve all prepared cards in Verification before exporting.")
+        except Exception as error:
+            QMessageBox.warning(self, "Export blocked", str(error))
+            return
+
+        initial = str(Path.home())
+        if hasattr(self, "export_path_label"):
+            proposed = Path(self.export_path_label.text()).expanduser()
+            if proposed.is_dir():
+                initial = str(proposed)
+        parent = QFileDialog.getExistingDirectory(
+            self, "Choose Parent Folder for New Segmentation Dataset", initial
+        )
+        if not parent:
+            return
+
+        config = getattr(self, "current_config", {})
+        configured_name = (
+            config.get("name") if isinstance(config, dict)
+            else getattr(config, "name", None)
+        )
+        project_name = configured_name or getattr(self, "project_name", "TruScore")
+        safe_name = "".join(
+            character for character in str(project_name)
+            if character.isalnum() or character in "-_"
+        ) or "TruScore"
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        output_dir = Path(parent) / f"{safe_name}_DualContour_{timestamp}"
+        if output_dir.exists():
+            QMessageBox.warning(
+                self, "Dataset Already Exists",
+                f"Refusing to overwrite an existing dataset:\n{output_dir}"
+            )
+            return
+
+        reply = QMessageBox.question(
+            self,
+            "Export Reviewed Segmentation Dataset",
+            f"Validate a current SHA-bound review receipt for every imported image, "
+            f"then create two native-resolution masks per image?\n\n"
+            f"Images: {len(self.images)}\nDestination: {output_dir}\n\n"
+            "A physical-card-grouped train/validation/test split is created when "
+            "the filenames provide enough valid card IDs. This export does not "
+            "start training; a separate action can publish a queue copy.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+
+        annotation_root = (
+            Path(__file__).resolve().parents[2] / "shared" / "annotations"
+        )
+        self.export_dual_contour_btn.setEnabled(False)
+        self.queue_dual_contour_btn.setEnabled(False)
+        self._last_dual_contour_export_path = None
+        self.dual_contour_export_status_label.setText(
+            "Checking exact image hashes, complete contours and review receipts..."
+        )
+        self._export_membership = self._approved_membership
+        worker = DualContourMaskExportWorker(
+            self.images, annotation_root, output_dir
+        )
+        worker.export_completed.connect(self._on_dual_contour_export_completed)
+        worker.export_failed.connect(self._on_dual_contour_export_failed)
+        worker.finished.connect(worker.deleteLater)
+        self._dual_contour_export_worker = worker
+        worker.start()
+
+    def _on_dual_contour_export_completed(self, result):
+        self.export_dual_contour_btn.setEnabled(True)
+        output = result["output_dir"]
+        current = self._approved_membership is not None and self._approved_membership == self._export_membership
+        self._last_dual_contour_export_path = Path(output) if current else None
+        queue_ready = bool(current and result.get("training_ready") and result.get("split_ready"))
+        self.queue_dual_contour_btn.setEnabled(queue_ready and getattr(self, '_dual_contour_queue_worker', None) is None)
+        self.dual_contour_export_status_label.setText(
+            f"Exported {result['image_count']} images, "
+            f"{result['mask_count']} masks and "
+            f"{result['annotation_count']} COCO instances. "
+            f"Segmentation ground truth: YES. Training-ready: {'YES' if queue_ready else 'NO'}."
+        )
+        self.update_status(f"Reviewed dual-contour dataset exported: {output}")
+        QMessageBox.information(
+            self,
+            "Dual-Contour Export Complete",
+            f"Images: {result['image_count']}\n"
+            f"Binary masks: {result['mask_count']}\n"
+            f"COCO instances: {result['annotation_count']}\n\n"
+            f"Dataset: {output}\n\n"
+            "The output contains reviewed segmentation ground truth and a "
+            "physical-card-grouped train/validation/test split when available. "
+            "Use the Phoenix Queue button to publish a separate training copy; "
+            "the exported source dataset remains unchanged.",
+        )
+        self._dual_contour_export_worker = None
+
+    def queue_existing_dual_contour_export(self):
+        """Select a completed export independently of workspace approval."""
+        from PyQt6.QtWidgets import QFileDialog
+        selected = QFileDialog.getExistingDirectory(self, "Select reviewed dual-contour export")
+        if selected:
+            self.queue_reviewed_dual_contour_dataset(existing_export=selected)
+
+    def queue_reviewed_dual_contour_dataset(self, checked=False, *, existing_export=None):
+        """Copy a trainable reviewed export into Phoenix pending atomically."""
+        import shutil
+        import tempfile
+
+        try:
+            if existing_export is None:
+                if self._approved_membership != self._dataset_membership_signature(self._dataset_review_candidates()):
+                    raise ValueError("Dataset changed; approve and export again.")
+                source = Path(self._last_dual_contour_export_path).resolve()
+            else:
+                source = Path(existing_export).resolve()
+        except (ValueError, TypeError, OSError) as error:
+            QMessageBox.warning(self, "Phoenix Queue Blocked", str(error))
+            return
+        if getattr(self, "_dual_contour_queue_worker", None) is not None:
+            return
+        if any(worker.source.name == source.name for worker in _ACTIVE_DUAL_CONTOUR_QUEUE_WORKERS):
+            QMessageBox.warning(self, "Phoenix Queue Blocked", "This export is already being queued.")
+            return
+        if not (source / "dataset_contract.json").is_file() or not (source / "split_manifest.json").is_file():
+            QMessageBox.warning(self, "Phoenix Queue Blocked", "Select a reviewed export with a valid split.")
+            return
+        worker = DualContourQueueWorker(source, self.logger)
+        self._dual_contour_queue_worker = worker
+        app = QApplication.instance()
+        if not getattr(app, '_dual_queue_shutdown_hook', False):
+            app.aboutToQuit.connect(_wait_for_dual_contour_queue_workers)
+            app._dual_queue_shutdown_hook = True
+        _ACTIVE_DUAL_CONTOUR_QUEUE_WORKERS.add(worker)
+        self.queue_dual_contour_btn.setEnabled(False)
+        self.open_export_queue_btn.setEnabled(False)
+        self.dual_contour_export_status_label.setText("Preparing Phoenix queue copy…")
+        worker.progress.connect(self.dual_contour_export_status_label.setText)
+        worker.succeeded.connect(self._on_dual_contour_queue_success)
+        worker.failed.connect(self._on_dual_contour_queue_failure)
+        worker.finished.connect(self._on_dual_contour_queue_finished)
+        worker.finished.connect(lambda: _ACTIVE_DUAL_CONTOUR_QUEUE_WORKERS.discard(worker))
+        worker.finished.connect(worker.deleteLater)
+        worker.start()
+
+    def _on_dual_contour_queue_success(self, destination):
+        self.dual_contour_export_status_label.setText(f"Phoenix queue entry published: {destination}")
+        self.update_status(f"Reviewed dual-contour dataset queued: {destination}")
+        QMessageBox.information(self, "Phoenix Queue Updated", f"Queued a separate copy:\n{destination}")
+
+    def _on_dual_contour_queue_failure(self, message):
+        self.dual_contour_export_status_label.setText(f"Queue blocked: {message}")
+        QMessageBox.warning(self, "Phoenix Queue Blocked", message)
+
+    def _on_dual_contour_queue_finished(self):
+        self._dual_contour_queue_worker = None
+        self.open_export_queue_btn.setEnabled(True)
+        self.queue_dual_contour_btn.setEnabled(bool(getattr(self, "_last_dual_contour_export_path", None)))
+
+    def _on_dual_contour_export_failed(self, message):
+        self.export_dual_contour_btn.setEnabled(True)
+        self.dual_contour_export_status_label.setText(
+            f"Export blocked: {message}"
+        )
+        QMessageBox.warning(
+            self, "Dual-Contour Export Blocked",
+            f"No dataset was published.\n\n{message}"
+        )
+        self._dual_contour_export_worker = None
 
     def export_to_trainer(self):
         """Open the validated dataset in the existing standalone Phoenix Trainer."""

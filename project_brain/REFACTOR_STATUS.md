@@ -1,6 +1,94 @@
+## 2026-12-11 — Operator-confirmed first full-corpus model milestone (ADR 0028)
+
+- Current model remains the high-resolution RGB `dual_contour_unet`:
+  RGB input, independent outer-card and printed-graphic mask outputs.
+- First full-corpus target is **524 sports-card images, fronts only**.
+  This is confirmed target scope, not verified export/training readiness.
+- Purpose: deliver a meaningful first training run and later provide
+  validated initial border proposals to Annotation Studio.
+- The model is a foundation, not a final architecture selection.
+  Detectron2/PointRend and other candidates are deferred to later
+  controlled comparisons; they are not current blockers.
+- The separate 24-station measurement model/component is a later stage:
+  top 5, bottom 5, left 7, right 7. Do not conflate mask segmentation
+  with measured centering accuracy.
+- Guru is multi-model orchestration; pipeline stages are specialized,
+  versioned and replaceable.
+- **Current priority:** inspect/prepare/review/export the 524 front-only
+  samples, validate Phoenix handoff and complete the first meaningful
+  RGB dual-contour training. Do not expand the milestone.
+- Existing Phoenix recovery source implementation remains distinct from
+  native ROCm recovery acceptance. See ADR 0027/0028 and SESSION_START.
+
+## 2026-12-12 — Phoenix recovery source implementation; native acceptance pending
+
+- Added a queue-owned Resume Interrupted Run path for eligible interrupted
+  dual-contour jobs. It is separate from fresh-run cloning.
+- Added immutable pending-job staging, parent manifest/dataset fingerprint
+  validation, checkpoint/best-model SHA-256 verification, inherited locked
+  config, best/early-stop artifact carry-forward and child lineage.
+- Added checkpoint schema v2, full pre-restore validation and the
+  dual-contour DataLoader generator state hook.
+- Added regression tests for parent immutability, duplicate continuation
+  identity, digest/schema rejection, queue ownership, worker preflight,
+  restore ordering and run-manifest lineage.
+- Five required CI workflows passed at PR #6 source head `dc963cc`.
+- Status: **SOURCE + CI IMPLEMENTED / NATIVE ROCm RECOVERY NOT YET VERIFIED**.
+  PHX-REC-01 remains IN PROGRESS until native interruption/restart/resume and
+  parent/child artifact checks pass. Legacy checkpoint schemas are rejected.
+
+
+## 2026-12-11 — Completed-batch review navigation (PR #6)
+
+- Completion no longer clears the final loaded image/plugin/magnifier state.
+- The completion flag blocks duplicate Space-bar export only; Previous remains
+  available, and completion resets only after a successful previous-card load.
+- Three regression tests added. Operator-reported focused local pytest suite:
+  **34 passed**; not a CI result. Native Qt acceptance remains pending.
+- UX direction: Original Quad is the normal four-corner-per-border workflow;
+  dense editing remains opt-in for exceptional boundaries. No new shortcut or
+  toolbar workflow planned. Preserve existing exports and prioritize Dataset
+  Studio's true dual-contour mask pipeline.
+
+## 2026-12-10 — Automatic dense contour initialization correction (PR #6)
+
+- Root cause: production `run_detection()` populated YOLO
+  `BorderAnnotation` quads but omitted `initialize_dense_paths()`;
+  consequently Insert Vertex found no selected-class path. The legacy
+  `run_actual_detection()` and saved-label path already initialized them.
+- Fix: initialize independent `EditableContourPath` proposals from the
+  detected quads before visualization and `detection_completed` emission.
+  Original quad annotations remain intact; no masks are synthesized.
+- Detection routine operational messages and exceptions now use the
+  dedicated file-only Border Detection diagnostics logger; terminal prints
+  and the additional `AnnotationStudio` exception route were removed.
+- Generic Modular Annotation Studio and magnifier code unchanged.
+- Regression test added for lifecycle ordering and no-CLI-print behavior.
+  CI and native Qt retest: PENDING.
+
+## 2026-12-11 — Dense contour redraw and insertion correction (PR #6)
+
+- Root cause for invisible vertices on mode selection: the generic Studio
+  quick-redraw cache tracks rotation, selection and annotation geometry
+  version, but not the border plugin's dense edit mode. The plugin switched
+  modes and requested a redraw that reused the old cached overlay.
+- Fix: border plugin `update_visualization(force_redraw=False)` forwards
+  the optional force flag to the Studio's existing generic redraw API;
+  `set_dense_edit_mode` requests a forced redraw. No border-specific state
+  or behavior was added to the generic Studio.
+- Insert Vertex now checks an 18-source-pixel hit tolerance and inserts at
+  the nearest projected point on the contour segment rather than at the
+  raw mouse click.
+- Selected dense-path vertex handles are larger and have a dark contrast
+  halo to remain visible on varied card artwork.
+- New tests cover forced mode redraw, projected insertion and selected-path
+  handle rendering. CI: PENDING. Native Qt retest: PENDING.
+- Existing quad editing, YOLO/Space-bar exports and immutable sidecar
+  semantics remain unchanged. See ADR 0023.
+
 # TruScoreGradingSystem — Refactor Status
 
-Last continuity update: 2026-10-21 (reusable Studio/plugin review receipts; CI-only)
+Last continuity update: 2026-12-12 (Phoenix continuation source/CI implemented; native ROCm acceptance pending)
 Base whole-subsystem audit: 2026-10-16/17; many modules still PARTIAL
 
 > Current actionable handoff and evidence tiers: SESSION_START.md.
@@ -182,9 +270,9 @@ Base whole-subsystem audit: 2026-10-16/17; many modules still PARTIAL
 | Card Manager | NOT STARTED | NOT STARTED | NOT STARTED | NOT STARTED | NOT STARTED |
 | TruScore Grading Engine | PARTIAL AUDIT | PARTIAL AUDIT | NOT STARTED | NOT STARTED | NOT STARTED |
 | Photometric Runtime | PARTIAL AUDIT | PARTIAL AUDIT | NOT STARTED | NOT STARTED | NOT STARTED |
-| Dataset Studio | PARTIAL AUDIT | PARTIAL AUDIT | PLANNED | IN PROGRESS | PARTIAL VERIFICATION (manual COCO export only) |
+| Dataset Studio | PARTIAL AUDIT | PARTIAL AUDIT | PLANNED | IN PROGRESS | PARTIAL VERIFICATION (reviewed dual-contour export/handoff source; real-corpus Qt acceptance pending) |
 | Annotation Studio | PARTIAL AUDIT | PARTIAL AUDIT | PLANNED | IN PROGRESS | PARTIAL VERIFICATION (border plugin/export) |
-| Phoenix Trainer | AUDITED | AUDITED | PLANNED | IN PROGRESS | PARTIAL VERIFICATION (ROCm ViT/single job) |
+| Phoenix Trainer | AUDITED | AUDITED | PLANNED | IN PROGRESS | PARTIAL VERIFICATION (queue resume source/CI; native ROCm continuation pending) |
 | Guru / Continuous Learning | PARTIAL AUDIT | NOT STARTED | NOT STARTED | NOT STARTED | NOT STARTED |
 | Mobile API | PARTIAL AUDIT | NOT STARTED | NOT STARTED | NOT STARTED | NOT STARTED |
 | Flutter Mobile App | NOT STARTED | NOT STARTED | NOT STARTED | NOT STARTED | NOT STARTED |
@@ -939,3 +1027,94 @@ See ADR 0022. Qt canvas controls/overlays and sidecar writing remain pending.
 Gate 2a source/test head `6e3d5192907a83ff93de79f8ea3dfa163b1be70f` passed Dataset Integrity 48688655794
 (78 tests) and Project Memory Integrity 48688655817. Native Qt editor
 integration remains pending.
+
+
+## 2026-12-10 — Dense contour canvas and sidecar save (Gate 2b)
+
+PR #6 adds opt-in dense editing controls to Annotation Studio. Dense paths
+are separate from original BorderAnnotation quads, render in canvas and
+magnifier only when dense mode is active, and use the tested path operations
+for insert/move/remove. Explicit face metadata and atomic, content-hash-
+versioned immutable `dual_contour_v1` sidecars are included. No review
+receipt, Dataset Studio importer, mask converter or Phoenix route exists
+yet. Annotation Integrity run 48689740416 passed (129 tests); native Qt
+operator acceptance pending. See ADR 0023.
+
+ 
+## 2026-12-11 — PR #6 current implementation and Phoenix recovery gate
+
+Current branch: `feature/annotation-dense-contour-canvas`; PR #6 remains
+open/draft. Reviewed head: `36f6851e60864e36300fa521d65e8ef98012fcbc`.
+All five required CI families passed on that head: Annotation Integrity,
+Dataset Integrity, Phoenix Dataset Handoff, Phoenix Foundation and Project
+Memory Integrity (run IDs recorded in SESSION_START.md and HANDOFF.md).
+
+### Dataset Studio / dual-contour path — SOURCE IMPLEMENTED, NATIVE CORPUS ACCEPTANCE PENDING
+
+- Labels import prepares immutable `dual_contour_v1` sidecars from matching
+  proposal/image pairs; it preserves the four source vertices and provenance.
+- Native-resolution outer/graphic preview masks are generated only through a
+  separate explicit operation. They are not review receipts or training GT.
+- Verification supports explicit two-contour review with SHA-bound immutable
+  receipts.
+- Export/Analysis produces two reviewed native-resolution masks, COCO polygon
+  instances, provenance and physical-card-grouped train/validation/test split
+  when the strict six-digit identity requirements are met.
+- Dataset Studio has a separate staged Phoenix publication path for a
+  training-ready reviewed export.
+- Real operator-corpus conversion/review/export and complete native Qt
+  acceptance remain pending. Do not infer them from CI or import counts.
+
+### Phoenix dual-contour trainer — SOURCE + NATIVE ROCm TRAINING SLICE VERIFIED
+
+A concrete `DualContourUNetTrainer` is registered under `dual_contour_unet`.
+It uses RGB input and two independent mask outputs; validates dataset
+contract/source hashes/card-group splits; trains on 512px patches from
+native-resolution data; reports per-contour Dice/IoU; and evaluates the
+held-out test split after validation-based model selection. The trainer is
+not the six-channel RGB+normal photometric U-Net.
+
+Native RX 7900 XTX / ROCm 7.2 runs recorded in HANDOFF:
+- BF16, five epochs: held-out mean Dice 0.8897429.
+- Separate FP16 repeat, five epochs: held-out mean Dice 0.9295736.
+These are separate non-controlled runs, not a precision comparison or
+population-level quality claim. Operator visually inspected the new Monitor
+and Results workspace; Analytics chart population still needs focused
+native confirmation.
+
+### Phoenix queue/observability — SOURCE IMPLEMENTED; BROADER LIFECYCLE ACCEPTANCE PARTIAL
+
+Current source includes saved/approved per-job settings, exact trainer
+dispatch, isolated worker, UUID-backed run identity, run manifests and
+results viewer, batch/loss/throughput/progress/phase reporting, approximate
+training ETA, AMD telemetry sampling and per-run telemetry history.
+Queue owns scheduling/lifecycle; trainer owns detailed execution and logs.
+Sequential unattended operation, all chart states and latest native GUI
+regressions remain separate acceptance gates.
+
+### Phoenix interrupted checkpoint recovery — PARTIAL IMPLEMENTATION / NOT RESUME-READY
+
+Implemented:
+- Cooperative pause/stop with epoch-boundary semantics.
+- Completed-epoch `interrupted_model.pth` and training history publication.
+- Separate interrupted terminal state and queue startup reconciliation.
+- Skip held-out test evaluation when a run is interrupted.
+- Strict compatibility validation before model/optimizer/scheduler restore;
+  missing checkpoint config is rejected.
+- AST regression tests for validation-before-restore and missing-config
+  rejection.
+
+Not implemented/verified:
+- Queue action to create an independent continuation from an interrupted run.
+- Safe carry-forward of the original best validation checkpoint.
+- Recovery parent/child provenance and checkpoint digest.
+- Full restart/continue end-to-end tests and native ROCm resume acceptance.
+
+See ADR 0027. Do not conflate fresh "Create New Training Run" with resume.
+
+### Evidence boundary
+
+CI at head `36f6851`: all five required workflow families passed. This
+does not prove native Qt, real corpus processing, native checkpoint resume,
+or model quality thresholds. Keep those states distinct in the subsystem
+matrix below.

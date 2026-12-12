@@ -1,9 +1,25 @@
 # TruScore Project Memory — Document Index and Authority Map
 
-Reviewed: 2026-12-10 (25-image Dataset Studio Verification GUI acceptance; dense contour Gate 1 underway)
+Reviewed: 2026-12-11 operator-scope clarification; PR #6 branch snapshot `dc963cc`; first full-corpus target clarified
 Repository: trulydifficult/TruScoreGradingSystem
-Active development branch: feature/annotation-dense-contour-editor (stacked on dense contour contract PR #4 and operator-accepted Dataset Studio Verification PR #3)
+Active development branch: feature/annotation-dense-contour-canvas (stacked on PR #5, PR #4 and operator-accepted Dataset Studio Verification PR #3)
 Protocol: decisions/0010-authoritative-memory-and-session-recovery.md
+
+## Current active checkpoint (2026-12-12)
+
+PR #6 remains open/draft on `feature/annotation-dense-contour-canvas`; reviewed source head `dc963cc`. All five required CI workflow families pass at this head. Queue-driven checkpoint continuation for the dedicated RGB dual-contour trainer is now source-implemented under [ADR 0027](decisions/0027-phoenix-interrupted-run-recovery.md). The next gate is native ROCm interruption → application restart → queue continuation and parent/child artifact verification. Real-corpus Qt acceptance and 24-station quality benchmarking remain separate. Read [SESSION_START.md](SESSION_START.md) for exact state and next steps.
+
+## Current operator-confirmed delivery scope (2026-12-11)
+
+ADR 0028 records the current model strategy: first train the existing
+high-resolution RGB `dual_contour_unet` on the operator's 524-card,
+front-only target corpus; use it as a foundation and later as an Annotation
+Studio initial-border proposal source. This does not assert the corpus is
+already reviewed or training-ready. The 24-station measurement model is a
+separate component (5/5/7/7 stations). Detectron2/PointRend remains a future
+candidate for evidence-based comparison, not a current blocker. Guru is a
+multi-model orchestration layer. The immediate objective is first full-corpus
+training, not architecture expansion. See SESSION_START.md and ADR 0028.
 
 ## One active entrypoint
 
@@ -143,6 +159,22 @@ the conflict instead of merging claims silently.
   detail preview; unavailable masks are explicitly not generated. Native GUI
   appearance and 25/25 source-pair verification were operator-accepted.
 
+- [0023 — Dense contour canvas and sidecar save](decisions/0023-dense-contour-canvas-and-sidecar-save.md):
+  opt-in insert/move/remove canvas modes, immutable sidecars, redraw/insertion
+  correction and SHA-bound preflight for complete dense-contour review receipts.
+  CI and native Qt retest pending.
+- [0024 — Reviewed dual-contour mask dataset export](decisions/0024-reviewed-dual-contour-mask-dataset-export.md):
+  validated review receipts gate two native-resolution binary masks and true
+  COCO polygon instances; batch export is immutable and used by Export/Analysis.
+- [0025 — Dataset Studio quad preparation and verification review](decisions/0025-dataset-studio-quad-preparation-and-verification.md):
+  Labels converts matching quads to immutable dense sidecars; Verification
+  displays them and creates explicit SHA-bound review receipts. Four source
+  vertices are preserved exactly; irregular edges still require refinement.
+- [0026 — Explicit dual-contour preparation and mask previews](decisions/0026-explicit-dual-contour-preparation-and-mask-previews.md):
+  conversion and mask generation are two separately confirmed Labels actions;
+  saved preview masks are visible in Verification before human review and do
+  not create receipts or training-ready data. ADR 0026 supersedes ADR 0025's
+  automatic preparation and export-only mask-preview workflow.
 - [0022 — Safe dense contour editing primitives](decisions/0022-safe-dense-contour-editing-primitives.md):
   Qt-independent insertion/movement/removal operations preserve semantic
   corners and side arcs; canvas integration remains pending.
@@ -217,3 +249,32 @@ card edges, and actual trained-model performance are separate claims.
 - [ADR 0018 — Modular Studio/plugin review ownership](decisions/0018-studio-plugin-review-ownership.md):
   single shared review action with optional plugin capability, source-bound
   attestation (not mask ground truth), CI verification and GUI gate.
+
+
+## Current 2026-12-11 owner-document synchronization
+
+The current PR #6 state is recorded in:
+- [SESSION_START.md](SESSION_START.md) — single active objective and evidence boundary.
+- [CURRENT_STATE.md](CURRENT_STATE.md) — observed Dataset Studio/Phoenix implementation.
+- [REFACTOR_STATUS.md](REFACTOR_STATUS.md) — current implementation and verification gates.
+- [HANDOFF.md](HANDOFF.md) — append-only native run, UI and recovery chronology.
+- [PHOENIX_TRAINER_AUDIT.md](PHOENIX_TRAINER_AUDIT.md) — current Phoenix source/runtime audit.
+- [MODEL_CAPABILITY_MATRIX.md](MODEL_CAPABILITY_MATRIX.md) — correction to the earlier dual-contour preview-only status.
+- [ANNOTATION_INTEGRITY_AUDIT.md](ANNOTATION_INTEGRITY_AUDIT.md) and
+  [DATASET_TO_PHOENIX_HANDOFF_AUDIT.md](DATASET_TO_PHOENIX_HANDOFF_AUDIT.md) —
+  dated addenda superseding earlier blockers where current PR #6 source has advanced.
+
+[ADR 0027](decisions/0027-phoenix-interrupted-run-recovery.md) defines the
+accepted recovery invariants and explicit verification gates. Historical
+October audits and v1 architecture documents remain historical/target
+references; their old implementation-status statements are not current
+status when superseded by newer dated addenda.
+
+
+## Current Phoenix recovery checkpoint
+
+The queue-owned continuation action, immutable staging, checkpoint schema v2,
+DataLoader generator restoration, best-checkpoint carry-forward and run
+lineage are implemented in source with regression tests. Native ROCm recovery
+is not yet accepted. Old checkpoint schemas are rejected. The current next
+step is the native interruption/restart/continuation sequence in SESSION_START.

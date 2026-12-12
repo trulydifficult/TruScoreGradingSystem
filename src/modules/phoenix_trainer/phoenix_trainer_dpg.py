@@ -162,20 +162,19 @@ class PhoenixTrainer:
             self.create_preflight_banner()
             dpg.add_separator()
             
-            # Main layout - 2 panels with glassmorphic styling (queue removed - using standalone queue app)
-            with dpg.group(horizontal=True):
-                
-                # LEFT PANEL: Active Training (expanded) with glass border
-                with dpg.child_window(width=700, height=-1, border=True):
-                    self.create_training_panel()
-                
-                dpg.add_spacer(width=8)
-                
-                # RIGHT PANEL: Advanced Training Configuration with glass border
-                with dpg.child_window(width=-1, height=-1, border=True):
+            if self.auto_start:
+                with dpg.group(show=False):
                     self.create_advanced_config_panel()
                     self.create_presets_panel()
-        
+                self.create_training_panel()
+            else:
+                with dpg.group(horizontal=True):
+                    with dpg.child_window(width=700, height=-1, border=True):
+                        self.create_training_panel()
+                    with dpg.child_window(width=-1, height=-1, border=True):
+                        self.create_advanced_config_panel()
+                        self.create_presets_panel()
+
         # Load dataset from queue if provided
         if self.dataset_from_queue:
             self.load_dataset_from_queue(self.dataset_from_queue)
@@ -206,64 +205,121 @@ class PhoenixTrainer:
         dpg.add_text("Active Training", color=self.theme_colors['accent'])
         dpg.add_separator()
         
-        # Current job info with premium styling
-        with dpg.group():
-            dpg.add_text("Current Job:", color=self.theme_colors['text_dim'])
-            dpg.add_text("No active training", tag="current_job", color=self.theme_colors['warning'])
-            dpg.add_spacer(height=4)
-            dpg.add_text("Model Type:", color=self.theme_colors['text_dim'])
-            dpg.add_text("N/A", tag="model_type", color=self.theme_colors['text'])
+        with dpg.tab_bar(tag="trainer_tabs"):
+            with dpg.tab(label="Overview", tag="overview_tab"):
+                # Current job info with premium styling
+                with dpg.group():
+                    dpg.add_text("Current Job:", color=self.theme_colors['text_dim'])
+                    dpg.add_text("No active training", tag="current_job", color=self.theme_colors['warning'])
+                    dpg.add_spacer(height=4)
+                    dpg.add_text("Model Type:", color=self.theme_colors['text_dim'])
+                    dpg.add_text("N/A", tag="model_type", color=self.theme_colors['text'])
         
-        dpg.add_separator()
+                dpg.add_separator()
         
-        # Dataset controls with enhanced button styling
-        dpg.add_text("Dataset:", color=self.theme_colors['text_dim'])
-        with dpg.group(horizontal=True):
-            dpg.add_button(label="Load Dataset", callback=self.open_dataset_browser, width=200, height=32)
+                # Dataset controls with enhanced button styling
+                dpg.add_text("Dataset:", color=self.theme_colors['text_dim'])
+                dpg.add_text("Waiting for dataset", tag="dataset_summary")
+                with dpg.group(horizontal=True):
+                    dpg.add_button(label="Load Dataset", callback=self.open_dataset_browser, width=200, height=32, show=not self.auto_start)
         
-        dpg.add_separator()
+                dpg.add_separator()
         
-        # Training controls
-        dpg.add_text("Training:", color=self.theme_colors['text_dim'])
-        with dpg.group(horizontal=True):
-            dpg.add_button(label="Start Training", tag="start_btn", callback=self.start_training, width=140, height=32)
-            dpg.add_button(label="Pause", tag="pause_btn", enabled=False, width=100, height=32)
-            dpg.add_button(label="Stop", tag="stop_btn", enabled=False, width=100, height=32)
+                # Training controls
+                dpg.add_text("Training:", color=self.theme_colors['text_dim'])
+                with dpg.group(horizontal=True):
+                    dpg.add_button(label="Start Training", tag="start_btn", callback=self.start_training, width=140, height=32, show=not self.auto_start)
+                    dpg.add_button(label="Pause", tag="pause_btn", callback=self._toggle_training_pause, enabled=False, width=100, height=32)
+                    dpg.add_button(label="Stop", tag="stop_btn", callback=self._request_training_stop, enabled=False, width=100, height=32)
         
-        dpg.add_separator()
+                dpg.add_separator()
         
-        # Progress with enhanced styling
-        dpg.add_text("Progress:", color=self.theme_colors['text_dim'])
-        dpg.add_progress_bar(tag="epoch_progress", default_value=0.0, width=-1, height=24)
-        dpg.add_text("Epoch 0/0", tag="epoch_text", color=self.theme_colors['text'])
+                dpg.add_text("Controls available during supported training epochs", tag="control_status")
+                # Progress with enhanced styling
+                dpg.add_text("Progress:", color=self.theme_colors['text_dim'])
+                dpg.add_text("Preparing training", tag="training_phase", color=self.theme_colors["accent"])
+                dpg.add_progress_bar(tag="epoch_progress", default_value=0.0, width=-1, height=24)
+                dpg.add_text("Epoch 0/0", tag="epoch_text", color=self.theme_colors['text'])
+                dpg.add_progress_bar(tag="batch_progress", default_value=0.0, width=-1)
+                dpg.add_text("Waiting for batches", tag="batch_text", wrap=620)
+                dpg.add_text("Live loss / throughput: N/A", tag="batch_metrics", wrap=620)
+                dpg.add_text("Elapsed: -- | Estimated remaining: --", tag="training_eta", wrap=620)
         
-        dpg.add_separator()
+                dpg.add_separator()
         
-        # Real-time metrics header
-        dpg.add_text("Training Metrics:", color=self.theme_colors['accent'])
+            with dpg.tab(label="Training Analytics"):
+                # Real-time metrics header
+                dpg.add_text("Training Metrics:", color=self.theme_colors['accent'])
         
-        with dpg.child_window(height=300, border=True):
-            dpg.add_text("Loss: N/A", tag="loss_text", color=self.theme_colors['text'])
-            dpg.add_text("Learning Rate: N/A", tag="lr_text", color=self.theme_colors['text'])
-            dpg.add_text("mAP (if detection): N/A", tag="map_text", color=self.theme_colors['text'])
-            dpg.add_text("Accuracy (if classification): N/A", tag="acc_text", color=self.theme_colors['text'])
+                dpg.add_text("Loss: N/A", tag="loss_text", color=self.theme_colors['text'])
+                dpg.add_text("Learning Rate: N/A", tag="lr_text", color=self.theme_colors['text'])
+                dpg.add_text("mAP (if detection): N/A", tag="map_text", show=not self.auto_start, color=self.theme_colors['text'])
+                dpg.add_text("Accuracy (if classification): N/A", tag="acc_text", show=not self.auto_start, color=self.theme_colors['text'])
+                dpg.add_text("Dual-contour metrics: waiting", tag="contour_metrics", wrap=620)
+                dpg.add_text("Run state: waiting", tag="run_state")
+                dpg.add_text("Best validation Dice: -- | Epoch duration: --", tag="analytics_summary")
             
-            # Loss plot placeholder
-            dpg.add_separator()
-            dpg.add_text("Loss Curve:", color=self.theme_colors['text_dim'])
-            with dpg.plot(label="Training Loss", height=200, width=-1):
-                dpg.add_plot_legend()
-                dpg.add_plot_axis(dpg.mvXAxis, label="Iteration", tag="loss_x_axis")
-                dpg.add_plot_axis(dpg.mvYAxis, label="Loss", tag="loss_y_axis")
-                dpg.add_line_series([], [], label="Train Loss", parent="loss_y_axis", tag="loss_series")
+                # Loss plot placeholder
+                dpg.add_separator()
+                dpg.add_text("Loss Curve:", color=self.theme_colors['text_dim'])
+                with dpg.plot(label="Training Loss", height=200, width=-1):
+                    dpg.add_plot_legend()
+                    dpg.add_plot_axis(dpg.mvXAxis, label="Epoch", tag="loss_x_axis")
+                    dpg.add_plot_axis(dpg.mvYAxis, label="Loss", tag="loss_y_axis")
+                    dpg.add_line_series([], [], label="Train Loss", parent="loss_y_axis", tag="loss_series")
+                    dpg.add_line_series([], [], label="Validation Loss", parent="loss_y_axis", tag="val_loss_series")
+                for metric in ("dice", "iou"):
+                    with dpg.plot(label="Validation " + metric.upper(), height=180, width=-1):
+                        dpg.add_plot_legend()
+                        dpg.add_plot_axis(dpg.mvXAxis, label="Epoch", tag=metric + "_x_axis")
+                        dpg.add_plot_axis(dpg.mvYAxis, label=metric.upper(), tag=metric + "_y_axis")
+                        dpg.set_axis_limits(metric + "_y_axis", 0, 1)
+                        for contour in ("outer", "graphic", "mean"):
+                            dpg.add_line_series([], [], label=contour.title(), parent=metric + "_y_axis", tag=contour + "_" + metric + "_series")
+
         
-        dpg.add_separator()
-        
-        # Training log with premium styling
-        dpg.add_text("Training Log:", color=self.theme_colors['accent'])
-        with dpg.child_window(tag="training_log", height=-1, border=True):
-            dpg.add_text("Waiting to start training...", tag="log_initial", color=self.theme_colors['text_dim'])
+            with dpg.tab(label="Hardware Monitor"):
+                dpg.add_text("AMD GPU Telemetry", color=self.theme_colors["accent"])
+                dpg.add_text("GPU utilization", color=self.theme_colors["text_dim"])
+                dpg.add_progress_bar(tag="gpu_util_bar", width=-1, height=32, overlay="Waiting")
+                dpg.add_text("VRAM allocation", color=self.theme_colors["text_dim"])
+                dpg.add_progress_bar(tag="gpu_vram_bar", width=-1, height=32, overlay="Waiting")
+                dpg.add_spacer(height=12)
+                with dpg.table(header_row=False, borders_innerV=True, borders_innerH=True, policy=dpg.mvTable_SizingStretchSame):
+                    for _ in range(3):
+                        dpg.add_table_column()
+                    for sensors in ((("Clock", "clock"), ("Board power", "power"), ("Fan speed", "fan")), (("Edge temperature", "edge"), ("Junction temperature", "junction"), ("Memory temperature", "memory"))):
+                        with dpg.table_row():
+                            for label, key in sensors:
+                                with dpg.group():
+                                    dpg.add_text(label, color=self.theme_colors["text_dim"])
+                                    dpg.add_text("N/A", tag="sensor_" + key, color=self.theme_colors["accent"])
+                                    dpg.add_spacer(height=10)
+                dpg.add_text("Waiting for hardware sample", tag="amd_telemetry_text", wrap=620)
+                dpg.add_separator()
+                with dpg.plot(label="GPU and VRAM utilization history", height=-1, width=-1):
+                    dpg.add_plot_legend()
+                    dpg.add_plot_axis(dpg.mvXAxis, label="Seconds since monitor start", tag="hardware_x")
+                    dpg.add_plot_axis(dpg.mvYAxis, label="Utilization (%)", tag="hardware_y")
+                    dpg.set_axis_limits("hardware_y", 0, 100)
+                    dpg.add_line_series([], [], label="GPU", parent="hardware_y", tag="hardware_gpu_series")
+                    dpg.add_line_series([], [], label="VRAM", parent="hardware_y", tag="hardware_vram_series")
+
+            with dpg.tab(label="Training Console"):
+                # Training log with premium styling
+                dpg.add_text("Training Log:", color=self.theme_colors['accent'])
+                with dpg.child_window(tag="training_log", height=-1, border=True):
+                    dpg.add_text("Waiting to start training...", tag="log_initial", color=self.theme_colors['text_dim'])
     
+            if self.auto_start:
+                with dpg.tab(label="Resolved Configuration"):
+                    dpg.add_text("Immutable run configuration (read only)")
+                    dpg.add_input_text(tag="resolved_run_config", multiline=True, readonly=True, width=-1, height=-1)
+
+            with dpg.tab(label="Results & Artifacts", tag="results_tab"):
+                dpg.add_text("Waiting for training completion", tag="results_status")
+                dpg.add_input_text(tag="results_report", multiline=True, readonly=True, width=-1, height=440)
+
     def create_presets_panel(self):
         """Preset profiles for rapid configuration (non-destructive)."""
         dpg.add_separator()
@@ -761,6 +817,40 @@ class PhoenixTrainer:
         if not image_files:
             raise ValueError(f"No training images were found under {dataset_path}")
 
+        if dataset_config.get("dataset_type") == "dual_contour_segmentation":
+            if (
+                dataset_config.get("model_type") != "Dual-Contour U-Net"
+                or dataset_config.get("model_key") != "dual_contour_unet"
+            ):
+                raise ValueError(
+                    "Dual-contour datasets require the exact registered Dual-Contour U-Net model key."
+                )
+            contract_path = dataset_path / "dataset_contract.json"
+            split_path = dataset_path / "split_manifest.json"
+            if not contract_path.is_file() or not split_path.is_file():
+                raise ValueError(
+                    "Dual-contour queue entries require dataset_contract.json and split_manifest.json."
+                )
+            with contract_path.open("r", encoding="utf-8") as stream:
+                contract = json.load(stream)
+            with split_path.open("r", encoding="utf-8") as stream:
+                split = json.load(stream)
+            if (
+                contract.get("schema") != "truscore_dataset_contract_v1"
+                or contract.get("dataset_type") != "dual_contour_segmentation"
+                or contract.get("training_ready") is not True
+                or contract.get("input", {}).get("channels") != 3
+                or contract.get("targets", {}).get("channels") != 2
+                or split.get("schema") != "truscore_physical_card_split_v1"
+            ):
+                raise ValueError("Dual-contour dataset contract or grouped split is invalid.")
+            split_sections = split.get("splits", {})
+            if any(
+                not split_sections.get(name, {}).get("image_ids")
+                for name in ("train", "validation", "test")
+            ):
+                raise ValueError("Dual-contour train, validation and test splits must be nonempty.")
+
         return len(image_files)
 
     def load_dataset_from_queue(self, dataset_path: str):
@@ -966,19 +1056,11 @@ class PhoenixTrainer:
             self.log_message("Training already in progress!", "WARNING")
             return False
 
-        requested_gpu = "GPU" in dpg.get_value("device")
         if not self.system_checks.get("base_ready", False):
             self.log_message(
                 "Base system pre-flight failed. Check disk/directories.", "ERROR"
             )
             return False
-        if requested_gpu and not self.system_checks.get("gpu", {}).get("available", False):
-            error = self.system_checks.get("gpu", {}).get(
-                "error", "GPU backend is not ready"
-            )
-            self.log_message(f"GPU training blocked: {error}", "ERROR")
-            return False
-
         job = {
             "name": self.loaded_dataset["name"],
             "path": self.loaded_dataset["path"],
@@ -996,6 +1078,11 @@ class PhoenixTrainer:
         # Snapshot all DPG configuration on the UI thread before the training
         # worker starts. The worker should not read controls to build its config.
         job["config"] = self.get_training_config(job, Path(job["path"]))
+        try:
+            self._assert_precision_supported(job["config"])
+        except ValueError as exc:
+            self.log_message(str(exc), "ERROR")
+            return False
 
         self.log_message(
             f"Starting training: {job['name']} | priority={job['priority']} "
@@ -1006,6 +1093,8 @@ class PhoenixTrainer:
         self.current_job = job
         self.is_training = True
         self._last_metrics = {}
+        self._queue_ui_value("resolved_run_config", json.dumps(job["config"], indent=2, default=str))
+        self._queue_ui_value("run_state", "Run state: starting")
 
         training_thread = threading.Thread(
             target=self._train_job,
@@ -1015,6 +1104,42 @@ class PhoenixTrainer:
         )
         training_thread.start()
         return True
+    def _toggle_training_pause(self):
+        trainer = getattr(self, "_controllable_trainer", None)
+        if trainer is None or not trainer.is_training:
+            return
+        if trainer.is_paused:
+            trainer.resume()
+            dpg.configure_item("pause_btn", label="Pause")
+            dpg.set_value("control_status", "Resume requested")
+        else:
+            trainer.pause()
+            dpg.configure_item("pause_btn", label="Resume")
+            dpg.set_value("control_status", "Pause requested; finishing current epoch")
+
+    def _request_training_stop(self):
+        trainer = getattr(self, "_controllable_trainer", None)
+        if trainer is None or not trainer.is_training:
+            return
+        trainer.stop()
+        dpg.configure_item("pause_btn", enabled=False)
+        dpg.configure_item("stop_btn", enabled=False)
+        dpg.set_value("control_status", "Stop requested; preserving completed epoch")
+
+    def _assert_precision_supported(self, config):
+        """Validate resolved settings, not the hidden standalone UI defaults."""
+        from modules.phoenix_trainer.training_runtime import normalize_precision_mode
+        precision = normalize_precision_mode(config)
+        device = str(config.get("device", "cpu"))
+        if device == "cpu":
+            if precision != "fp32":
+                raise ValueError("CPU training requires FP32")
+            return
+        gpu = self.system_checks.get("gpu", {})
+        if not gpu.get("available") or not gpu.get(precision + "_compute"):
+            reason = gpu.get("precision_errors", {}).get(precision) or gpu.get("error") or "capability not verified"
+            raise ValueError(f"GPU training blocked: {precision.upper()} — {reason}")
+
     def _train_job(self, job: dict):
         """Execute one Phoenix training job with persistent provenance."""
         dataset_path = Path(job["path"])
@@ -1025,6 +1150,7 @@ class PhoenixTrainer:
             self._assert_trainable_queue_entry(
                 dataset_path, job.get("dataset_config", {})
             )
+            self._assert_precision_supported(job["config"])
             self.write_training_status(job, "started", 0.0)
 
             if dataset_path.parent == self.pending_dir:
@@ -1035,20 +1161,46 @@ class PhoenixTrainer:
                 job["config"]["dataset_path"] = str(active_path)
                 dataset_path = active_path
 
+            recovery = None
+            lineage = None
+            recovery_request_path = dataset_path / "recovery_request.json"
+            if recovery_request_path.is_file():
+                from modules.phoenix_trainer.resume_run import (
+                    copy_parent_best_checkpoints,
+                    validate_resume_request,
+                )
+                recovery = validate_resume_request(dataset_path)
+                lineage = recovery["lineage"]
+
             output_root = Path(job["config"]["output_dir"]).expanduser()
             if not output_root.is_absolute():
                 output_root = self.project_root / output_root
 
+            from modules.phoenix_trainer.training_runtime import CHECKPOINT_SCHEMA_VERSION
             recorder = RunRecorder(
                 output_root=output_root,
                 dataset_name=job["name"],
                 dataset_path=dataset_path,
                 resolved_config=job["config"],
                 dataset_config=job.get("dataset_config", {}),
+                lineage=lineage,
+                checkpoint_schema_version=(
+                    CHECKPOINT_SCHEMA_VERSION
+                    if job["config"].get("model_key") == "dual_contour_unet"
+                    else None
+                ),
             )
+            if recovery is not None:
+                copy_parent_best_checkpoints(recovery, recorder.run_dir)
+                recorder.log(
+                    f"CONTINUATION OF {lineage['parent_run_id']} | "
+                    f"checkpoint_sha256={lineage['checkpoint_sha256']}"
+                )
             self._active_run_recorder = recorder
             recorder.write_dataset_reference(dataset_path)
             job["config"] = dict(recorder.resolved_config)
+            self._queue_ui_value("resolved_run_config", json.dumps(job["config"], indent=2, default=str))
+            self._queue_ui_value("run_state", "Run state: training")
 
             cli_info(logger, "Phoenix | Run ID: %s", recorder.run_id)
             cli_info(logger, "Phoenix | Run log: %s", recorder.log_path)
@@ -1080,17 +1232,27 @@ class PhoenixTrainer:
 
             self._queue_ui_value("current_job", job["name"])
             self._queue_ui_value("model_type", job["model_type"])
+            self._queue_ui_value("dataset_summary", f"{job['name']} | {job['config'].get('image_size', 'N/A')} px patches | {job['config'].get('precision', 'N/A')}")
 
             self.log_message("Initializing trainer...", "INFO")
             trainer = self.create_trainer(job["model_type"], job["config"])
 
             model_config_written = False
+            metric_history = []
+            completed_epoch = 0
 
             def trainer_log_callback(message, level):
                 self.log_message(message, level)
 
             def epoch_start_callback(epoch):
                 nonlocal model_config_written
+                if job["config"].get("model_key") == "dual_contour_unet" and trainer.is_training:
+                    self._controllable_trainer = trainer
+                    self._ui_events.put(("controls", True))
+                self._queue_ui_value("epoch_text", f"Epoch {epoch + 1}/{job['config']['epochs']}")
+                self._queue_ui_value("batch_progress", 0.0)
+                self._queue_ui_value("batch_text", "Starting epoch...")
+                self._queue_ui_value("batch_metrics", "Waiting for first batch of epoch")
                 if not model_config_written:
                     recorder.write_model_config(trainer)
                     model_config_written = True
@@ -1100,6 +1262,18 @@ class PhoenixTrainer:
             def metrics_callback(metrics):
                 metrics = dict(metrics or {})
                 self._last_metrics = metrics
+                metric_history.append((getattr(trainer, "current_epoch", 0) + 1, metrics))
+                series = [("train_loss", "loss_series"), ("val_loss", "val_loss_series")]
+                series.extend((key, key + "_series") for key in ("outer_dice", "graphic_dice", "mean_dice", "outer_iou", "graphic_iou", "mean_iou"))
+                for key, tag in series:
+                    points = [(e, m[key]) for e, m in metric_history if key in m]
+                    if points:
+                        self._queue_ui_value(tag, [[p[0] for p in points], [p[1] for p in points]])
+                self._queue_ui_value("contour_metrics", " | ".join(f"{key}: {float(metrics[key]):.4f}" for key in ("outer_dice", "graphic_dice", "mean_dice", "outer_iou", "graphic_iou", "mean_iou") if key in metrics))
+                dice_points = [(e, m["mean_dice"]) for e, m in metric_history if "mean_dice" in m]
+                if dice_points:
+                    best_epoch, best_dice = max(dice_points, key=lambda point: point[1])
+                    self._queue_ui_value("analytics_summary", f"Best validation Dice: {best_dice:.4f} (epoch {best_epoch}) | Epoch duration: {metrics.get('epoch_time', 0):.1f} s")
                 recorder.record_metrics(
                     metrics,
                     epoch=getattr(trainer, "current_epoch", 0) + 1,
@@ -1134,6 +1308,8 @@ class PhoenixTrainer:
                     )
 
             def progress_callback(epoch, total_epochs, progress):
+                nonlocal completed_epoch
+                completed_epoch = epoch
                 if not self.is_training:
                     return
 
@@ -1154,6 +1330,22 @@ class PhoenixTrainer:
                 )
                 self._export_low_confidence(job, epoch, self._last_metrics)
 
+            import time
+            training_started = time.monotonic()
+
+            def live_batch_callback(epoch, batch, total, loss, mean_loss, throughput):
+                epochs = max(1, int(job["config"]["epochs"]))
+                fraction = min(1.0, ((epoch - 1) + batch / max(total, 1)) / epochs)
+                elapsed = time.monotonic() - training_started
+                remaining = elapsed * (1 - fraction) / fraction if fraction > 0 else 0
+                self._queue_ui_value("epoch_progress", fraction)
+                self._queue_ui_value("training_eta", f"Elapsed: {elapsed / 60:.1f} min | Estimated remaining: {remaining / 60:.1f} min (training estimate)")
+                self._queue_ui_value("batch_progress", batch / max(total, 1))
+                self._queue_ui_value("batch_text", f"Epoch {epoch}/{job['config']['epochs']} | Batch {batch}/{total}")
+                self._queue_ui_value("batch_metrics", f"Batch loss: {loss:.5f} | Running loss: {mean_loss:.5f} | {throughput:.1f} patches/s")
+
+            trainer.live_phase_callback = lambda phase: self._queue_ui_value("training_phase", phase)
+            trainer.live_batch_callback = live_batch_callback
             trainer.register_callback("on_log_message", trainer_log_callback)
             trainer.register_callback("on_epoch_start", epoch_start_callback)
             trainer.register_callback("on_metrics_update", metrics_callback)
@@ -1162,11 +1354,41 @@ class PhoenixTrainer:
             self.log_message(
                 f"Starting {job['model_type']} training...", "SUCCESS"
             )
-            trainer.train()
+            test_metrics = trainer.train()
+            self._controllable_trainer = None
+            self._ui_events.put(("controls", False))
+            self._queue_ui_value("training_phase", "Finalizing run artifacts")
 
             if not model_config_written:
                 recorder.write_model_config(trainer)
 
+            if getattr(trainer, "training_interrupted", False):
+                self._active_run_recorder = None
+                interrupted_path = self.completed_dir.parent / "interrupted" / dataset_path.name
+                interrupted_path.parent.mkdir(parents=True, exist_ok=True)
+                if interrupted_path.exists():
+                    raise FileExistsError(interrupted_path)
+                recorder.finalize(status="interrupted", final_metrics=self._last_metrics,
+                                  artifacts=recorder.artifact_inventory())
+                recorder.write_dataset_reference(dataset_path)
+                shutil.move(str(dataset_path), str(interrupted_path))
+                job["path"] = str(interrupted_path)
+                job["config"]["dataset_path"] = str(interrupted_path)
+                dataset_path = interrupted_path
+                self.write_training_status(job, "interrupted",
+                    completed_epoch / max(1, int(job["config"]["epochs"])),
+                    completed_epoch, metrics=self._last_metrics)
+                self._queue_ui_value("training_phase", "Interrupted")
+                self._queue_ui_value("run_state", "Run state: interrupted")
+                self._queue_ui_value("results_status", "Training interrupted; artifacts preserved")
+                job["status"] = "Interrupted"
+                if job in self.training_queue:
+                    self.training_queue.remove(job)
+                    self._ui_events.put(("refresh_queue",))
+                return
+
+            completed_epoch = max(completed_epoch, getattr(trainer, "current_epoch", -1) + 1)
+            self._queue_ui_value("run_state", f"Run state: completed at epoch {completed_epoch}")
             self.log_message(f"Training completed: {job['name']}", "SUCCESS")
             recorder.finalize(
                 status="completed",
@@ -1186,17 +1408,32 @@ class PhoenixTrainer:
                 job,
                 "completed",
                 1.0,
-                job["config"]["epochs"],
+                completed_epoch,
                 metrics=self._last_metrics,
             )
             self.write_blockchain_export(job, completed_path, self._last_metrics)
 
+            test_path = recorder.run_dir / "test_metrics.json"
+            try:
+                held_out = json.loads(test_path.read_text()) if test_path.is_file() else None
+            except (OSError, ValueError):
+                held_out = None
+            report = {"run_directory": str(recorder.run_dir), "completed_epochs": completed_epoch, "final_epoch_metrics": self._last_metrics, "held_out_test_metrics": held_out, "artifacts": recorder.artifact_inventory()}
+            self._queue_ui_value("results_status", "Training completed")
+            self._queue_ui_value("results_report", json.dumps(report, indent=2, default=str))
+            self._queue_ui_value("trainer_tabs", "results_tab")
+            self._queue_ui_value("training_phase", "Completed")
             job["status"] = "Completed"
             if job in self.training_queue:
                 self.training_queue.remove(job)
                 self._ui_events.put(("refresh_queue",))
 
         except Exception as exc:
+            self._queue_ui_value("training_phase", "Failed")
+            self._queue_ui_value("run_state", "Run state: failed")
+            self._queue_ui_value("results_status", "Training failed")
+            self._queue_ui_value("results_report", str(exc))
+            self._queue_ui_value("trainer_tabs", "results_tab")
             logger.exception("Training failed")
             self.log_message(f"Training failed: {exc}", "ERROR")
 
@@ -1246,15 +1483,28 @@ class PhoenixTrainer:
             job["status"] = "Failed"
             if job in self.training_queue:
                 self.training_queue.remove(job)
-                self.update_queue_display()
+                self._ui_events.put(("refresh_queue",))
 
         finally:
+            self._controllable_trainer = None
+            self._ui_events.put(("controls", False))
             self._active_run_recorder = None
             self.is_training = False
             self.current_job = None
-            self._queue_ui_value("current_job", "No active training")
-            self._queue_ui_value("model_type", "N/A")
+            if not self.auto_start:
+                self._queue_ui_value("current_job", "No active training")
+                self._queue_ui_value("model_type", "N/A")
             if self.auto_exit_after_job:
+                if recorder is not None:
+                    try:
+                        import subprocess
+                        subprocess.Popen(
+                            [sys.executable, str(Path(__file__).with_name("run_results_viewer.py")), str(recorder.run_dir)],
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL, start_new_session=True,
+                        )
+                    except Exception:
+                        logger.exception("Could not open independent results viewer")
                 self._ui_events.put(("stop_app",))
 
     def get_training_config(self, job: dict, dataset_path: Path) -> dict:
@@ -1274,6 +1524,9 @@ class PhoenixTrainer:
             or dataset_config.get("dataset_type", ""),
             "pipeline": job.get("pipeline")
             or dataset_config.get("pipeline", ""),
+            "model_key": dataset_config.get("model_key"),
+            "input_channels": dataset_config.get("input_channels"),
+            "target_channels": dataset_config.get("target_channels"),
             "output_format": dataset_config.get("export_format", ""),
             "output_dir": dpg.get_value("output_dir"),
             "epochs": dpg.get_value("epochs"),
@@ -1349,6 +1602,14 @@ class PhoenixTrainer:
             elif hardware_hint == "cpu":
                 config["device"] = "cpu"
 
+        # Queue-published trainer defaults are explicit and reproducible.
+        # They are merged after UI values; dataset identity/path remain owned by
+        # the active queue worker and cannot be redirected by a saved preset.
+        if saved_training:
+            config.update(saved_training)
+        config["dataset_path"] = str(dataset_path)
+        config["model_type"] = job["model_type"]
+        config["model_key"] = dataset_config.get("model_key")
         return config
 
     def create_trainer(self, model_type: str, config: dict):
@@ -1524,11 +1785,14 @@ class PhoenixTrainer:
         timestamp = datetime.now().strftime("%H:%M:%S")
         log_text = f"[{timestamp}] {message}"
         if dpg.does_item_exist("training_log"):
+            if dpg.does_item_exist("log_initial"):
+                dpg.delete_item("log_initial")
             dpg.add_text(
                 log_text,
                 color=color_map.get(level, self.theme_colors["text"]),
                 parent="training_log",
             )
+            dpg.set_y_scroll("training_log", -1)
 
     def _drain_ui_events(self):
         """Apply worker-originated UI events on the Dear PyGui main thread."""
@@ -1543,6 +1807,19 @@ class PhoenixTrainer:
                 _, tag, value = event
                 if dpg.does_item_exist(tag):
                     dpg.set_value(tag, value)
+                    if tag in ("loss_series", "val_loss_series"):
+                        dpg.fit_axis_data("loss_x_axis")
+                        dpg.fit_axis_data("loss_y_axis")
+                    elif tag.endswith("_dice_series"):
+                        dpg.fit_axis_data("dice_x_axis")
+                    elif tag.endswith("_iou_series"):
+                        dpg.fit_axis_data("iou_x_axis")
+            elif kind == "controls":
+                _, enabled = event
+                for tag in ("pause_btn", "stop_btn"):
+                    dpg.configure_item(tag, enabled=enabled)
+                if not enabled:
+                    dpg.configure_item("pause_btn", label="Pause")
             elif kind == "log":
                 _, message, level = event
                 self._append_log_to_ui(message, level)
@@ -1593,9 +1870,65 @@ class PhoenixTrainer:
             self._append_log_to_ui(message, normalized_level)
         else:
             self._ui_events.put(("log", message, normalized_level))
+    def _sample_amd_hardware(self):
+        """Read driver sensors without touching the training GPU context."""
+        from modules.phoenix_trainer.amd_telemetry import sample_single_amd_gpu
+        try:
+            sample = sample_single_amd_gpu()
+            recorder = getattr(self, "_active_run_recorder", None)
+            if recorder is not None:
+                try:
+                    from datetime import datetime, timezone
+                    record = {"sampled_at": datetime.now(timezone.utc).isoformat(), **sample}
+                    with (recorder.run_dir / "hardware_telemetry.jsonl").open("a", encoding="utf-8") as stream:
+                        stream.write(json.dumps(record, allow_nan=False) + "\n")
+                except Exception:
+                    logger.exception("Could not persist hardware telemetry sample")
+            if not sample["available"]:
+                for tag in ("gpu_util_bar", "gpu_vram_bar"):
+                    dpg.set_value(tag, 0.0)
+                    dpg.configure_item(tag, overlay="Unavailable")
+                for key in ("clock", "power", "fan", "edge", "junction", "memory"):
+                    dpg.set_value("sensor_" + key, "N/A")
+                return sample["reason"]
+            util = sample["gpu_utilization_pct"]
+            used, total = sample["vram_used_bytes"], sample["vram_total_bytes"]
+            dpg.set_value("gpu_util_bar", max(0.0, min(1.0, util / 100)) if util is not None else 0.0)
+            dpg.configure_item("gpu_util_bar", overlay=f"{util:.1f}%" if util is not None else "Unavailable")
+            dpg.set_value("gpu_vram_bar", max(0.0, min(1.0, used / total)) if used is not None and total else 0.0)
+            dpg.configure_item("gpu_vram_bar", overlay=f"{used / 1024**3:.2f} / {total / 1024**3:.2f} GiB" if used is not None and total else "Unavailable")
+            import time
+            from collections import deque
+            if not hasattr(self, "_hardware_history"):
+                self._hardware_history = deque(maxlen=300)
+                self._hardware_start = time.monotonic()
+            self._hardware_history.append((time.monotonic() - self._hardware_start, util, 100 * used / total if used is not None and total else None))
+            for index, tag in ((1, "hardware_gpu_series"), (2, "hardware_vram_series")):
+                points = [(row[0], row[index] if row[index] is not None else float("nan")) for row in self._hardware_history]
+                dpg.set_value(tag, [[p[0] for p in points], [p[1] for p in points]])
+            dpg.fit_axis_data("hardware_x")
+            def fmt(value, unit="", scale=1):
+                return "N/A" if value is None else f"{value / scale:.1f}{unit}"
+            temperatures_by_name = {name.lower(): value for name, value in sample["temperatures_c"].items()}
+            for key, value, unit in (
+                ("clock", sample["gpu_clock_mhz"], " MHz"),
+                ("power", sample["power_w"], " W"),
+                ("fan", sample["fan_rpm"], " RPM"),
+                ("edge", temperatures_by_name.get("edge"), " °C"),
+                ("junction", temperatures_by_name.get("junction"), " °C"),
+                ("memory", temperatures_by_name.get("mem", temperatures_by_name.get("memory")), " °C"),
+            ):
+                dpg.set_value("sensor_" + key, fmt(value, unit))
+            return "Live driver telemetry · sampled every 2 seconds"
+        except Exception:
+            logger.exception("AMD telemetry sample failed")
+            return "Hardware telemetry unavailable"
+
     def run(self):
         """Start the trainer application."""
         self.setup_dpg()
+        import time
+        next_sample = 0.0
 
         while dpg.is_dearpygui_running():
             callback_jobs = dpg.get_callback_queue()
@@ -1603,6 +1936,11 @@ class PhoenixTrainer:
                 dpg.run_callbacks(callback_jobs)
 
             self._drain_ui_events()
+            now = time.monotonic()
+            if now >= next_sample:
+                next_sample = now + 2.0
+                if dpg.does_item_exist("amd_telemetry_text"):
+                    dpg.set_value("amd_telemetry_text", self._sample_amd_hardware())
             dpg.render_dearpygui_frame()
 
         dpg.destroy_context()

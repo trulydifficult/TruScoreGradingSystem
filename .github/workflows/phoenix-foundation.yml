@@ -33,6 +33,7 @@ jobs:
             src/shared/essentials
             scripts/verify_phoenix_backend.py
             scripts/create_phoenix_vit_smoke_dataset.py
+            scripts/verify_dual_contour_trainer.py
             tests/phoenix
             tests/fixtures/detectron2/coco_20_image_test.zip
             20image/yolo
@@ -66,9 +67,11 @@ jobs:
             src/modules/phoenix_trainer/trainers/base_trainer.py \
             src/modules/phoenix_trainer/trainers/vit_trainer.py \
             src/modules/phoenix_trainer/trainers/unet_trainer.py \
+            src/modules/phoenix_trainer/trainers/dual_contour_unet_trainer.py \
             src/modules/phoenix_trainer/trainers/detectron2_trainer.py \
             scripts/verify_phoenix_backend.py \
-            scripts/create_phoenix_vit_smoke_dataset.py
+            scripts/create_phoenix_vit_smoke_dataset.py \
+            scripts/verify_dual_contour_trainer.py
 
       - name: Run Phoenix foundation unit tests
         env:

@@ -180,3 +180,35 @@ native bbox transforms/2-class train/val split, no pre-publication
 pending folder, unknown model failure, missing-checkpoint failure,
 GPU-not-available failure, and watcher moved event.
 This is source-level evidence, NOT user workstation training.
+
+
+## 2026-12-11 — Current PR #6 dual-contour handoff supersedes older blocker
+
+The 2026-10-16/17 findings above describe the earlier YOLO/Detectron2
+handoff state and remain valid historical evidence for that path. They do
+not describe the later dual-contour route.
+
+Current source at PR #6 head `36f6851e60864e36300fa521d65e8ef98012fcbc`
+contains a separate task-specific path:
+1. Dataset Studio prepares/validates dense sidecars and explicit review.
+2. Reviewed export produces two native-resolution binary masks and two COCO
+   polygon instances per image, plus provenance.
+3. Physical-card grouped split is generated only when strict identity and
+   minimum-card preconditions pass.
+4. A separate staged copy is published to the existing Phoenix pending queue
+   only when `dataset_contract.json` and `split_manifest.json` are valid
+   and the contract is training-ready.
+5. Queue dispatch uses the exact `dual_contour_unet` model key and
+   `DualContourUNetTrainer`, not Detectron2, YOLO11s or the photometric
+   RGB+normal U-Net.
+
+The new route has source/CI coverage and native five-epoch RX 7900 XTX / ROCm
+training evidence recorded in HANDOFF.md. It is therefore no longer accurate
+to describe all contour pipelines as preview-only or the dedicated contour
+trainer/handoff as absent.
+
+Still pending: native Qt acceptance of the complete operator workflow,
+conversion/review/export of the real corpus, and approved model-quality /
+24-station geometry benchmarks. The preview-mask operation is explicitly
+not final reviewed training export. All five required PR #6 CI families
+passed at `36f6851`; this is not a substitute for the pending operator gates.

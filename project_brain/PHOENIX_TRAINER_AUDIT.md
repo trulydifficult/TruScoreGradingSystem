@@ -1,8 +1,8 @@
 # TruScoreGradingSystem — Phoenix Trainer Formal Audit
 
-Last updated: 2026-10-13
+Last updated: 2026-12-12 (dated PR #6 addenda supersede the original audit status)
 
-## Status
+## Status at original audit baseline (2026-10-13)
 
 - Current implementation: AUDITED
 - Relevant historical implementations: AUDITED
@@ -727,3 +727,166 @@ Integrity workflows continued to pass; no native GPU training was
 executed in GitHub CI. Full Qt operator acceptance and actual ROCm
 Ultralytics model training/checkpoint verification remain PENDING.
 There are NO measured YOLO precision/recall or performance numbers.
+
+ 
+## 2026-12-11 — Current PR #6 Phoenix implementation audit
+
+This dated section supersedes the 2026-10-13 status header for the current
+Phoenix code path. Historical audit findings above remain valuable evidence
+about prior implementations and must not be read as today's live status.
+
+Reviewed active PR #6 branch `feature/annotation-dense-contour-canvas`,
+head `36f6851e60864e36300fa521d65e8ef98012fcbc`.
+
+### Current source ownership inspected
+
+- `src/modules/phoenix_trainer/trainers/base_trainer.py`
+- `src/modules/phoenix_trainer/trainers/dual_contour_unet_trainer.py`
+- `src/modules/phoenix_trainer/trainer_registry.py`
+- `src/modules/phoenix_trainer/phoenix_training_queue_standalone.py`
+- `src/modules/phoenix_trainer/phoenix_trainer_dpg.py`
+- `src/shared/dataset_tools/dual_contour_split.py`
+- `src/shared/dataset_tools/dual_contour_mask_export.py`
+- `src/shared/dataset_tools/phoenix_contract.py`
+- `tests/phoenix/test_checkpoint_resume_policy.py`
+
+### Concrete dual-contour route
+
+The registry has a dedicated `DUAL_CONTOUR_UNET` kind and exact
+`dual_contour_segmentation` + `Dual-Contour U-Net` + `dual_contour_unet`
+dispatch. It does not route through the photometric six-channel U-Net or
+generic detection. The trainer requires `dataset_contract.json`,
+`split_manifest.json` and `annotations.json`; validates task/channel
+contract, physical-card split and image provenance; uses RGB inputs and two
+independent mask targets; trains with 512px patches; reports separate
+outer/graphic Dice and IoU; and evaluates the held-out test split after
+validation-based checkpoint selection. Test data is not used for model
+selection. Dataset Studio publishes a staged copy into the existing pending
+queue only after reviewed export and training-readiness validation.
+
+### Current Queue and trainer workspace
+
+The existing queue remains the scheduling/lifecycle owner and dispatches
+the concrete trainer in an isolated worker. Source now includes saved
+per-job settings and explicit approval, run identity/provenance, interrupted
+terminal reconciliation, live phase/batch/loss/throughput/progress/ETA,
+AMD sensor telemetry, per-run `hardware_telemetry.jsonl`, and an independent
+read-only results viewer. Trainer workspace has Overview, Analytics,
+Hardware, Console and Results tabs. This is not a second queue or a
+second training implementation.
+
+Operator workstation evidence recorded in HANDOFF includes actual
+RX 7900 XTX / ROCm 7.2 five-epoch BF16 and FP16 dual-contour training runs.
+BF16 held-out mean Dice was 0.8897429; the separate FP16 run was 0.9295736.
+These non-controlled runs must not be compared as an isolated precision
+experiment. Operator reviewed the Monitor and Results presentation; an
+earlier Analytics graph was empty after three epochs, so chart population
+requires explicit follow-up. No approved boundary/station accuracy target
+or 24-station model acceptance is established by Dice scores.
+
+### Interruption and checkpoint state
+
+The base trainer now has cooperative epoch-boundary pause/stop, saves
+`interrupted_model.pth` and `training_history.json` after a completed
+epoch, and marks interrupted runs distinctly. Queue reconciliation restores
+interrupted terminal jobs after restart. The dual-contour trainer avoids
+held-out test evaluation when interrupted.
+
+Commits `1e14fb8` and `ce17a1e` add strict saved-config compatibility
+checks before model/optimizer/scheduler restoration and AST regression tests
+for validation ordering and rejection of missing config. Checkpoint loading
+uses CPU map-location so CPU RNG snapshots remain CPU tensors before state
+restoration.
+
+**Recovery remains incomplete:** no queue-driven continuation action, no
+best-checkpoint carry-forward into a distinct continuation output, no
+recovery lineage/digest record, and no end-to-end or native ROCm resume test.
+See ADR 0027. The current fresh-run cloning action is not checkpoint resume.
+
+### Latest source CI
+
+At PR #6 head `36f6851`, the five required workflow families passed:
+Annotation Integrity, Dataset Integrity, Phoenix Dataset Handoff, Phoenix
+Foundation and Project Memory Integrity. CI does not replace native GUI,
+real-corpus, or ROCm recovery acceptance.
+
+### Current Phoenix status
+
+- Existing ViT, U-Net, Detectron2 and YOLO11s routes: retain their separate
+  task contracts and prior acceptance evidence; no global trainer support
+  claim.
+- Dedicated RGB dual-contour trainer: source route implemented and native
+  five-epoch ROCm training demonstrated; full real-corpus/model-quality
+  acceptance remains partial.
+- Queue/dashboard/telemetry: implemented source, operator-reviewed visual
+  slices; sequential and complete lifecycle acceptance remains partial.
+- Interrupted checkpoint: interruption persistence and compatibility gate
+  implemented; queue-driven resume remains in progress.
+
+
+## 2026-12-12 — Phoenix checkpoint continuation implementation audit
+
+Reviewed PR #6 source at `dc963cca25f36df194be74d9ecfdb893eabd7290`.
+This addendum supersedes the 2026-12-11 statement that queue-driven resume
+was not implemented. Native ROCm acceptance is still pending.
+
+### New ownership boundaries
+
+- Queue eligibility, immutable child staging and recovery provenance:
+  `src/modules/phoenix_trainer/resume_run.py`.
+- Queue UI and pending-job ownership:
+  `phoenix_training_queue_standalone.py`.
+- Worker revalidation, best-artifact carry-forward and run dispatch:
+  `phoenix_trainer_dpg.py`.
+- Checkpoint schema, compatibility and state restore:
+  `trainers/base_trainer.py` and `training_runtime.py`.
+- Dual-contour DataLoader generator state and best-checkpoint validation:
+  `trainers/dual_contour_unet_trainer.py`.
+- Child run lineage and resolved-config digest:
+  `run_artifacts.py`.
+
+### Current recovery guarantees in source
+
+The queue action is restricted to interrupted `dual_contour_unet` runs.
+Eligibility validates canonical run references, interrupted run status,
+resolved config and manifest agreement, dataset structure fingerprint,
+reviewed dual-contour training contract, checkpoint schema v2, manifest
+artifact inventory and SHA-256 for interruption/best checkpoints. A hidden
+sibling staging directory is validated and atomically renamed into pending.
+The source parent is not changed.
+
+The child inherits the parent's resolved training configuration and is
+locked against UI edits. The worker revalidates the request after queue
+dispatch, copies the parent best validation checkpoint and optional
+early-stopping weights into the new run directory, and writes recovery
+lineage with parent/child IDs, checkpoint/config digests, timestamps and
+parent source revision. RunRecorder stores lineage in both `recovery.json`
+and `run.json`.
+
+Checkpoint schema v2 contains scheduler class, runtime/scaler state, RNG,
+metrics history and a trainer-specific state extension. Before restore,
+BaseTrainer validates configuration, model key/shape compatibility,
+optimizer parameter groups and tensor shapes, scheduler state, runtime
+scaler, RNG, early-stopping state and trainer-specific state. The checkpoint
+digest is verified before torch deserialization. DualContourUNetTrainer
+persists/restores the DataLoader generator state. Best validation weights
+remain separate from the latest interruption weights.
+
+### Archaeology comparison
+
+The historical `Checkplz/phoenix_tensorzero_training/enterprise_trainer.py`
+checkpoint path persisted a much smaller subset (epoch/model/optimizer/
+metrics/config) and does not provide the current scheduler, RNG, scaler,
+early-stopping, DataLoader-generator and lineage contract. The historical
+queue files do not contain a safe immutable continuation action. The current
+`repeat_run.py` remains a fresh-run dataset clone and is intentionally not
+reused as checkpoint resume.
+
+### Evidence and open gate
+
+Tests: `test_checkpoint_resume_policy.py`, `test_resume_run.py`, and
+`test_run_artifacts.py`. All five required CI workflows passed at head
+`dc963cc` (run IDs in SESSION_START.md). This proves covered source
+contracts only. Native ROCm interruption → application restart → queue
+continuation, optimizer/scheduler/scaler/RNG/data-order continuity, parent
+hash preservation and final held-out test evaluation remain unverified.

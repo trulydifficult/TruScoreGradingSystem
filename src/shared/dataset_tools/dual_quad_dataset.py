@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import tempfile
 from pathlib import Path
 
 from PIL import Image
@@ -143,3 +145,169 @@ def load_dual_quad_label(label_path, image_path):
         "training_ready": False,
         "source_schema": "dual_contour_proposal_v1",
     }
+
+
+
+def convert_dual_quad_to_contour_v1(label_path, image_path, output_dir):
+    """Create a native-pixel dual_contour_v1 sidecar from a validated quad proposal.
+
+    The four source vertices are preserved exactly; no edge detail is invented.
+    Existing valid dense sidecars are reused, and immutable output is created
+    atomically. This preparation step never creates a review receipt or marks
+    segmentation ground truth/training readiness.
+    """
+    from .dual_contour_ground_truth import (
+        validate_dual_contour_record, load_dual_contour_record,
+    )
+    from .physical_card_identity import parse_physical_card_filename
+
+    source = Path(label_path).resolve(strict=True)
+    image = Path(image_path).resolve(strict=True)
+    pair = load_dual_quad_label(source, image)
+    source_record = json.loads(source.read_text(encoding="utf-8"))
+    source_digest = hashlib.sha256(source.read_bytes()).hexdigest()
+    image_digest = hashlib.sha256(image.read_bytes()).hexdigest()
+    identity = parse_physical_card_filename(image.name)
+    output_root = Path(output_dir).expanduser()
+    output_root.mkdir(parents=True, exist_ok=True)
+
+    # A previously prepared/manual dense sidecar is authoritative. Never
+    # replace it merely because a source quad was imported again.
+    existing_sidecar = find_dual_contour_for_image(image, output_root)
+    if existing_sidecar is not None:
+        return {"status": "existing", "path": existing_sidecar, "image": image}
+
+    def component(name, class_id, vertices, reviewed):
+        points = [[float(x), float(y)] for x, y in vertices]
+        return {
+            "name": name,
+            "class_id": class_id,
+            "status": "complete",
+            "closed": True,
+            "vertices": points,
+            "corners": {
+                "top_left": 0, "top_right": 1,
+                "bottom_right": 2, "bottom_left": 3,
+            },
+            "side_arcs": {
+                "top": [0, 1], "right": [1, 2],
+                "bottom": [2, 3], "left": [3, 0],
+            },
+            "initialization_source": "quad_refinement",
+            "human_reviewed": bool(reviewed),
+        }
+
+    annotations = source_record["annotations"]
+    record = {
+        "schema": "dual_contour_v1",
+        "image_file": image.name,
+        "image_width": pair["width"],
+        "image_height": pair["height"],
+        "image_sha256": image_digest,
+        "source_image_sha256": source_record.get("source_image_sha256"),
+        "source_annotation_sha256": source_digest,
+        "coordinate_frame": "exported_rotated_image_pixels",
+        "rotation_degrees": float(source_record.get("rotation_degrees", 0.0)),
+        "face": identity["face"] if identity else "unknown",
+        "physical_card_id": identity["physical_card_id"] if identity else None,
+        "contours": [
+            component("outer_border", 0, pair["outer"], annotations[0].get("human_reviewed") is True),
+            component("graphic_border", 1, pair["graphic"], annotations[1].get("human_reviewed") is True),
+        ],
+        "segmentation_ground_truth": False,
+        "training_ready": False,
+    }
+    validate_dual_contour_record(record, image)
+    payload = (json.dumps(record, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    revision = hashlib.sha256(payload).hexdigest()[:16]
+    output = output_root / f"{image.stem}.{revision}.json"
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb", dir=output_root, prefix=".quad-conversion-", suffix=".tmp",
+            delete=False,
+        ) as stream:
+            temporary = Path(stream.name)
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        try:
+            os.link(temporary, output)
+            status = "generated"
+        except FileExistsError:
+            # Same deterministic bytes already exist; validate before reuse.
+            load_dual_contour_record(output, image)
+            status = "existing"
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+    _remember_dual_contour_sidecar(image.name, output, output_root)
+    return {"status": status, "path": output, "image": image}
+
+
+
+_DUAL_CONTOUR_INDEX_CACHE = {}
+
+
+def _dual_contour_index(root):
+    """Cache sidecar filename indexing; validation remains image-specific."""
+    directory = Path(root)
+    if not directory.is_dir():
+        return {}
+    modified = directory.stat().st_mtime_ns
+    key = str(directory.resolve())
+    cached = _DUAL_CONTOUR_INDEX_CACHE.get(key)
+    if cached is not None and cached["modified"] == modified:
+        return cached["items"]
+    items = {}
+    for candidate in sorted(directory.glob("*.json")):
+        try:
+            record = json.loads(candidate.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            continue
+        if (isinstance(record, dict)
+                and record.get("schema") == "dual_contour_v1"
+                and isinstance(record.get("image_file"), str)):
+            items.setdefault(record["image_file"], []).append(candidate)
+    _DUAL_CONTOUR_INDEX_CACHE[key] = {"modified": modified, "items": items}
+    return items
+
+
+def find_dual_contour_for_image(image_path, sidecar_dir):
+    """Find one valid dense sidecar for an exact exported image filename."""
+    from .dual_contour_ground_truth import load_dual_contour_record
+    from .physical_card_identity import parse_physical_card_filename
+
+    image = Path(image_path)
+    identity = parse_physical_card_filename(image.name)
+    candidates = _dual_contour_index(sidecar_dir).get(image.name, [])
+    matches = []
+    for candidate in candidates:
+        try:
+            validated = load_dual_contour_record(candidate, image)
+            if identity is not None:
+                if (validated["physical_card_id"] not in (None, identity["physical_card_id"])
+                        or validated["face"] not in ("unknown", identity["face"])):
+                    continue
+        except (OSError, ValueError, TypeError):
+            continue
+        matches.append(candidate)
+    if len(matches) > 1:
+        raise DualQuadDatasetError(
+            f"Multiple valid dual_contour_v1 sidecars match {image.name}"
+        )
+    return matches[0] if matches else None
+
+
+def _remember_dual_contour_sidecar(image_name, sidecar, sidecar_dir):
+    """Keep the in-process index current after this module atomically writes."""
+    directory = Path(sidecar_dir)
+    if not directory.is_dir():
+        return
+    key = str(directory.resolve())
+    cached = _DUAL_CONTOUR_INDEX_CACHE.get(key)
+    if cached is None:
+        return
+    items = cached["items"]
+    items.setdefault(image_name, []).append(Path(sidecar))
+    cached["modified"] = directory.stat().st_mtime_ns

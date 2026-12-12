@@ -94,6 +94,10 @@ class QueueMonitorStore:
             return values
         return values[-int(limit):]
 
+    def current_session(self, limit: Optional[int] = None) -> List[Dict[str, Any]]:
+        values = [event for event in self.events if event.get("session_id") == self.session_id]
+        return values if limit is None else values[-int(limit):]
+
     @staticmethod
     def format_event(event: Mapping[str, Any]) -> str:
         timestamp = str(event.get("timestamp", ""))

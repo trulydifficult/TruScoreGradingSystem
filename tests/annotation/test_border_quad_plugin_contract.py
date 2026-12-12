@@ -147,6 +147,8 @@ def test_space_export_retains_three_yolo_targets_plus_unapproved_quad_sidecar(tm
             rotation_angle=0.35,
         ),
         logger=_Logger(),
+        _sync_dense_paths_from_quad_edits=lambda: None,
+        _dense_paths_dirty=False,
     )
     assert save(widget) is True
     directory = tmp_path / "src/shared/annotations"

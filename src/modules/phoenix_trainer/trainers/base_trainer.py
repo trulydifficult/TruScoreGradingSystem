@@ -12,6 +12,7 @@ import time
 import json
 import sys
 import os
+import hashlib
 
 # Add parent directory to path for imports
 
@@ -34,9 +35,11 @@ except ImportError:
     logging.warning("Guru integration not available")
 
 from ..training_runtime import (
+    CHECKPOINT_SCHEMA_VERSION,
     capture_rng_state,
     metric_improved,
     restore_rng_state,
+    validate_rng_state,
     seed_everything,
     select_monitor_metric,
 )
@@ -167,21 +170,36 @@ class BaseTrainer(ABC):
         size = int(getattr(self, "image_size", 224))
         return (channels, size, size)
 
+    def build_trainer_checkpoint_state(self) -> Dict[str, Any]:
+        """Return trainer-specific deterministic state for a safe continuation."""
+        return {}
+
+    def validate_trainer_checkpoint_state(
+        self, state: Dict[str, Any], checkpoint: Dict[str, Any]
+    ) -> None:
+        """Validate trainer-specific state before any live state is restored."""
+        if not isinstance(state, dict):
+            raise ValueError("Checkpoint trainer-specific state must be a mapping")
+
+    def restore_trainer_checkpoint_state(self, state: Dict[str, Any]) -> None:
+        """Restore trainer-specific state after the checkpoint passes preflight."""
+
     def build_common_checkpoint_payload(self) -> Dict[str, Any]:
         """Build the shared checkpoint state used by ordinary PyTorch trainers."""
         runtime = getattr(self, "training_runtime", None)
+        scheduler = getattr(self, "scheduler", None)
         return {
+            "checkpoint_schema_version": CHECKPOINT_SCHEMA_VERSION,
             "epoch": self.current_epoch,
             "model_state_dict": self.model.state_dict(),
             "optimizer_state_dict": self.optimizer.state_dict(),
-            "scheduler_state_dict": (
-                self.scheduler.state_dict()
-                if getattr(self, "scheduler", None) is not None
-                else None
+            "scheduler_state_dict": scheduler.state_dict() if scheduler is not None else None,
+            "scheduler_class": (
+                f"{type(scheduler).__module__}.{type(scheduler).__qualname__}"
+                if scheduler is not None else None
             ),
-            "runtime_state_dict": (
-                runtime.state_dict() if runtime is not None else None
-            ),
+            "runtime_state_dict": runtime.state_dict() if runtime is not None else None,
+            "trainer_state": self.build_trainer_checkpoint_state(),
             "rng_state": capture_rng_state(),
             "best_metric": self.best_metric,
             "monitor_metric": self.monitor_metric_name,
@@ -199,13 +217,169 @@ class BaseTrainer(ABC):
             "config": self.config,
         }
 
+    def validate_resume_compatibility(self, checkpoint: Dict[str, Any]) -> None:
+        """Validate the complete saved contract before restoring mutable state."""
+        from collections.abc import Mapping
+        import torch
+
+        saved = checkpoint.get("config")
+        if not isinstance(saved, dict):
+            raise ValueError("Checkpoint has no saved training configuration; safe resume is unavailable.")
+        critical = (
+            "optimizer", "learning_rate", "weight_decay", "lr_scheduler",
+            "scheduler", "batch_size", "image_size", "precision",
+            "mixed_precision", "input_channels", "target_channels",
+            "model_key", "model_architecture", "model_type", "dataset_type",
+            "accumulation_steps", "grad_accumulation", "gradient_clipping",
+            "grad_clip_norm", "deterministic", "seed", "epochs", "device",
+            "num_workers", "early_stopping", "early_stopping_patience",
+            "early_stopping_min_delta", "monitor_metric", "monitor_mode",
+        )
+        mismatches = []
+        for key in critical:
+            if key in saved or key in self.config:
+                old, new = saved.get(key), self.config.get(key)
+                if old != new:
+                    mismatches.append(f"{key}: checkpoint={old!r}, requested={new!r}")
+        if mismatches:
+            raise ValueError(
+                "Resume configuration is incompatible with the saved optimizer/scheduler state: "
+                + "; ".join(mismatches)
+            )
+
+        if checkpoint.get("checkpoint_schema_version") != CHECKPOINT_SCHEMA_VERSION:
+            raise ValueError("Unsupported checkpoint schema; a complete version-2 recovery checkpoint is required")
+
+        required = {
+            "checkpoint_schema_version", "epoch", "model_state_dict",
+            "optimizer_state_dict", "rng_state", "trainer_state", "metrics_history",
+        }
+        missing = required - set(checkpoint)
+        if missing:
+            raise ValueError(f"Checkpoint is missing required continuation state: {sorted(missing)}")
+        if type(checkpoint["epoch"]) is not int or checkpoint["epoch"] < 0:
+            raise ValueError("Checkpoint epoch must be a nonnegative completed epoch index")
+
+        saved_model = checkpoint["model_state_dict"]
+        current_model = self.model.state_dict()
+        if not isinstance(saved_model, Mapping) or set(saved_model) != set(current_model):
+            raise ValueError("Checkpoint model parameters do not match the constructed model")
+        for key, current_value in current_model.items():
+            saved_value = saved_model[key]
+            if not torch.is_tensor(saved_value) or tuple(saved_value.shape) != tuple(current_value.shape):
+                raise ValueError(f"Checkpoint model tensor is incompatible: {key}")
+
+        saved_optimizer = checkpoint["optimizer_state_dict"]
+        current_optimizer = self.optimizer.state_dict()
+        if not isinstance(saved_optimizer, Mapping) or not isinstance(saved_optimizer.get("param_groups"), list):
+            raise ValueError("Checkpoint optimizer state is invalid")
+        saved_groups = saved_optimizer["param_groups"]
+        current_groups = current_optimizer["param_groups"]
+        if len(saved_groups) != len(current_groups) or any(
+            len(saved.get("params", [])) != len(current.get("params", []))
+            for saved, current in zip(saved_groups, current_groups)
+        ):
+            raise ValueError("Checkpoint optimizer parameter groups do not match the current model")
+        if not isinstance(saved_optimizer.get("state"), Mapping):
+            raise ValueError("Checkpoint optimizer state table is invalid")
+        parameter_ids = []
+        for group_index, (saved_group, live_group) in enumerate(
+            zip(saved_groups, self.optimizer.param_groups)
+        ):
+            ids = saved_group.get("params", [])
+            live_parameters = live_group.get("params", [])
+            if len(ids) != len(live_parameters) or len(set(ids)) != len(ids):
+                raise ValueError(f"Checkpoint optimizer parameter identities are invalid in group {group_index}")
+            parameter_ids.extend(ids)
+            for parameter_id, parameter in zip(ids, live_parameters):
+                state = saved_optimizer["state"].get(parameter_id, {})
+                if not isinstance(state, Mapping):
+                    raise ValueError(f"Checkpoint optimizer state is invalid for parameter {parameter_id}")
+                for state_name, value in state.items():
+                    if torch.is_tensor(value) and value.numel() > 1 and tuple(value.shape) != tuple(parameter.shape):
+                        raise ValueError(
+                            f"Checkpoint optimizer tensor shape mismatch for {state_name} "
+                            f"on parameter {parameter_id}"
+                        )
+        if set(saved_optimizer["state"]) - set(parameter_ids):
+            raise ValueError("Checkpoint optimizer state references unknown parameter identities")
+
+        scheduler = getattr(self, "scheduler", None)
+        scheduler_state = checkpoint.get("scheduler_state_dict")
+        if scheduler is None:
+            if scheduler_state is not None:
+                raise ValueError("Checkpoint has scheduler state but this trainer has no scheduler")
+        else:
+            expected_class = f"{type(scheduler).__module__}.{type(scheduler).__qualname__}"
+            if checkpoint.get("scheduler_class") != expected_class or not isinstance(scheduler_state, Mapping):
+                raise ValueError("Checkpoint scheduler type/state is incompatible")
+            from copy import copy
+            try:
+                # Scheduler state is small; shallow-copy avoids duplicating the
+                # optimizer's potentially large accelerator-resident parameters.
+                copy(scheduler).load_state_dict(scheduler_state)
+            except Exception as exc:
+                raise ValueError(f"Checkpoint scheduler state is invalid: {exc}") from exc
+
+        runtime_state = checkpoint.get("runtime_state_dict")
+        runtime = getattr(self, "training_runtime", None)
+        if runtime is None:
+            if runtime_state is not None:
+                raise ValueError("Checkpoint has runtime state but this trainer has no runtime")
+        else:
+            runtime.validate_state_dict(runtime_state)
+
+        history = checkpoint["metrics_history"]
+        if not isinstance(history, dict) or any(not isinstance(values, list) for values in history.values()):
+            raise ValueError("Checkpoint metrics history is invalid")
+
+        early_state = checkpoint.get("early_stopping_state")
+        if early_state is not None:
+            if not self.early_stopping_enabled or not ENTERPRISE_FEATURES_AVAILABLE:
+                raise ValueError("Checkpoint requires early-stopping support that is unavailable in this runtime")
+            if not checkpoint.get("monitor_mode"):
+                raise ValueError("Checkpoint early-stopping state has no monitor mode")
+            if not isinstance(early_state, dict) or not {
+                "counter", "best_score", "early_stop"
+            } <= set(early_state):
+                raise ValueError("Checkpoint early-stopping state is incomplete")
+            if type(early_state["counter"]) is not int or early_state["counter"] < 0:
+                raise ValueError("Checkpoint early-stopping patience counter is invalid")
+            if type(early_state["early_stop"]) is not bool:
+                raise ValueError("Checkpoint early-stopping stop flag is invalid")
+            if early_state["best_score"] is not None and not isinstance(early_state["best_score"], (int, float)):
+                raise ValueError("Checkpoint early-stopping best score is invalid")
+            if not (self.output_dir / "best_model_early_stop.pth").is_file():
+                raise ValueError(
+                    "Checkpoint has early-stopping state but the continuation is missing "
+                    "best_model_early_stop.pth"
+                )
+        elif (
+            self.early_stopping_enabled
+            and ENTERPRISE_FEATURES_AVAILABLE
+            and checkpoint.get("monitor_mode")
+        ):
+            raise ValueError("Checkpoint is missing required early-stopping state")
+
+        validate_rng_state(
+            checkpoint["rng_state"],
+            require_cuda=str(self.config.get("device", "cpu")).lower().startswith("cuda"),
+        )
+        trainer_state = checkpoint["trainer_state"]
+        self.validate_trainer_checkpoint_state(trainer_state, checkpoint)
+
     def load_checkpoint(self, filepath: Path) -> None:
-        """Resume model, optimizer, scheduler, scaler, metrics, and RNG state."""
+        """Resume only after the complete checkpoint has passed non-mutating preflight."""
         import torch
 
         filepath = Path(filepath)
-        if not filepath.exists():
+        if not filepath.is_file():
             raise FileNotFoundError(f"Resume checkpoint not found: {filepath}")
+        expected_digest = self.config.get("resume_checkpoint_sha256")
+        if expected_digest:
+            digest = hashlib.sha256(filepath.read_bytes()).hexdigest()
+            if digest != expected_digest:
+                raise ValueError("Resume checkpoint SHA-256 does not match the approved recovery request")
 
         self.log(f"Loading checkpoint: {filepath}", "INFO")
         checkpoint = torch.load(
@@ -216,44 +390,40 @@ class BaseTrainer(ABC):
             weights_only=False,
         )
 
+        self.validate_resume_compatibility(checkpoint)
+
         self.model.load_state_dict(checkpoint["model_state_dict"])
         self.optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
 
         scheduler_state = checkpoint.get("scheduler_state_dict")
-        if scheduler_state is not None and getattr(self, "scheduler", None) is not None:
+        if scheduler_state is not None:
             self.scheduler.load_state_dict(scheduler_state)
 
         runtime_state = checkpoint.get("runtime_state_dict")
         runtime = getattr(self, "training_runtime", None)
-        if runtime_state and runtime is not None:
+        if runtime_state is not None:
             runtime.load_state_dict(runtime_state)
 
         self.best_metric = checkpoint.get("best_metric")
         self.monitor_metric_name = checkpoint.get("monitor_metric")
         self.monitor_mode = checkpoint.get("monitor_mode")
-        self.metrics_history = checkpoint.get(
-            "metrics_history",
-            self.metrics_history,
-        )
+        self.metrics_history = checkpoint["metrics_history"]
 
         early_state = checkpoint.get("early_stopping_state")
         if early_state and self.monitor_mode:
             self._ensure_early_stopping(self.monitor_mode)
             if self.early_stopping is not None:
-                self.early_stopping.counter = int(early_state.get("counter", 0))
-                self.early_stopping.best_score = early_state.get("best_score")
-                self.early_stopping.early_stop = bool(
-                    early_state.get("early_stop", False)
-                )
-                # Best weights are persisted separately by EarlyStopping; avoid
-                # duplicating a full model state inside every resume checkpoint.
+                self.early_stopping.counter = int(early_state["counter"])
+                self.early_stopping.best_score = early_state["best_score"]
+                self.early_stopping.early_stop = bool(early_state["early_stop"])
+                # The matching persisted best weights are carried into the child run.
                 self.early_stopping.best_model_state = None
 
-        if checkpoint.get("rng_state"):
-            restore_rng_state(checkpoint["rng_state"])
+        self.restore_trainer_checkpoint_state(checkpoint["trainer_state"])
+        restore_rng_state(checkpoint["rng_state"])
 
-        saved_epoch = int(checkpoint.get("epoch", -1))
-        self.current_epoch = max(saved_epoch, 0)
+        saved_epoch = int(checkpoint["epoch"])
+        self.current_epoch = saved_epoch
         self.start_epoch = saved_epoch + 1
 
         self.log(
@@ -336,22 +506,39 @@ class BaseTrainer(ABC):
         """Save model checkpoint - MUST BE IMPLEMENTED"""
         pass
     
+    def wait_at_epoch_boundary(self):
+        """Wait cooperatively without advancing the epoch or optimizer state."""
+        if self.is_paused and self.is_training:
+            self.report_phase("Paused at epoch boundary")
+        while self.is_paused and self.is_training:
+            time.sleep(0.1)
+        return self.is_training
+
+    def report_phase(self, phase):
+        """Optional observer; phase notifications do not change training state."""
+        callback = getattr(self, "live_phase_callback", None)
+        if callback:
+            callback(phase)
+
     def train(self):
         """
         Main training loop - REAL TRAINING
         This is NOT a simulation!
         """
         self.is_training = True
+        self.training_interrupted = False
         start_time = time.time()
         
         try:
             # Load dataset
             self.log("Loading dataset...", "INFO")
+            self.report_phase("Loading dataset")
             self.load_dataset()
             self.log("Dataset loaded successfully", "SUCCESS")
             
             # Build model
             self.log("Building model...", "INFO")
+            self.report_phase("Building model")
             self.build_model()
             self.log("Model built successfully", "SUCCESS")
 
@@ -361,6 +548,7 @@ class BaseTrainer(ABC):
             
             # Profile model with advanced monitoring
             if self.advanced_monitor:
+                self.report_phase("Profiling model")
                 self.log("Profiling model...", "INFO")
                 profile_results = self.advanced_monitor.profile_model(
                     self.model if hasattr(self, 'model') else None,
@@ -387,17 +575,13 @@ class BaseTrainer(ABC):
                     }
                 )
             
+            last_completed_epoch = self.start_epoch - 1
             for epoch in range(self.start_epoch, total_epochs):
-                if not self.is_training:
+                if not self.wait_at_epoch_boundary():
                     self.log("Training stopped by user", "WARNING")
                     break
-                
+
                 self.current_epoch = epoch
-                
-                # Pause handling
-                while self.is_paused and self.is_training:
-                    time.sleep(0.1)
-                    continue
                 
                 # Epoch start callback
                 if self.callbacks['on_epoch_start']:
@@ -407,9 +591,11 @@ class BaseTrainer(ABC):
                 epoch_started_at = time.time()
                 
                 # Train one epoch - REAL TRAINING HAPPENS HERE
+                self.report_phase(f"Training epoch {epoch + 1}/{total_epochs}")
                 train_metrics = self.train_epoch()
                 
                 # Validate - REAL VALIDATION
+                self.report_phase(f"Validating epoch {epoch + 1}/{total_epochs}")
                 val_metrics = self.validate()
                 
                 # Combine metrics
@@ -474,6 +660,7 @@ class BaseTrainer(ABC):
                 if is_best:
                     self.best_metric = metric_value
                     best_path = self.output_dir / "best_model.pth"
+                    self.report_phase("Saving best checkpoint")
                     self.save_checkpoint(best_path)
                     self.log(
                         f"Saved best model: {metric_name}={metric_value:.4f} "
@@ -496,6 +683,8 @@ class BaseTrainer(ABC):
                             }
                         )
 
+                last_completed_epoch = epoch
+
                 if early_stopped:
                     self.log(
                         "Early stopping triggered - restoring best model",
@@ -512,6 +701,7 @@ class BaseTrainer(ABC):
                     checkpoint_path = (
                         self.output_dir / f"checkpoint_epoch_{epoch + 1}.pth"
                     )
+                    self.report_phase("Saving periodic checkpoint")
                     self.save_checkpoint(checkpoint_path)
                 
                 # Update progress
@@ -522,6 +712,20 @@ class BaseTrainer(ABC):
                 if self.callbacks['on_epoch_end']:
                     self.callbacks['on_epoch_end'](epoch, all_metrics)
             
+            if not self.is_training:
+                self.report_phase("Interrupted at epoch boundary")
+                self.training_interrupted = True
+                if last_completed_epoch >= 0:
+                    self.current_epoch = last_completed_epoch
+                    self.report_phase("Saving interruption checkpoint")
+                    self.save_checkpoint(self.output_dir / "interrupted_model.pth")
+                self.report_phase("Saving interrupted training history")
+                with (self.output_dir / "training_history.json").open("w", encoding="utf-8") as stream:
+                    json.dump(self.metrics_history, stream, indent=2)
+                if self.advanced_monitor:
+                    self.advanced_monitor.close()
+                return
+
             # Training complete
             elapsed = time.time() - start_time
             self.log(f"Training completed in {elapsed / 3600:.2f} hours", "SUCCESS")
@@ -550,9 +754,11 @@ class BaseTrainer(ABC):
             
             # Save final model
             final_path = self.output_dir / "final_model.pth"
+            self.report_phase("Saving final checkpoint")
             self.save_checkpoint(final_path)
             
             # Save training history
+            self.report_phase("Saving training history")
             history_path = self.output_dir / "training_history.json"
             with open(history_path, 'w') as f:
                 json.dump(self.metrics_history, f, indent=2)
