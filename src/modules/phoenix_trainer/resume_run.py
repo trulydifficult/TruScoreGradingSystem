@@ -108,6 +108,8 @@ def inspect_interrupted_run(dataset_path: Path, *, validate_payload: bool = Fals
 
     dataset_manifest = _read_json(dataset_manifest_path)
     saved_fingerprint = dataset_manifest.get("fingerprint")
+    if manifest.get("dataset_fingerprint") != saved_fingerprint:
+        raise ValueError("Parent run manifest and dataset manifest fingerprints disagree")
     current_fingerprint = dataset_structure_fingerprint(dataset_path)
     if not isinstance(saved_fingerprint, dict) or saved_fingerprint != current_fingerprint:
         raise ValueError(
@@ -116,6 +118,13 @@ def inspect_interrupted_run(dataset_path: Path, *, validate_payload: bool = Fals
 
     checkpoint = _required_file(run_dir / "interrupted_model.pth", "interruption checkpoint")
     best_checkpoint = _required_file(run_dir / "best_model.pth", "best validation checkpoint")
+    artifact_paths = {
+        item.get("path")
+        for item in manifest.get("artifacts", {}).get("files", [])
+        if isinstance(item, dict)
+    }
+    if not {"interrupted_model.pth", "best_model.pth"} <= artifact_paths:
+        raise ValueError("Parent run manifest does not attest both required continuation checkpoints")
     early_checkpoint = run_dir / "best_model_early_stop.pth"
     if early_checkpoint.exists() and not early_checkpoint.is_file():
         raise ValueError("Parent early-stopping checkpoint path is not a regular file")
