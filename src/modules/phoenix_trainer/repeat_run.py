@@ -8,6 +8,15 @@ from uuid import uuid4
 from datetime import datetime
 
 
+def validate_reviewed_payload(staging):
+    from types import SimpleNamespace
+    from modules.phoenix_trainer.trainers.dual_contour_unet_trainer import DualContourUNetTrainer
+    validator = SimpleNamespace(dataset_path=staging)
+    contract, split, coco = DualContourUNetTrainer._read_contract(validator)
+    records = DualContourUNetTrainer._build_records(validator, contract, split, coco)
+    return sum(map(len, records))
+
+
 def clone_reviewed_job(source, pending):
     source, pending = Path(source), Path(pending)
     config = json.loads((source / "dataset_config.json").read_text())
@@ -26,6 +35,7 @@ def clone_reviewed_job(source, pending):
             shutil.copytree(source / name, staging / name)
         for name in ("dataset_contract.json", "annotations.json", "split_manifest.json", "mask_manifest.json"):
             shutil.copy2(source / name, staging / name)
+        config["image_count"] = validate_reviewed_payload(staging)
         config.pop("approved_training_config", None)
         config.pop("training_configuration_draft", None)
         config["training_configuration_approved"] = False
