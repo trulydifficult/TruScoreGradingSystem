@@ -900,7 +900,35 @@ class PhoenixTrainingQueueApp:
                 "Requested Training Config:",
                 color=self.colors["accent"],
             )
-            if config.get("model_key") == "dual_contour_unet" and dataset.get("status") in {"pending", "queued"}:
+            if (
+                config.get("model_key") == "dual_contour_unet"
+                and dataset.get("status") in {"pending", "queued"}
+                and config.get("recovery_schema") == "truscore_phoenix_recovery_request_v1"
+            ):
+                inherited_json = json.dumps(requested_training, indent=2, sort_keys=True)
+                dpg.add_text(
+                    "Checkpoint continuation: inherited settings are locked to the parent run. "
+                    "Changing them would invalidate optimizer/scheduler compatibility.",
+                    color=self.colors["warning"],
+                    wrap=420,
+                )
+                dpg.add_input_text(
+                    default_value=inherited_json,
+                    multiline=True,
+                    readonly=True,
+                    width=-1,
+                    height=220,
+                )
+                dpg.add_button(
+                    label="Copy Inherited Continuation Config",
+                    callback=self._copy_text_to_clipboard,
+                    user_data=inherited_json,
+                )
+                dpg.add_text(
+                    "Configuration inherited and approved from the interrupted run.",
+                    color=self.colors["success"],
+                )
+            elif config.get("model_key") == "dual_contour_unet" and dataset.get("status") in {"pending", "queued"}:
                 dpg.add_text("Edit settings, then save and approve before dispatch.")
                 fields = {}
                 with dpg.tab_bar():
