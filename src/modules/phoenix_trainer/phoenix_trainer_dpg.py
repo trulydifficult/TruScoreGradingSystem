@@ -175,6 +175,9 @@ class PhoenixTrainer:
                 with dpg.child_window(width=-1, height=-1, border=True):
                     self.create_advanced_config_panel()
                     self.create_presets_panel()
+                    if self.auto_start:
+                        dpg.add_text("Queue owns training configuration. Actual run settings:", wrap=500)
+                        dpg.add_input_text(tag="resolved_run_config", multiline=True, readonly=True, width=-1, height=220)
         
         # Load dataset from queue if provided
         if self.dataset_from_queue:
@@ -247,6 +250,8 @@ class PhoenixTrainer:
             dpg.add_text("Learning Rate: N/A", tag="lr_text", color=self.theme_colors['text'])
             dpg.add_text("mAP (if detection): N/A", tag="map_text", color=self.theme_colors['text'])
             dpg.add_text("Accuracy (if classification): N/A", tag="acc_text", color=self.theme_colors['text'])
+            dpg.add_text("Dual-contour metrics: waiting", tag="contour_metrics", wrap=620)
+            dpg.add_text("Run state: waiting", tag="run_state")
             
             # Loss plot placeholder
             dpg.add_separator()
@@ -256,6 +261,7 @@ class PhoenixTrainer:
                 dpg.add_plot_axis(dpg.mvXAxis, label="Iteration", tag="loss_x_axis")
                 dpg.add_plot_axis(dpg.mvYAxis, label="Loss", tag="loss_y_axis")
                 dpg.add_line_series([], [], label="Train Loss", parent="loss_y_axis", tag="loss_series")
+                dpg.add_line_series([], [], label="Validation Loss", parent="loss_y_axis", tag="val_loss_series")
         
         dpg.add_separator()
         
@@ -1040,6 +1046,8 @@ class PhoenixTrainer:
         self.current_job = job
         self.is_training = True
         self._last_metrics = {}
+        self._queue_ui_value("resolved_run_config", json.dumps(job["config"], indent=2, default=str))
+        self._queue_ui_value("run_state", "Run state: starting")
 
         training_thread = threading.Thread(
             target=self._train_job,
@@ -1119,6 +1127,8 @@ class PhoenixTrainer:
             trainer = self.create_trainer(job["model_type"], job["config"])
 
             model_config_written = False
+            metric_history = []
+            completed_epoch = 0
 
             def trainer_log_callback(message, level):
                 self.log_message(message, level)
@@ -1134,6 +1144,12 @@ class PhoenixTrainer:
             def metrics_callback(metrics):
                 metrics = dict(metrics or {})
                 self._last_metrics = metrics
+                metric_history.append((getattr(trainer, "current_epoch", 0) + 1, metrics))
+                for key, tag in (("train_loss", "loss_series"), ("val_loss", "val_loss_series")):
+                    points = [(e, m[key]) for e, m in metric_history if key in m]
+                    if points:
+                        self._queue_ui_value(tag, [[p[0] for p in points], [p[1] for p in points]])
+                self._queue_ui_value("contour_metrics", " | ".join(f"{key}: {float(metrics[key]):.4f}" for key in ("outer_dice", "graphic_dice", "mean_dice", "outer_iou", "graphic_iou", "mean_iou") if key in metrics))
                 recorder.record_metrics(
                     metrics,
                     epoch=getattr(trainer, "current_epoch", 0) + 1,
@@ -1168,6 +1184,8 @@ class PhoenixTrainer:
                     )
 
             def progress_callback(epoch, total_epochs, progress):
+                nonlocal completed_epoch
+                completed_epoch = epoch
                 if not self.is_training:
                     return
 
@@ -1201,6 +1219,8 @@ class PhoenixTrainer:
             if not model_config_written:
                 recorder.write_model_config(trainer)
 
+            completed_epoch = max(completed_epoch, getattr(trainer, "current_epoch", -1) + 1)
+            self._queue_ui_value("run_state", f"Run state: completed at epoch {completed_epoch}")
             self.log_message(f"Training completed: {job['name']}", "SUCCESS")
             recorder.finalize(
                 status="completed",
@@ -1220,7 +1240,7 @@ class PhoenixTrainer:
                 job,
                 "completed",
                 1.0,
-                job["config"]["epochs"],
+                completed_epoch,
                 metrics=self._last_metrics,
             )
             self.write_blockchain_export(job, completed_path, self._last_metrics)
@@ -1231,6 +1251,7 @@ class PhoenixTrainer:
                 self._ui_events.put(("refresh_queue",))
 
         except Exception as exc:
+            self._queue_ui_value("run_state", "Run state: failed")
             logger.exception("Training failed")
             self.log_message(f"Training failed: {exc}", "ERROR")
 
