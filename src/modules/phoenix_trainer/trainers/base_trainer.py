@@ -405,6 +405,7 @@ class BaseTrainer(ABC):
                     }
                 )
             
+            last_completed_epoch = self.start_epoch - 1
             for epoch in range(self.start_epoch, total_epochs):
                 if not self.wait_at_epoch_boundary():
                     self.log("Training stopped by user", "WARNING")
@@ -512,6 +513,8 @@ class BaseTrainer(ABC):
                             }
                         )
 
+                last_completed_epoch = epoch
+
                 if early_stopped:
                     self.log(
                         "Early stopping triggered - restoring best model",
@@ -542,6 +545,13 @@ class BaseTrainer(ABC):
             if not self.is_training:
                 self.report_phase("Interrupted at epoch boundary")
                 self.training_interrupted = True
+                if last_completed_epoch >= 0:
+                    self.current_epoch = last_completed_epoch
+                    self.report_phase("Saving interruption checkpoint")
+                    self.save_checkpoint(self.output_dir / "interrupted_model.pth")
+                self.report_phase("Saving interrupted training history")
+                with (self.output_dir / "training_history.json").open("w", encoding="utf-8") as stream:
+                    json.dump(self.metrics_history, stream, indent=2)
                 if self.advanced_monitor:
                     self.advanced_monitor.close()
                 return
