@@ -276,8 +276,6 @@ class PhoenixTrainer:
                     dpg.add_line_series([], [], label="Train Loss", parent="loss_y_axis", tag="loss_series")
                     dpg.add_line_series([], [], label="Validation Loss", parent="loss_y_axis", tag="val_loss_series")
         
-                dpg.add_separator()
-        
             with dpg.tab(label="Hardware Monitor"):
                 dpg.add_text("AMD GPU Telemetry", color=self.theme_colors["accent"])
                 dpg.add_text("GPU utilization", color=self.theme_colors["text_dim"])
@@ -1716,6 +1714,9 @@ class PhoenixTrainer:
                 _, tag, value = event
                 if dpg.does_item_exist(tag):
                     dpg.set_value(tag, value)
+                    if tag in ("loss_series", "val_loss_series"):
+                        dpg.fit_axis_data("loss_x_axis")
+                        dpg.fit_axis_data("loss_y_axis")
             elif kind == "log":
                 _, message, level = event
                 self._append_log_to_ui(message, level)
