@@ -2519,3 +2519,36 @@ SESSION_START.md for run IDs. No native ROCm resume test has been run.
 interrupt after a completed epoch, restart the app, resume through the queue,
 verify parent hashes/child lineage and state continuity, then complete and
 inspect held-out results. Old schema checkpoints must fail explicitly.
+
+
+## 2026-12-11 — Operator clarification and next delivery milestone (ADR 0028)
+
+The operator clarified why the existing high-resolution RGB
+`dual_contour_unet` is the intentional first model: make practical progress
+with a real foundation rather than delay delivery for a presumed final
+architecture. The first full training target is 524 sports-card images,
+fronts only. This is a target scope, not proof that all 524 are reviewed,
+exported or Phoenix-ready. Verify conversion/review/export counts and actual
+artifacts before dispatch.
+
+The first model is expected to establish the meaningful end-to-end training
+workflow and, after validated inference integration, supply improved initial
+outer/graphic border proposals to Annotation Studio. It is not the final
+architecture decision. Detectron2/PointRend and other candidate models are
+future comparison candidates, not current blockers. The separate 24-station
+measurement model/component consumes contours and evaluates top 5, bottom 5,
+left 7 and right 7 stations; it is not part of this first segmentation model.
+The grading pipeline is intended to use specialized, versioned, replaceable
+stages. Guru is a multi-model orchestration/reasoning layer, with R-Zero
+provided as inspiration only, not as a clone specification or implemented
+dependency.
+
+**Next delivery:** verify and prepare the 524 front-only samples through the
+existing Labels → Verification → Export/Analysis workflow, publish a valid
+training-ready Phoenix job, and complete the first meaningful RGB
+dual-contour training run on the RX 7900 XTX/ROCm workstation. Keep backs,
+additional model families, the 24-station measurement model, photometric
+specialists and Guru orchestration out of this milestone. Queue-driven
+checkpoint continuation is already source-implemented under ADR 0027;
+native ROCm acceptance remains a separate open gate. No new model-family
+implementation is authorized by this clarification.
