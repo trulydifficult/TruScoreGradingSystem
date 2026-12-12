@@ -825,7 +825,26 @@ class PhoenixTrainingQueueApp:
                 "Requested Training Config:",
                 color=self.colors["accent"],
             )
-            if requested_training:
+            if config.get("model_key") == "dual_contour_unet" and dataset.get("status") in {"pending", "queued"}:
+                dpg.add_text("Edit settings, then save and approve before dispatch.")
+                fields = {}
+                for key, label, default in (
+                    ("epochs", "Epochs", 50),
+                    ("batch_size", "Batch size", 1),
+                    ("image_size", "Patch size (px)", 512),
+                    ("checkpoint_interval", "Checkpoint interval", 5),
+                ):
+                    fields[key] = dpg.add_input_int(label=label, default_value=int(requested_training.get(key, default)), width=140)
+                for key, label, default in (
+                    ("learning_rate", "Learning rate", 0.0001),
+                    ("weight_decay", "Weight decay (AdamW)", 0.01),
+                ):
+                    fields[key] = dpg.add_input_double(label=label, default_value=float(requested_training.get(key, default)), format="%.8f", width=140)
+                fields["optimizer"] = dpg.add_combo(["adamw", "adam"], label="Optimizer", default_value=requested_training.get("optimizer", "adamw"), width=140)
+                dpg.add_text("Scheduler: cosine annealing (backend fixed)")
+                status_item = dpg.add_text("Ready" if self._configuration_ready(dataset) else "Configuration approval required")
+                dpg.add_button(label="Save and Approve Configuration", callback=self._save_dual_contour_configuration, user_data=(dataset_id, fields, status_item))
+            elif requested_training:
                 dpg.add_input_text(
                     default_value=requested_json,
                     multiline=True,
@@ -966,6 +985,54 @@ class PhoenixTrainingQueueApp:
             dpg.add_text("Select a dataset to view details", tag="no_selection_message",
                         color=self.colors['text_dim'], parent="details_container")
     
+    @staticmethod
+    def _configuration_ready(dataset):
+        config = dataset.get("config", {})
+        return config.get("model_key") != "dual_contour_unet" or config.get("training_configuration_approved") is True
+
+    def _save_dual_contour_configuration(self, sender=None, app_data=None, user_data=None):
+        import math
+        import tempfile
+
+        dataset_id, fields, status_item = user_data
+        dataset = next((d for d in self.datasets if d["id"] == dataset_id), None)
+        if not dataset or dataset.get("status") not in {"pending", "queued"}:
+            return
+        path = Path(dataset["path"]) / "dataset_config.json"
+        temporary = None
+        try:
+            config = json.loads(path.read_text(encoding="utf-8"))
+            if config.get("model_key") != "dual_contour_unet":
+                raise ValueError("Unexpected model key")
+            values = {key: dpg.get_value(item) for key, item in fields.items()}
+            for key in ("epochs", "batch_size", "image_size", "checkpoint_interval"):
+                if type(values[key]) is not int or values[key] < 1:
+                    raise ValueError(f"{key} must be a positive integer")
+            if values["image_size"] < 32 or values["image_size"] % 16:
+                raise ValueError("Patch size must be at least 32 and divisible by 16")
+            for key in ("learning_rate", "weight_decay"):
+                if not math.isfinite(values[key]) or values[key] < 0:
+                    raise ValueError(f"Invalid {key}")
+            if values["learning_rate"] <= 0 or values["optimizer"] not in {"adam", "adamw"}:
+                raise ValueError("Invalid learning rate or optimizer")
+            config["training_config"] = dict(config.get("training_config", {}), **values)
+            config["training_configuration_approved"] = True
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as handle:
+                temporary = Path(handle.name)
+                json.dump(config, handle, indent=2, sort_keys=True)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary, path)
+            dataset["config"] = config
+            self.save_queue_state()
+            dpg.set_value(status_item, "Configuration saved and approved. Ready to train.")
+        except Exception as exc:
+            logger.exception("Could not save training configuration")
+            dpg.set_value(status_item, f"Configuration blocked: {exc}")
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
+
     def train_selected(self):
         """Start the selected dataset immediately in a separate trainer process."""
         if not self.selected_dataset_id:
@@ -1043,6 +1110,10 @@ class PhoenixTrainingQueueApp:
 
     def _start_dataset(self, dataset: Dict):
         """Move one pending dataset to active and launch its trainer worker."""
+        if not self._configuration_ready(dataset):
+            logger.warning("Configure and approve the dataset before training")
+            self._record_monitor_event("configuration_required", "Configure and approve the dataset before training.", dataset=dataset.get("name"), status="pending")
+            return
         if dataset.get("status") not in {"pending", "queued"}:
             logger.warning(
                 "Dataset %s is not pending (status=%s)",
@@ -1120,7 +1191,7 @@ class PhoenixTrainingQueueApp:
             return
 
         next_dataset = next(
-            (d for d in self.datasets if d.get("status") == "pending"),
+            (d for d in self.datasets if d.get("status") == "pending" and self._configuration_ready(d)),
             None,
         )
         if next_dataset is None:
