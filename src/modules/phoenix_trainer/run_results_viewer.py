@@ -7,7 +7,7 @@ from pathlib import Path
 def read_run_reports(run_dir):
     root = Path(run_dir)
     reports = {}
-    for name in ("run_manifest.json", "test_metrics.json", "training_history.json", "training_config.json"):
+    for name in ("run.json", "test_metrics.json", "training_history.json", "training_config.json"):
         try:
             reports[name] = json.loads((root / name).read_text())
         except (OSError, ValueError) as exc:
