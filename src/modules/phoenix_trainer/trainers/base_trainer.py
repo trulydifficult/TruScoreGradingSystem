@@ -313,9 +313,11 @@ class BaseTrainer(ABC):
             expected_class = f"{type(scheduler).__module__}.{type(scheduler).__qualname__}"
             if checkpoint.get("scheduler_class") != expected_class or not isinstance(scheduler_state, Mapping):
                 raise ValueError("Checkpoint scheduler type/state is incompatible")
-            from copy import deepcopy
+            from copy import copy
             try:
-                deepcopy(scheduler).load_state_dict(scheduler_state)
+                # Scheduler state is small; shallow-copy avoids duplicating the
+                # optimizer's potentially large accelerator-resident parameters.
+                copy(scheduler).load_state_dict(scheduler_state)
             except Exception as exc:
                 raise ValueError(f"Checkpoint scheduler state is invalid: {exc}") from exc
 
@@ -361,7 +363,7 @@ class BaseTrainer(ABC):
 
         validate_rng_state(
             checkpoint["rng_state"],
-            require_cuda=str(self.config.get("device", "cpu")) == "cuda",
+            require_cuda=str(self.config.get("device", "cpu")).lower().startswith("cuda"),
         )
         trainer_state = checkpoint["trainer_state"]
         self.validate_trainer_checkpoint_state(trainer_state, checkpoint)
