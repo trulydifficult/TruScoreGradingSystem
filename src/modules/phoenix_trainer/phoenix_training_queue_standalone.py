@@ -224,13 +224,11 @@ class PhoenixTrainingQueueApp:
                     self.create_queue_panel()
 
                 with dpg.child_window(width=-1, height=-1, tag="right_panel"):
-                    with dpg.child_window(height=395, tag="details_panel"):
-                        self.create_details_panel()
-
-                    dpg.add_separator()
-
-                    with dpg.child_window(height=-1, tag="monitor_panel"):
-                        self.create_monitor_panel()
+                    with dpg.tab_bar():
+                        with dpg.tab(label="Dataset Configuration"):
+                            self.create_details_panel()
+                        with dpg.tab(label="Queue Diagnostics"):
+                            self.create_monitor_panel()
         
         # Load saved queue state
         self.load_queue_state()
@@ -342,7 +340,7 @@ class PhoenixTrainingQueueApp:
         dpg.add_text("Dataset Details", color=self.colors['success'])
         dpg.add_separator()
         
-        with dpg.child_window(height=-100, tag="details_container"):
+        with dpg.child_window(height=-65, tag="details_container", border=False):
             dpg.add_text("Select a dataset to view details", tag="no_selection_message",
                         color=self.colors['text_dim'])
         
