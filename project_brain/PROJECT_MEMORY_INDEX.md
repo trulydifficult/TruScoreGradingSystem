@@ -1,21 +1,13 @@
 # TruScore Project Memory — Document Index and Authority Map
 
-Reviewed: 2026-12-11 (PR #6 head 36f6851; Phoenix dual-contour ROCm runs and interruption safety gate recorded; queue-driven resume remains pending)
+Reviewed: 2026-12-12 (PR #6 head 7ca5e24; queue-driven Phoenix continuation implemented in source; native ROCm acceptance pending)
 Repository: trulydifficult/TruScoreGradingSystem
 Active development branch: feature/annotation-dense-contour-canvas (stacked on PR #5, PR #4 and operator-accepted Dataset Studio Verification PR #3)
 Protocol: decisions/0010-authoritative-memory-and-session-recovery.md
 
-## Current active checkpoint (2026-12-11)
+## Current active checkpoint (2026-12-12)
 
-PR #6 remains open/draft on `feature/annotation-dense-contour-canvas`; reviewed
-head `36f6851e60864e36300fa521d65e8ef98012fcbc`. All five required CI workflow
-families pass at this head. The active objective is queue-driven Phoenix
-checkpoint continuation under [ADR 0027](decisions/0027-phoenix-interrupted-run-recovery.md),
-not initial trainer creation. The dedicated RGB dual-contour trainer and
-Dataset Studio reviewed-mask handoff are source-implemented; native five-epoch
-RX 7900 XTX / ROCm training runs are recorded. Real-corpus Qt workflow
-acceptance and checkpoint resume remain separate open gates. Read
-[SESSION_START.md](SESSION_START.md) for the exact state and next steps.
+PR #6 remains open/draft on `feature/annotation-dense-contour-canvas`; reviewed source head `7ca5e24`. All five required CI workflow families pass at this head. Queue-driven checkpoint continuation for the dedicated RGB dual-contour trainer is now source-implemented under [ADR 0027](decisions/0027-phoenix-interrupted-run-recovery.md). The next gate is native ROCm interruption → application restart → queue continuation and parent/child artifact verification. Real-corpus Qt acceptance and 24-station quality benchmarking remain separate. Read [SESSION_START.md](SESSION_START.md) for exact state and next steps.
 
 ## One active entrypoint
 
@@ -265,3 +257,12 @@ accepted recovery invariants and explicit verification gates. Historical
 October audits and v1 architecture documents remain historical/target
 references; their old implementation-status statements are not current
 status when superseded by newer dated addenda.
+
+
+## Current Phoenix recovery checkpoint
+
+The queue-owned continuation action, immutable staging, checkpoint schema v2,
+DataLoader generator restoration, best-checkpoint carry-forward and run
+lineage are implemented in source with regression tests. Native ROCm recovery
+is not yet accepted. Old checkpoint schemas are rejected. The current next
+step is the native interruption/restart/continuation sequence in SESSION_START.
