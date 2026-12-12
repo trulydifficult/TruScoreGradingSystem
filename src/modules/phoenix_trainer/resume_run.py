@@ -180,6 +180,8 @@ def create_resume_job(source_dataset: Path, pending_dir: Path) -> Path:
 
     dataset_config = dict(parent["dataset_config"])
     dataset_config["dataset_name"] = dataset_name
+    dataset_config["pipeline"] = training_config.get("model_type", dataset_config.get("pipeline", "Dual-Contour U-Net"))
+    dataset_config["model_type"] = training_config.get("model_type", dataset_config.get("model_type", "Dual-Contour U-Net"))
     dataset_config["training_config"] = training_config
     dataset_config["approved_training_config"] = dict(training_config)
     dataset_config["training_configuration_approved"] = True
@@ -269,6 +271,8 @@ def validate_resume_request(dataset_path: Path) -> dict[str, Any]:
     training = config.get("training_config")
     if not isinstance(training, dict):
         raise ValueError("Continuation dataset has no resolved training configuration")
+    if training != request.get("resolved_training_config"):
+        raise ValueError("Continuation training config differs from its immutable recovery request")
     if (
         training.get("resume_from") != str(parent["checkpoint_path"])
         or training.get("resume_checkpoint_sha256") != parent["checkpoint_sha256"]
