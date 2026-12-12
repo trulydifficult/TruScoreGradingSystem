@@ -269,12 +269,21 @@ class PhoenixTrainer:
                 # Loss plot placeholder
                 dpg.add_separator()
                 dpg.add_text("Loss Curve:", color=self.theme_colors['text_dim'])
-                with dpg.plot(label="Training Loss", height=-1, width=-1):
+                with dpg.plot(label="Training Loss", height=200, width=-1):
                     dpg.add_plot_legend()
                     dpg.add_plot_axis(dpg.mvXAxis, label="Epoch", tag="loss_x_axis")
                     dpg.add_plot_axis(dpg.mvYAxis, label="Loss", tag="loss_y_axis")
                     dpg.add_line_series([], [], label="Train Loss", parent="loss_y_axis", tag="loss_series")
                     dpg.add_line_series([], [], label="Validation Loss", parent="loss_y_axis", tag="val_loss_series")
+                for metric in ("dice", "iou"):
+                    with dpg.plot(label="Validation " + metric.upper(), height=180, width=-1):
+                        dpg.add_plot_legend()
+                        dpg.add_plot_axis(dpg.mvXAxis, label="Epoch", tag=metric + "_x_axis")
+                        dpg.add_plot_axis(dpg.mvYAxis, label=metric.upper(), tag=metric + "_y_axis")
+                        dpg.set_axis_limits(metric + "_y_axis", 0, 1)
+                        for contour in ("outer", "graphic", "mean"):
+                            dpg.add_line_series([], [], label=contour.title(), parent=metric + "_y_axis", tag=contour + "_" + metric + "_series")
+
         
             with dpg.tab(label="Hardware Monitor"):
                 dpg.add_text("AMD GPU Telemetry", color=self.theme_colors["accent"])
@@ -1205,7 +1214,9 @@ class PhoenixTrainer:
                 metrics = dict(metrics or {})
                 self._last_metrics = metrics
                 metric_history.append((getattr(trainer, "current_epoch", 0) + 1, metrics))
-                for key, tag in (("train_loss", "loss_series"), ("val_loss", "val_loss_series")):
+                series = [("train_loss", "loss_series"), ("val_loss", "val_loss_series")]
+                series.extend((key, key + "_series") for key in ("outer_dice", "graphic_dice", "mean_dice", "outer_iou", "graphic_iou", "mean_iou"))
+                for key, tag in series:
                     points = [(e, m[key]) for e, m in metric_history if key in m]
                     if points:
                         self._queue_ui_value(tag, [[p[0] for p in points], [p[1] for p in points]])
@@ -1717,6 +1728,10 @@ class PhoenixTrainer:
                     if tag in ("loss_series", "val_loss_series"):
                         dpg.fit_axis_data("loss_x_axis")
                         dpg.fit_axis_data("loss_y_axis")
+                    elif tag.endswith("_dice_series"):
+                        dpg.fit_axis_data("dice_x_axis")
+                    elif tag.endswith("_iou_series"):
+                        dpg.fit_axis_data("iou_x_axis")
             elif kind == "log":
                 _, message, level = event
                 self._append_log_to_ui(message, level)
