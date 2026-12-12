@@ -237,3 +237,13 @@ def test_trainer_worker_validates_recovery_before_training_dispatch():
     assert text.index("validate_resume_request") < text.index("self.create_trainer")
     assert text.index("copy_parent_best_checkpoints") < text.index("self.create_trainer")
     assert "lineage=lineage" in text
+
+
+def test_resume_rejects_checkpoint_schema_from_older_trainer(interrupted_parent, tmp_path):
+    source, run_dir, _ = interrupted_parent
+    manifest_path = run_dir / "run.json"
+    manifest = json.loads(manifest_path.read_text())
+    manifest["checkpoint_schema_version"] = 1
+    manifest_path.write_text(json.dumps(manifest))
+    with pytest.raises(ValueError, match="unsupported schema"):
+        resume_run.create_resume_job(source, tmp_path / "pending")
