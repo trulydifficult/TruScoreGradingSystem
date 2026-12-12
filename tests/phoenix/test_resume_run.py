@@ -202,7 +202,7 @@ def test_failed_payload_validation_never_publishes_resume_job(
     pending = tmp_path / "pending"
     with pytest.raises(ValueError, match="mask contract failed"):
         resume_run.create_resume_job(source, pending)
-    assert list(pending.iterdir()) == []
+    assert not pending.exists() or list(pending.iterdir()) == []
 
 
 def test_queue_owns_a_distinct_resume_action():
