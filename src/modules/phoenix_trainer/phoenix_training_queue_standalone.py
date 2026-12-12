@@ -998,8 +998,8 @@ class PhoenixTrainingQueueApp:
             if run_reference:
                 dpg.add_separator()
                 dpg.add_text(
-                    "Completed Training Run:",
-                    color=self.colors["success"],
+                    "Interrupted Training Run:" if dataset.get("status") == "interrupted" else "Training Run:",
+                    color=self.colors["warning"] if dataset.get("status") == "interrupted" else self.colors["success"],
                 )
                 dpg.add_text(
                     f"Run ID: {run_reference.get('run_id', 'Unknown')}"
