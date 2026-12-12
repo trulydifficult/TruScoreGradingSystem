@@ -229,11 +229,12 @@ class PhoenixTrainer:
                 dpg.add_text("Training:", color=self.theme_colors['text_dim'])
                 with dpg.group(horizontal=True):
                     dpg.add_button(label="Start Training", tag="start_btn", callback=self.start_training, width=140, height=32, show=not self.auto_start)
-                    dpg.add_button(label="Pause", tag="pause_btn", enabled=False, width=100, height=32)
-                    dpg.add_button(label="Stop", tag="stop_btn", enabled=False, width=100, height=32)
+                    dpg.add_button(label="Pause", tag="pause_btn", callback=self._toggle_training_pause, enabled=False, width=100, height=32)
+                    dpg.add_button(label="Stop", tag="stop_btn", callback=self._request_training_stop, enabled=False, width=100, height=32)
         
                 dpg.add_separator()
         
+                dpg.add_text("Controls available during supported training epochs", tag="control_status")
                 # Progress with enhanced styling
                 dpg.add_text("Progress:", color=self.theme_colors['text_dim'])
                 dpg.add_text("Preparing training", tag="training_phase", color=self.theme_colors["accent"])
@@ -1103,6 +1104,28 @@ class PhoenixTrainer:
         )
         training_thread.start()
         return True
+    def _toggle_training_pause(self):
+        trainer = getattr(self, "_controllable_trainer", None)
+        if trainer is None or not trainer.is_training:
+            return
+        if trainer.is_paused:
+            trainer.resume()
+            dpg.configure_item("pause_btn", label="Pause")
+            dpg.set_value("control_status", "Resume requested")
+        else:
+            trainer.pause()
+            dpg.configure_item("pause_btn", label="Resume")
+            dpg.set_value("control_status", "Pause requested; finishing current epoch")
+
+    def _request_training_stop(self):
+        trainer = getattr(self, "_controllable_trainer", None)
+        if trainer is None or not trainer.is_training:
+            return
+        trainer.stop()
+        dpg.configure_item("pause_btn", enabled=False)
+        dpg.configure_item("stop_btn", enabled=False)
+        dpg.set_value("control_status", "Stop requested; preserving completed epoch")
+
     def _assert_precision_supported(self, config):
         """Validate resolved settings, not the hidden standalone UI defaults."""
         from modules.phoenix_trainer.training_runtime import normalize_precision_mode
@@ -1199,6 +1222,9 @@ class PhoenixTrainer:
 
             def epoch_start_callback(epoch):
                 nonlocal model_config_written
+                if job["config"].get("model_key") == "dual_contour_segmentation" and trainer.is_training:
+                    self._controllable_trainer = trainer
+                    self._ui_events.put(("controls", True))
                 self._queue_ui_value("epoch_text", f"Epoch {epoch + 1}/{job['config']['epochs']}")
                 self._queue_ui_value("batch_progress", 0.0)
                 self._queue_ui_value("batch_text", "Starting epoch...")
@@ -1304,6 +1330,8 @@ class PhoenixTrainer:
                 f"Starting {job['model_type']} training...", "SUCCESS"
             )
             test_metrics = trainer.train()
+            self._controllable_trainer = None
+            self._ui_events.put(("controls", False))
             self._queue_ui_value("training_phase", "Finalizing run artifacts")
 
             if not model_config_written:
@@ -1433,6 +1461,8 @@ class PhoenixTrainer:
                 self._ui_events.put(("refresh_queue",))
 
         finally:
+            self._controllable_trainer = None
+            self._ui_events.put(("controls", False))
             self._active_run_recorder = None
             self.is_training = False
             self.current_job = None
@@ -1759,6 +1789,12 @@ class PhoenixTrainer:
                         dpg.fit_axis_data("dice_x_axis")
                     elif tag.endswith("_iou_series"):
                         dpg.fit_axis_data("iou_x_axis")
+            elif kind == "controls":
+                _, enabled = event
+                for tag in ("pause_btn", "stop_btn"):
+                    dpg.configure_item(tag, enabled=enabled)
+                if not enabled:
+                    dpg.configure_item("pause_btn", label="Pause")
             elif kind == "log":
                 _, message, level = event
                 self._append_log_to_ui(message, level)
