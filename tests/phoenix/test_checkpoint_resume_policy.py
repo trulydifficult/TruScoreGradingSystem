@@ -99,12 +99,13 @@ def test_resume_requires_complete_shared_and_trainer_specific_state():
         node.value for node in ast.walk(payload)
         if isinstance(node, ast.Constant) and isinstance(node.value, str)
     }
-    assert {"scheduler_class", "trainer_state", "rng_state"} <= payload_keys
+    assert {"checkpoint_schema_version", "scheduler_class", "trainer_state", "rng_state"} <= payload_keys
     validate = methods["validate_resume_compatibility"]
     validate_text = ast.unparse(validate)
     for required in (
         "early_stopping_patience", "early_stopping_min_delta", "monitor_metric",
-        "monitor_mode", "num_workers", "device", "validate_rng_state",
+        "monitor_mode", "num_workers", "device", "checkpoint_schema_version",
+        "optimizer tensor shape mismatch", "validate_rng_state",
         "validate_trainer_checkpoint_state",
     ):
         assert required in validate_text
