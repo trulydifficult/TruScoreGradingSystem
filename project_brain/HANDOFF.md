@@ -2459,3 +2459,14 @@ At head `36f6851`, all five PR-required workflow families passed:
 
 These are CI/source checks. Native Qt, real-corpus conversion/export and
 native checkpoint continuation remain distinct gates.
+
+
+# NEW SESSION START HERE — 2026-12-11 PR #6 continuity pointer
+
+The current authoritative continuation is [SESSION_START.md](SESSION_START.md).
+This pointer does not create a second backlog; the active objective,
+verified evidence and next tasks live only in that bounded snapshot.
+The older October 15 marker and all intervening dated markers below/above
+are retained as historical evidence, not current instructions. Use
+[PROJECT_MEMORY_INDEX.md](PROJECT_MEMORY_INDEX.md) for the current document
+authority map and ADR 0027 for the checkpoint-recovery contract.
