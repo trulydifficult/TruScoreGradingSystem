@@ -138,6 +138,7 @@ class PhoenixTrainingQueueApp:
         self.trainer_process = None
         self.active_dataset_id = None
         self._ui_events = thread_queue.Queue()
+        self.accelerator_capabilities = None
         
         # Paths
         self.project_root = Path(__file__).parents[3]
@@ -246,7 +247,30 @@ class PhoenixTrainingQueueApp:
         dpg.setup_dearpygui()
         dpg.show_viewport()
         dpg.set_primary_window("primary_window", True)
+        threading.Thread(target=self._probe_accelerator, daemon=True, name="phoenix-gpu-probe").start()
     
+    def _probe_accelerator(self):
+        """Probe in an isolated process; never allocate a GPU context in the queue."""
+        try:
+            result = subprocess.run(
+                [sys.executable, "-c", "import json; from modules.phoenix_trainer.hardware_backend import probe_torch_accelerator; print(json.dumps(probe_torch_accelerator().to_dict()))"],
+                cwd=str(SRC_PATH), env=build_torch_runtime_environment(),
+                capture_output=True, text=True, timeout=120, check=True,
+            )
+            capabilities = json.loads(result.stdout.strip().splitlines()[-1])
+        except Exception as exc:
+            logger.exception("Accelerator capability probe failed")
+            capabilities = {"ready": False, "error": str(exc)}
+        self._ui_events.put(("accelerator_capabilities", capabilities))
+
+    def _supported_precisions(self, dataset):
+        if str(dataset.get("hardware_hint", "gpu")).lower() == "cpu":
+            return ["fp32"]
+        caps = getattr(self, "accelerator_capabilities", None) or {}
+        if not caps.get("ready"):
+            return []
+        return [mode for mode in ("fp32", "fp16", "bf16") if caps.get(mode + "_compute")]
+
     def apply_theme(self):
         """Apply TruScore theme"""
         with dpg.theme() as global_theme:
@@ -848,7 +872,13 @@ class PhoenixTrainingQueueApp:
                 ):
                     fields[key] = dpg.add_input_double(label=label, default_value=float(editor_training.get(key, default)), format="%.8f", width=140, callback=self._invalidate_configuration_edit, user_data=(dataset_id, key))
                 fields["optimizer"] = dpg.add_combo(["adamw", "adam"], label="Optimizer", default_value=editor_training.get("optimizer", "adamw"), width=140, callback=self._invalidate_configuration_edit, user_data=(dataset_id, "optimizer"))
-                fields["precision"] = dpg.add_combo(["fp32", "fp16", "bf16"], label="Precision", default_value=editor_training.get("precision", "fp16" if dataset.get("hardware_hint") != "cpu" else "fp32"), width=140, callback=self._invalidate_configuration_edit, user_data=(dataset_id, "precision"))
+                supported = self._supported_precisions(dataset)
+                caps = getattr(self, "accelerator_capabilities", None) or {}
+                dpg.add_text(f"GPU: {caps.get('name', 'Checking accelerator...')} | {caps.get('backend', 'pending')}")
+                for mode in ("fp32", "fp16", "bf16"):
+                    if mode not in supported:
+                        dpg.add_text(f"{mode.upper()} unavailable: {caps.get('precision_errors', {}).get(mode, caps.get('error', 'Not verified for this device'))}", wrap=350)
+                fields["precision"] = dpg.add_combo(supported, label="Precision", default_value=editor_training.get("precision", "fp16" if dataset.get("hardware_hint") != "cpu" else "fp32"), width=140, callback=self._invalidate_configuration_edit, user_data=(dataset_id, "precision"))
                 for key, label, default in (
                     ("early_stopping", "Early stopping", True),
                     ("grad_accumulation", "Gradient accumulation", False),
@@ -1063,7 +1093,7 @@ class PhoenixTrainingQueueApp:
                 raise ValueError("Seed must be unsigned 32-bit; workers must be nonnegative")
             if values["gradient_clipping"] and values["grad_clip_norm"] <= 0:
                 raise ValueError("Gradient clip norm must be positive")
-            if values["precision"] not in {"fp32", "fp16", "bf16"}:
+            if values["precision"] not in self._supported_precisions(dataset):
                 raise ValueError("Unsupported precision")
             if config.get("hardware_hint", "cpu").lower() == "cpu" and values["precision"] != "fp32":
                 raise ValueError("CPU training requires FP32")
@@ -1178,6 +1208,12 @@ class PhoenixTrainingQueueApp:
             )
             return
 
+        if dataset.get("config", {}).get("model_key") == "dual_contour_unet":
+            precision = dataset["config"].get("training_config", {}).get("precision", "fp16")
+            if precision not in self._supported_precisions(dataset):
+                self._record_monitor_event("accelerator_blocked", f"Precision {precision} is not verified for the selected accelerator.", dataset=dataset.get("name"), status="pending")
+                self.queue_running = False
+                return
         dataset_path = Path(dataset["path"])
         active_path = self.active_dir / dataset_path.name
 
@@ -1405,7 +1441,10 @@ class PhoenixTrainingQueueApp:
                 break
 
             kind = event[0]
-            if kind == "new_dataset":
+            if kind == "accelerator_capabilities":
+                self.accelerator_capabilities = event[1]
+                self.update_queue_display()
+            elif kind == "new_dataset":
                 dataset_path = Path(event[1])
                 if dataset_path.exists() and not any(
                     Path(d["path"]) == dataset_path for d in self.datasets
