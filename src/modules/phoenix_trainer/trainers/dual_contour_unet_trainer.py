@@ -369,6 +369,8 @@ class DualContourUNetTrainer(BaseTrainer):
     def train(self):
         """Run validation-based model selection, then evaluate its best checkpoint."""
         super().train()
+        if self.training_interrupted:
+            return None
         best_checkpoint = self.output_dir / "best_model.pth"
         if not best_checkpoint.is_file():
             raise RuntimeError("Phoenix completed without producing a best validation checkpoint.")
