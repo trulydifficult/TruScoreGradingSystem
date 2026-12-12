@@ -203,3 +203,35 @@ def test_failed_payload_validation_never_publishes_resume_job(
     with pytest.raises(ValueError, match="mask contract failed"):
         resume_run.create_resume_job(source, pending)
     assert list(pending.iterdir()) == []
+
+
+def test_queue_owns_a_distinct_resume_action():
+    root = Path(__file__).resolve().parents[2]
+    source = (root / "src/modules/phoenix_trainer/phoenix_training_queue_standalone.py").read_text()
+    tree = __import__("ast").parse(source)
+    app = next(node for node in tree.body
+               if isinstance(node, __import__("ast").ClassDef)
+               and node.name == "PhoenixTrainingQueueApp")
+    methods = {node.name: node for node in app.body if isinstance(node, __import__("ast").FunctionDef)}
+    resume_text = __import__("ast").unparse(methods["_resume_interrupted_job"])
+    repeat_text = __import__("ast").unparse(methods["_clone_completed_job"])
+    assert "create_resume_job" in resume_text
+    assert "clone_reviewed_job" not in resume_text
+    assert "clone_reviewed_job" in repeat_text
+    assert "Resume Interrupted Run" in source
+
+
+def test_trainer_worker_validates_recovery_before_training_dispatch():
+    root = Path(__file__).resolve().parents[2]
+    source = (root / "src/modules/phoenix_trainer/phoenix_trainer_dpg.py").read_text()
+    tree = __import__("ast").parse(source)
+    app = next(node for node in tree.body
+               if isinstance(node, __import__("ast").ClassDef)
+               and node.name == "PhoenixTrainer")
+    method = next(node for node in app.body
+                  if isinstance(node, __import__("ast").FunctionDef)
+                  and node.name == "_train_job")
+    text = __import__("ast").unparse(method)
+    assert text.index("validate_resume_request") < text.index("self.create_trainer")
+    assert text.index("copy_parent_best_checkpoints") < text.index("self.create_trainer")
+    assert "lineage=lineage" in text
