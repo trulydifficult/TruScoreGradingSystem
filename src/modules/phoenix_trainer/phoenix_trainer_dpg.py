@@ -1161,6 +1161,17 @@ class PhoenixTrainer:
                 job["config"]["dataset_path"] = str(active_path)
                 dataset_path = active_path
 
+            recovery = None
+            lineage = None
+            recovery_request_path = dataset_path / "recovery_request.json"
+            if recovery_request_path.is_file():
+                from modules.phoenix_trainer.resume_run import (
+                    copy_parent_best_checkpoints,
+                    validate_resume_request,
+                )
+                recovery = validate_resume_request(dataset_path)
+                lineage = recovery["lineage"]
+
             output_root = Path(job["config"]["output_dir"]).expanduser()
             if not output_root.is_absolute():
                 output_root = self.project_root / output_root
@@ -1171,7 +1182,14 @@ class PhoenixTrainer:
                 dataset_path=dataset_path,
                 resolved_config=job["config"],
                 dataset_config=job.get("dataset_config", {}),
+                lineage=lineage,
             )
+            if recovery is not None:
+                copy_parent_best_checkpoints(recovery, recorder.run_dir)
+                recorder.log(
+                    f"CONTINUATION OF {lineage['parent_run_id']} | "
+                    f"checkpoint_sha256={lineage['checkpoint_sha256']}"
+                )
             self._active_run_recorder = recorder
             recorder.write_dataset_reference(dataset_path)
             job["config"] = dict(recorder.resolved_config)
