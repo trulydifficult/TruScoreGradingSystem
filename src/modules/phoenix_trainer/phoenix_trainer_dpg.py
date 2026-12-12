@@ -285,6 +285,16 @@ class PhoenixTrainer:
                 dpg.add_text("VRAM allocation", color=self.theme_colors["text_dim"])
                 dpg.add_progress_bar(tag="gpu_vram_bar", width=-1, height=32, overlay="Waiting")
                 dpg.add_spacer(height=12)
+                with dpg.table(header_row=False, borders_innerV=True, borders_innerH=True, policy=dpg.mvTable_SizingStretchSame):
+                    for _ in range(3):
+                        dpg.add_table_column()
+                    for sensors in ((("Clock", "clock"), ("Board power", "power"), ("Fan speed", "fan")), (("Edge temperature", "edge"), ("Junction temperature", "junction"), ("Memory temperature", "memory"))):
+                        with dpg.table_row():
+                            for label, key in sensors:
+                                with dpg.group():
+                                    dpg.add_text(label, color=self.theme_colors["text_dim"])
+                                    dpg.add_text("N/A", tag="sensor_" + key, color=self.theme_colors["accent"])
+                                    dpg.add_spacer(height=10)
                 dpg.add_text("Waiting for hardware sample", tag="amd_telemetry_text", wrap=620)
                 dpg.add_separator()
                 with dpg.plot(label="GPU and VRAM utilization history", height=-1, width=-1):
@@ -1765,6 +1775,8 @@ class PhoenixTrainer:
                 for tag in ("gpu_util_bar", "gpu_vram_bar"):
                     dpg.set_value(tag, 0.0)
                     dpg.configure_item(tag, overlay="Unavailable")
+                for key in ("clock", "power", "fan", "edge", "junction", "memory"):
+                    dpg.set_value("sensor_" + key, "N/A")
                 return sample["reason"]
             util = sample["gpu_utilization_pct"]
             used, total = sample["vram_used_bytes"], sample["vram_total_bytes"]
@@ -1784,6 +1796,16 @@ class PhoenixTrainer:
             dpg.fit_axis_data("hardware_x")
             def fmt(value, unit="", scale=1):
                 return "N/A" if value is None else f"{value / scale:.1f}{unit}"
+            temperatures_by_name = {name.lower(): value for name, value in sample["temperatures_c"].items()}
+            for key, value, unit in (
+                ("clock", sample["gpu_clock_mhz"], " MHz"),
+                ("power", sample["power_w"], " W"),
+                ("fan", sample["fan_rpm"], " RPM"),
+                ("edge", temperatures_by_name.get("edge"), " °C"),
+                ("junction", temperatures_by_name.get("junction"), " °C"),
+                ("memory", temperatures_by_name.get("mem", temperatures_by_name.get("memory")), " °C"),
+            ):
+                dpg.set_value("sensor_" + key, fmt(value, unit))
             temperatures = " | ".join(f"{name}: {fmt(value, ' °C')}" for name, value in sample["temperatures_c"].items()) or "Temperatures: N/A"
             return "\n".join([
                 f"GPU: {fmt(sample['gpu_utilization_pct'], '%' )} | Clock: {fmt(sample['gpu_clock_mhz'], ' MHz')}",
