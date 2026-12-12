@@ -220,6 +220,40 @@ def capture_rng_state() -> Dict[str, Any]:
     return state
 
 
+def validate_rng_state(state: Mapping[str, Any], require_cuda: bool = False) -> None:
+    """Validate every RNG snapshot before any model/optimizer state is mutated."""
+    if not isinstance(state, Mapping):
+        raise ValueError("Checkpoint RNG state must be a mapping")
+    required = {"python", "numpy", "torch"}
+    missing = required - set(state)
+    if missing:
+        raise ValueError(f"Checkpoint RNG state is incomplete: {sorted(missing)}")
+
+    import numpy as np
+    import torch
+
+    try:
+        random.Random().setstate(state["python"])
+        np.random.RandomState().set_state(state["numpy"])
+        torch.Generator(device="cpu").set_state(state["torch"])
+    except Exception as exc:
+        raise ValueError(f"Checkpoint CPU RNG state is invalid: {exc}") from exc
+
+    if require_cuda:
+        if not torch.cuda.is_available():
+            raise RuntimeError("Checkpoint requires GPU RNG restoration but no GPU is available")
+        cuda_states = state.get("torch_cuda")
+        if not isinstance(cuda_states, (list, tuple)):
+            raise ValueError("Checkpoint is missing CUDA RNG state")
+        if len(cuda_states) != torch.cuda.device_count():
+            raise ValueError(
+                "Checkpoint CUDA RNG device count differs from the current runtime: "
+                f"checkpoint={len(cuda_states)}, current={torch.cuda.device_count()}"
+            )
+        if any(not torch.is_tensor(value) or value.device.type != "cpu" for value in cuda_states):
+            raise ValueError("Checkpoint CUDA RNG snapshots must be CPU tensors")
+
+
 def restore_rng_state(state: Mapping[str, Any]) -> None:
     """Restore RNG state previously captured by capture_rng_state."""
     if not state:
@@ -381,8 +415,10 @@ class TrainingRuntime:
             ),
         }
 
-    def load_state_dict(self, state: Mapping[str, Any]) -> None:
-        """Restore scaler state only when runtime-critical settings match."""
+    def validate_state_dict(self, state: Mapping[str, Any]) -> None:
+        """Validate runtime and scaler state without mutating the live runtime."""
+        if not isinstance(state, Mapping):
+            raise ValueError("Checkpoint runtime state must be a mapping")
         expected = self.state_dict()
         for key in (
             "precision",
@@ -390,17 +426,30 @@ class TrainingRuntime:
             "gradient_clipping",
             "grad_clip_norm",
         ):
-            if key in state and state[key] != expected[key]:
+            if key not in state or state[key] != expected[key]:
                 raise RuntimeError(
                     f"Checkpoint runtime mismatch for {key}: "
-                    f"checkpoint={state[key]!r}, current={expected[key]!r}"
+                    f"checkpoint={state.get(key)!r}, current={expected[key]!r}"
                 )
 
         scaler_state = state.get("scaler_state_dict")
+        if self.scaler is None and scaler_state is not None:
+            raise RuntimeError(
+                "Checkpoint contains FP16 scaler state but the current "
+                "precision policy does not use a scaler"
+            )
+        if self.scaler is not None and scaler_state is None:
+            raise RuntimeError("Checkpoint is missing required FP16 scaler state")
+        if self.scaler is not None:
+            from copy import deepcopy
+            try:
+                deepcopy(self.scaler).load_state_dict(scaler_state)
+            except Exception as exc:
+                raise ValueError(f"Checkpoint FP16 scaler state is invalid: {exc}") from exc
+
+    def load_state_dict(self, state: Mapping[str, Any]) -> None:
+        """Restore scaler state after a non-mutating compatibility preflight."""
+        self.validate_state_dict(state)
+        scaler_state = state.get("scaler_state_dict")
         if scaler_state is not None:
-            if self.scaler is None:
-                raise RuntimeError(
-                    "Checkpoint contains FP16 scaler state but the current "
-                    "precision policy does not use a scaler"
-                )
             self.scaler.load_state_dict(scaler_state)
