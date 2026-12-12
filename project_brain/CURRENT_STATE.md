@@ -579,3 +579,42 @@ export includes split_manifest.json and dataset_contract.json; otherwise the
 contract records the exact blocking reason and the export remains useful as
 ground truth but is not training-ready. Existing corpus filenames have not
 been renamed or assumed to match this convention.
+
+ 
+## 2026-12-11 — Phoenix trainer, dataset handoff and interruption recovery synchronization
+
+Reviewed against PR #6 head `36f6851e60864e36300fa521d65e8ef98012fcbc`.
+
+### Phoenix trainer/dashboard implementation
+
+The current source now contains a dedicated `DualContourUNetTrainer`, registered under exact model key `dual_contour_unet`. It is distinct from the existing RGB+normal photometric U-Net: input is RGB (3 channels), target is two independent binary masks (physical outer card and printed graphic). The trainer validates the dual-contour dataset contract, source-image hashes and physical-card split integrity; consumes native-resolution images/masks with 512px training patches; reports separate outer/graphic Dice and IoU; selects using validation metrics; and evaluates the held-out test split after training, without using test data for model selection. Queue preflight requires the exact model key, valid contract and nonempty splits. Unsupported pairings remain explicit errors.
+
+Phoenix's operator workspace has dedicated Overview, Analytics, Hardware, Console and Results tabs. Current source provides live phase and batch reporting, loss/throughput, overall progress and approximate training ETA, AMD sensor tiles, per-run hardware telemetry history, detailed trainer logs and an independent read-only results viewer. Queue owns scheduling/lifecycle; trainer owns execution and detailed monitoring.
+
+Operator native ROCm evidence already recorded in HANDOFF:
+- BF16 five-epoch dual-contour run completed on RX 7900 XTX / ROCm 7.2. Held-out mean Dice 0.8897429 (outer 0.9181353, graphic 0.8613505), five test images.
+- Separate FP16 five-epoch repeat run completed; held-out mean Dice 0.9295736 (outer 0.9531970, graphic 0.9059502), five test images.
+These are different non-controlled runs; no precision-only conclusion is supported. Operator inspected the redesigned Monitor and Results views and reported the Monitor looked good and Results was useful. An earlier Analytics view had an empty graph after three epochs; chart population remains a focused native verification item.
+
+### Dataset Studio dual-contour workflow
+
+The active PR #6 source now separates preparation, preview, review, final export and Phoenix publication:
+1. Labels import/conversion prepares immutable `dual_contour_v1` sidecars from matching proposals/images, preserving exact source vertices and provenance.
+2. A separate explicit action generates native-resolution preview masks. These are visual aids only and do not attest ground truth.
+3. Verification presents prepared contours and preview masks; explicit review of both contours creates immutable SHA-bound `annotation_review_v1` receipts.
+4. Export/Analysis produces the final reviewed dataset: two native-resolution binary masks per image, two COCO polygon instances, image copies and provenance. A deterministic physical-card grouped train/validation/test split is included only when identity and minimum-card requirements are met.
+5. Dataset Studio stages a separate dataset copy to Phoenix pending only when the contract is training-ready.
+
+The six-digit physical-card identity convention is `NNNNNN_a` (front) / `NNNNNN_b` (back); sides of one card remain grouped. Front-only cards are valid. Missing/ambiguous identity or fewer than three physical cards blocks a three-way split. No source corpus rename or deletion is authorized.
+
+Importing 50 images and 50 proposals does not automatically create the two masks: the preview action is explicit, and preview masks are not the final reviewed training export. The operator's real-corpus processing remains unverified until the explicit workflow is run and counts/logs/artifacts are inspected.
+
+### Interruption and recovery state
+
+Cooperative pause/stop, epoch-boundary interruption checkpoint creation, history persistence, interrupted terminal directory publication and queue startup reconciliation are implemented. Interrupted dual-contour runs skip held-out evaluation. At commits `1e14fb8` and `ce17a1e`, resume compatibility validation was added before state restoration, with AST tests for restore ordering and rejection of checkpoints lacking saved config. Critical checks include optimizer/schedule, dimensions, precision/channels, model identity, accumulation/clipping, seed/determinism and epoch schedule.
+
+Still not implemented: queue-driven continuation creation from an interrupted run, original best-checkpoint carry-forward into the new run, recovery lineage/provenance, and end-to-end/native ROCm resume acceptance. See ADR 0027. Do not label resume ready.
+
+### Latest CI checkpoint
+
+At PR #6 head `36f6851`, all five required workflow families passed: Annotation Integrity (48926303323), Dataset Integrity (48926303234), Phoenix Dataset Handoff (48926303232), Phoenix Foundation (48926303235), and Project Memory Integrity (48926303242). This is CI/source evidence, not native GUI or real-corpus acceptance.
