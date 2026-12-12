@@ -162,29 +162,19 @@ class PhoenixTrainer:
             self.create_preflight_banner()
             dpg.add_separator()
             
-            # Main layout - 2 panels with glassmorphic styling (queue removed - using standalone queue app)
-            with dpg.group(horizontal=True):
-                
-                # LEFT PANEL: Active Training (expanded) with glass border
-                with dpg.child_window(width=700, height=-1, border=True):
-                    self.create_training_panel()
-                
-                dpg.add_spacer(width=8)
-                
-                # RIGHT PANEL: Advanced Training Configuration with glass border
-                with dpg.child_window(width=-1, height=-1, border=True):
-                    if self.auto_start:
-                        # Preserve resolver defaults without exposing competing controls.
-                        with dpg.group(show=False):
-                            self.create_advanced_config_panel()
-                            self.create_presets_panel()
-                        dpg.add_text("Queue-managed training", color=self.theme_colors["success"])
-                        dpg.add_text("Resolved run configuration (read only)")
-                        dpg.add_input_text(tag="resolved_run_config", multiline=True, readonly=True, width=-1, height=400)
-                    else:
+            if self.auto_start:
+                with dpg.group(show=False):
+                    self.create_advanced_config_panel()
+                    self.create_presets_panel()
+                self.create_training_panel()
+            else:
+                with dpg.group(horizontal=True):
+                    with dpg.child_window(width=700, height=-1, border=True):
+                        self.create_training_panel()
+                    with dpg.child_window(width=-1, height=-1, border=True):
                         self.create_advanced_config_panel()
                         self.create_presets_panel()
-        
+
         # Load dataset from queue if provided
         if self.dataset_from_queue:
             self.load_dataset_from_queue(self.dataset_from_queue)
@@ -229,6 +219,7 @@ class PhoenixTrainer:
         
                 # Dataset controls with enhanced button styling
                 dpg.add_text("Dataset:", color=self.theme_colors['text_dim'])
+                dpg.add_text("Waiting for dataset", tag="dataset_summary")
                 with dpg.group(horizontal=True):
                     dpg.add_button(label="Load Dataset", callback=self.open_dataset_browser, width=200, height=32, show=not self.auto_start)
         
@@ -265,6 +256,7 @@ class PhoenixTrainer:
                 dpg.add_text("Accuracy (if classification): N/A", tag="acc_text", show=not self.auto_start, color=self.theme_colors['text'])
                 dpg.add_text("Dual-contour metrics: waiting", tag="contour_metrics", wrap=620)
                 dpg.add_text("Run state: waiting", tag="run_state")
+                dpg.add_text("Best validation Dice: -- | Epoch duration: --", tag="analytics_summary")
             
                 # Loss plot placeholder
                 dpg.add_separator()
@@ -318,6 +310,11 @@ class PhoenixTrainer:
                 with dpg.child_window(tag="training_log", height=-1, border=True):
                     dpg.add_text("Waiting to start training...", tag="log_initial", color=self.theme_colors['text_dim'])
     
+            if self.auto_start:
+                with dpg.tab(label="Resolved Configuration"):
+                    dpg.add_text("Immutable run configuration (read only)")
+                    dpg.add_input_text(tag="resolved_run_config", multiline=True, readonly=True, width=-1, height=-1)
+
             with dpg.tab(label="Results & Artifacts", tag="results_tab"):
                 dpg.add_text("Waiting for training completion", tag="results_status")
                 dpg.add_input_text(tag="results_report", multiline=True, readonly=True, width=-1, height=440)
@@ -1188,6 +1185,7 @@ class PhoenixTrainer:
 
             self._queue_ui_value("current_job", job["name"])
             self._queue_ui_value("model_type", job["model_type"])
+            self._queue_ui_value("dataset_summary", f"{job['name']} | {job['config'].get('image_size', 'N/A')} px patches | {job['config'].get('precision', 'N/A')}")
 
             self.log_message("Initializing trainer...", "INFO")
             trainer = self.create_trainer(job["model_type"], job["config"])
@@ -1221,6 +1219,10 @@ class PhoenixTrainer:
                     if points:
                         self._queue_ui_value(tag, [[p[0] for p in points], [p[1] for p in points]])
                 self._queue_ui_value("contour_metrics", " | ".join(f"{key}: {float(metrics[key]):.4f}" for key in ("outer_dice", "graphic_dice", "mean_dice", "outer_iou", "graphic_iou", "mean_iou") if key in metrics))
+                dice_points = [(e, m["mean_dice"]) for e, m in metric_history if "mean_dice" in m]
+                if dice_points:
+                    best_epoch, best_dice = max(dice_points, key=lambda point: point[1])
+                    self._queue_ui_value("analytics_summary", f"Best validation Dice: {best_dice:.4f} (epoch {best_epoch}) | Epoch duration: {metrics.get('epoch_time', 0):.1f} s")
                 recorder.record_metrics(
                     metrics,
                     epoch=getattr(trainer, "current_epoch", 0) + 1,
@@ -1831,13 +1833,7 @@ class PhoenixTrainer:
                 ("memory", temperatures_by_name.get("mem", temperatures_by_name.get("memory")), " °C"),
             ):
                 dpg.set_value("sensor_" + key, fmt(value, unit))
-            temperatures = " | ".join(f"{name}: {fmt(value, ' °C')}" for name, value in sample["temperatures_c"].items()) or "Temperatures: N/A"
-            return "\n".join([
-                f"GPU: {fmt(sample['gpu_utilization_pct'], '%' )} | Clock: {fmt(sample['gpu_clock_mhz'], ' MHz')}",
-                f"VRAM: {fmt(sample['vram_used_bytes'], ' GiB', 1024**3)} / {fmt(sample['vram_total_bytes'], ' GiB', 1024**3)}",
-                temperatures,
-                f"Power: {fmt(sample['power_w'], ' W')} | Fan: {fmt(sample['fan_rpm'], ' RPM')}",
-            ])
+            return "Live driver telemetry · sampled every 2 seconds"
         except Exception:
             logger.exception("AMD telemetry sample failed")
             return "Hardware telemetry unavailable"
