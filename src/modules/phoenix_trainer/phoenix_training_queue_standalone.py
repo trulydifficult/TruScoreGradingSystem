@@ -664,7 +664,7 @@ class PhoenixTrainingQueueApp:
                 
                 # 🚨 FIX: Use 'pipeline' field (not 'model_type')
                 dataset_info = {
-                    'id': len(self.datasets) + 1,
+                    'id': max((d['id'] for d in self.datasets), default=0) + 1,
                     'name': config.get('dataset_name', dataset_path.name),
                     'path': str(dataset_path),
                     'model_type': config.get('pipeline', config.get('model_type', 'Unknown')),  # Try 'pipeline' first
@@ -684,7 +684,7 @@ class PhoenixTrainingQueueApp:
         else:
             # No config file, create basic info
             dataset_info = {
-                'id': len(self.datasets) + 1,
+                'id': max((d['id'] for d in self.datasets), default=0) + 1,
                 'name': dataset_path.name,
                 'path': str(dataset_path),
                 'model_type': 'Unknown',
@@ -1235,6 +1235,12 @@ class PhoenixTrainingQueueApp:
                 return
         dataset_path = Path(dataset["path"])
         active_path = self.active_dir / dataset_path.name
+        # Legacy jobs may reuse a basename; never let an old terminal directory
+        # masquerade as the result of a new worker.
+        if any((root / dataset_path.name).exists() for root in (self.completed_dir, self.failed_dir)):
+            self._record_monitor_event("job_identity_collision", "Existing terminal job directory; submit a new uniquely identified job.", dataset=dataset.get("name"), status="pending")
+            self.queue_running = False
+            return
 
         if dataset_path.parent == self.pending_dir:
             import shutil
@@ -1511,7 +1517,7 @@ class PhoenixTrainingQueueApp:
     def _reconcile_pending_directory(self):
         """Reconcile saved queue state with the authoritative pending directory."""
         pending_dirs = sorted(
-            (path for path in self.pending_dir.iterdir() if path.is_dir()),
+            (path for path in self.pending_dir.iterdir() if path.is_dir() and not path.name.startswith(".")),
             key=lambda path: path.name,
         )
         pending_paths = {str(path.resolve()) for path in pending_dirs}
