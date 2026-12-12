@@ -372,6 +372,7 @@ class DualContourUNetTrainer(BaseTrainer):
             best_checkpoint, map_location=self.device, weights_only=False
         )
         self.model.load_state_dict(checkpoint["model_state_dict"])
+        self.report_phase("Evaluating held-out test set")
         metrics = self.evaluate_test()
         metrics["selected_checkpoint"] = str(best_checkpoint)
         report = self.output_dir / "test_metrics.json"
