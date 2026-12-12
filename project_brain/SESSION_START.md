@@ -139,7 +139,7 @@ resume feature.
 
 ## Historical evidence retained
 The earlier Phoenix foundation work began on `refactor/phoenix-foundation`;
-that branch name is historical, not the current PR #6 branch. The card094
+that branch name is historical, not the current PR #6 branch; earlier snapshots are archived in [history/SESSION_START_ARCHIVE_THROUGH_2026-10-19.md](history/SESSION_START_ARCHIVE_THROUGH_2026-10-19.md). The card094
 fixture (`20b5df6`) remains serialization evidence, not pixel-level truth;
 proposal records with `segmentation_ground_truth=false` are not masks.
 See [DATASET_TO_PHOENIX_HANDOFF_AUDIT.md](DATASET_TO_PHOENIX_HANDOFF_AUDIT.md)
