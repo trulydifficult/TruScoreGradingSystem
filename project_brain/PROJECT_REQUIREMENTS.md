@@ -103,7 +103,7 @@ checkpoint recovery.
 Source implementation now includes queue-owned immutable continuation
 staging, checkpoint schema v2, pre-restore state validation, DataLoader
 generator state, best-checkpoint carry-forward and parent/child run lineage.
-All five PR #6 CI workflow families pass on source head `7ca5e24`.
+All five PR #6 CI workflow families pass on source head `dc963cc`.
 Requirement remains **IN PROGRESS** because native ROCm interruption,
 application restart, queue continuation, parent hash preservation and
 successful held-out completion have not yet been verified.
