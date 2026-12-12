@@ -34,9 +34,9 @@ Regression coverage:
 `tests/phoenix/test_resume_run.py`,
 `tests/phoenix/test_checkpoint_resume_policy.py`, and
 `tests/phoenix/test_run_artifacts.py`. At source head
-`7ca5e24a06d8bc65a09cec3c639186018e76956d`, all five required CI workflows
-passed: Annotation Integrity 708, Dataset Integrity 553, Phoenix Dataset
-Handoff 425, Phoenix Foundation 793, Project Memory Integrity 587.
+`dc963cca25f36df194be74d9ecfdb893eabd7290`, all five required CI workflows
+passed: Annotation Integrity 721, Dataset Integrity 566, Phoenix Dataset
+Handoff 425, Phoenix Foundation 806, Project Memory Integrity 600.
 
 Remaining acceptance: fresh schema-v2 dual-contour run → stop after a
 completed epoch → application/queue restart → queue Resume action → new child
