@@ -66,7 +66,7 @@
 
 # TruScoreGradingSystem — Refactor Status
 
-Last continuity update: 2026-10-21 (reusable Studio/plugin review receipts; CI-only)
+Last continuity update: 2026-12-12 (Phoenix continuation source/CI implemented; native ROCm acceptance pending)
 Base whole-subsystem audit: 2026-10-16/17; many modules still PARTIAL
 
 > Current actionable handoff and evidence tiers: SESSION_START.md.
