@@ -14,7 +14,6 @@ plans into the current backlog without checking source first.
 The queue-driven continuation workflow is now **implemented in source** for
 the dedicated RGB dual-contour trainer. The next task is to validate it on the
 operator's native RX 7900 XTX / ROCm workstation, not to recreate it.
-
 The current code provides:
 - Queue-owned **Resume Interrupted Run**, distinct from fresh
   **Create New Training Run**. It is offered only for eligible interrupted
@@ -42,7 +41,6 @@ The current code provides:
 - Old checkpoint schemas are rejected explicitly. A schema-1/legacy
   interrupted checkpoint is not eligible; generate a fresh schema-2 run
   before testing resume.
-
 Key source owners:
 - `src/modules/phoenix_trainer/resume_run.py`
 - `src/modules/phoenix_trainer/trainers/base_trainer.py`
@@ -73,10 +71,8 @@ Key source owners:
    combined `training_history.json`, held-out test metrics, both parent and
    child results, and queue lifecycle. Repeat an interruption on a child if
    practical to verify multi-generation lineage.
-
 Do not claim native resume is accepted until this end-to-end test passes.
 CI/headless tests are not native ROCm recovery evidence.
-
 See [ADR 0027](decisions/0027-phoenix-interrupted-run-recovery.md).
 
 ## Current verified project state
@@ -90,7 +86,6 @@ required GitHub Actions workflow families green:
 - Phoenix Dataset Handoff — run 425
 - Phoenix Foundation — run 793
 - Project Memory Integrity — run 587
-
 Phoenix Foundation covers compile, unit tests and application smoke launches.
 The new recovery tests cover immutable staging, parent preservation, digest
 mismatch, unsupported parent state/schema, queue action ownership, worker
@@ -112,7 +107,6 @@ The operator workflow remains deliberately simple:
   binary masks, two COCO polygon instances per image, provenance and a
   physical-card-grouped train/validation/test split when eligible.
 - Dataset Studio stages a separate copy to Phoenix only when training-ready.
-
 Six-digit physical-card identity is `NNNNNN_a` front / `NNNNNN_b` back.
 Both sides stay in one split; front-only is valid. Ambiguous identity or fewer
 than three distinct physical cards blocks a three-way split. No corpus rename,
@@ -129,7 +123,6 @@ native-resolution data using 512px patches; reports per-contour Dice/IoU;
 selects by validation and evaluates held-out test data after training.
 It is separate from the RGB+normal photometric U-Net. Unsupported task/model
 pairings fail explicitly.
-
 Prior native RX 7900 XTX / ROCm 7.2 runs recorded in HANDOFF:
 - BF16, five epochs: held-out mean Dice 0.8897429.
 - Separate FP16 repeat, five epochs: held-out mean Dice 0.9295736.
@@ -145,7 +138,6 @@ Overview/Analytics/Hardware/Console/Results tabs and a read-only results view.
 Cooperative pause/stop occurs at epoch boundaries; interrupted runs are
 published separately and reconciled on queue startup. Interrupted dual-
 contour jobs skip held-out test evaluation.
-
 Checkpoint schema v2 is the only eligible recovery format. Compatibility
 checks include optimizer/scheduler, batch/image size, precision/channels,
 model/task identity, accumulation/clipping, deterministic seed/epoch
@@ -191,7 +183,6 @@ Use HANDOFF.md as append-only history and CODE_ARCHAEOLOGY.md before replacing
 behavior. Inspect current `src/`, tests, duplicate/legacy/Checkplz
 implementations and Git history before substantial code changes. Current
 source and verified runtime outrank stale documentation.
-
 Preserve user data and artifacts. Do not rename/delete existing datasets or
 checkpoints. No fabricated metrics or success. CI, headless tests, native Qt,
 native ROCm execution and model-quality acceptance are separate evidence
