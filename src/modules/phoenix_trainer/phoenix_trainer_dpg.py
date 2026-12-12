@@ -1290,7 +1290,12 @@ class PhoenixTrainer:
             )
             self.write_blockchain_export(job, completed_path, self._last_metrics)
 
-            report = {"run_directory": str(recorder.run_dir), "completed_epochs": completed_epoch, "final_epoch_metrics": self._last_metrics, "held_out_test_metrics": test_metrics if isinstance(test_metrics, dict) else None, "artifacts": recorder.artifact_inventory()}
+            test_path = recorder.run_dir / "test_metrics.json"
+            try:
+                held_out = json.loads(test_path.read_text()) if test_path.is_file() else None
+            except (OSError, ValueError):
+                held_out = None
+            report = {"run_directory": str(recorder.run_dir), "completed_epochs": completed_epoch, "final_epoch_metrics": self._last_metrics, "held_out_test_metrics": held_out, "artifacts": recorder.artifact_inventory()}
             self._queue_ui_value("results_status", "Training completed")
             self._queue_ui_value("results_report", json.dumps(report, indent=2, default=str))
             self._queue_ui_value("trainer_tabs", "results_tab")
