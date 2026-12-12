@@ -215,73 +215,78 @@ class PhoenixTrainer:
         dpg.add_text("Active Training", color=self.theme_colors['accent'])
         dpg.add_separator()
         
-        # Current job info with premium styling
-        with dpg.group():
-            dpg.add_text("Current Job:", color=self.theme_colors['text_dim'])
-            dpg.add_text("No active training", tag="current_job", color=self.theme_colors['warning'])
-            dpg.add_spacer(height=4)
-            dpg.add_text("Model Type:", color=self.theme_colors['text_dim'])
-            dpg.add_text("N/A", tag="model_type", color=self.theme_colors['text'])
+        with dpg.tab_bar(tag="trainer_tabs"):
+            with dpg.tab(label="Overview", tag="overview_tab"):
+                # Current job info with premium styling
+                with dpg.group():
+                    dpg.add_text("Current Job:", color=self.theme_colors['text_dim'])
+                    dpg.add_text("No active training", tag="current_job", color=self.theme_colors['warning'])
+                    dpg.add_spacer(height=4)
+                    dpg.add_text("Model Type:", color=self.theme_colors['text_dim'])
+                    dpg.add_text("N/A", tag="model_type", color=self.theme_colors['text'])
         
-        dpg.add_separator()
+                dpg.add_separator()
         
-        # Dataset controls with enhanced button styling
-        dpg.add_text("Dataset:", color=self.theme_colors['text_dim'])
-        with dpg.group(horizontal=True):
-            dpg.add_button(label="Load Dataset", callback=self.open_dataset_browser, width=200, height=32, show=not self.auto_start)
+                # Dataset controls with enhanced button styling
+                dpg.add_text("Dataset:", color=self.theme_colors['text_dim'])
+                with dpg.group(horizontal=True):
+                    dpg.add_button(label="Load Dataset", callback=self.open_dataset_browser, width=200, height=32, show=not self.auto_start)
         
-        dpg.add_separator()
+                dpg.add_separator()
         
-        # Training controls
-        dpg.add_text("Training:", color=self.theme_colors['text_dim'])
-        with dpg.group(horizontal=True):
-            dpg.add_button(label="Start Training", tag="start_btn", callback=self.start_training, width=140, height=32, show=not self.auto_start)
-            dpg.add_button(label="Pause", tag="pause_btn", enabled=False, width=100, height=32)
-            dpg.add_button(label="Stop", tag="stop_btn", enabled=False, width=100, height=32)
+                # Training controls
+                dpg.add_text("Training:", color=self.theme_colors['text_dim'])
+                with dpg.group(horizontal=True):
+                    dpg.add_button(label="Start Training", tag="start_btn", callback=self.start_training, width=140, height=32, show=not self.auto_start)
+                    dpg.add_button(label="Pause", tag="pause_btn", enabled=False, width=100, height=32)
+                    dpg.add_button(label="Stop", tag="stop_btn", enabled=False, width=100, height=32)
         
-        dpg.add_separator()
+                dpg.add_separator()
         
-        # Progress with enhanced styling
-        dpg.add_text("Progress:", color=self.theme_colors['text_dim'])
-        dpg.add_progress_bar(tag="epoch_progress", default_value=0.0, width=-1, height=24)
-        dpg.add_text("Epoch 0/0", tag="epoch_text", color=self.theme_colors['text'])
-        dpg.add_progress_bar(tag="batch_progress", default_value=0.0, width=-1)
-        dpg.add_text("Waiting for batches", tag="batch_text", wrap=620)
-        dpg.add_text("Live loss / throughput: N/A", tag="batch_metrics", wrap=620)
+                # Progress with enhanced styling
+                dpg.add_text("Progress:", color=self.theme_colors['text_dim'])
+                dpg.add_progress_bar(tag="epoch_progress", default_value=0.0, width=-1, height=24)
+                dpg.add_text("Epoch 0/0", tag="epoch_text", color=self.theme_colors['text'])
+                dpg.add_progress_bar(tag="batch_progress", default_value=0.0, width=-1)
+                dpg.add_text("Waiting for batches", tag="batch_text", wrap=620)
+                dpg.add_text("Live loss / throughput: N/A", tag="batch_metrics", wrap=620)
         
-        dpg.add_separator()
+                dpg.add_separator()
         
-        # Real-time metrics header
-        dpg.add_text("Training Metrics:", color=self.theme_colors['accent'])
+            with dpg.tab(label="Training Analytics"):
+                # Real-time metrics header
+                dpg.add_text("Training Metrics:", color=self.theme_colors['accent'])
         
-        with dpg.child_window(height=260, border=True):
-            dpg.add_text("Loss: N/A", tag="loss_text", color=self.theme_colors['text'])
-            dpg.add_text("Learning Rate: N/A", tag="lr_text", color=self.theme_colors['text'])
-            dpg.add_text("mAP (if detection): N/A", tag="map_text", color=self.theme_colors['text'])
-            dpg.add_text("Accuracy (if classification): N/A", tag="acc_text", color=self.theme_colors['text'])
-            dpg.add_text("Dual-contour metrics: waiting", tag="contour_metrics", wrap=620)
-            dpg.add_text("Run state: waiting", tag="run_state")
+                with dpg.child_window(height=420, border=True):
+                    dpg.add_text("Loss: N/A", tag="loss_text", color=self.theme_colors['text'])
+                    dpg.add_text("Learning Rate: N/A", tag="lr_text", color=self.theme_colors['text'])
+                    dpg.add_text("mAP (if detection): N/A", tag="map_text", color=self.theme_colors['text'])
+                    dpg.add_text("Accuracy (if classification): N/A", tag="acc_text", color=self.theme_colors['text'])
+                    dpg.add_text("Dual-contour metrics: waiting", tag="contour_metrics", wrap=620)
+                    dpg.add_text("Run state: waiting", tag="run_state")
             
-            # Loss plot placeholder
-            dpg.add_separator()
-            dpg.add_text("Loss Curve:", color=self.theme_colors['text_dim'])
-            with dpg.plot(label="Training Loss", height=200, width=-1):
-                dpg.add_plot_legend()
-                dpg.add_plot_axis(dpg.mvXAxis, label="Iteration", tag="loss_x_axis")
-                dpg.add_plot_axis(dpg.mvYAxis, label="Loss", tag="loss_y_axis")
-                dpg.add_line_series([], [], label="Train Loss", parent="loss_y_axis", tag="loss_series")
-                dpg.add_line_series([], [], label="Validation Loss", parent="loss_y_axis", tag="val_loss_series")
+                    # Loss plot placeholder
+                    dpg.add_separator()
+                    dpg.add_text("Loss Curve:", color=self.theme_colors['text_dim'])
+                    with dpg.plot(label="Training Loss", height=300, width=-1):
+                        dpg.add_plot_legend()
+                        dpg.add_plot_axis(dpg.mvXAxis, label="Epoch", tag="loss_x_axis")
+                        dpg.add_plot_axis(dpg.mvYAxis, label="Loss", tag="loss_y_axis")
+                        dpg.add_line_series([], [], label="Train Loss", parent="loss_y_axis", tag="loss_series")
+                        dpg.add_line_series([], [], label="Validation Loss", parent="loss_y_axis", tag="val_loss_series")
         
-        dpg.add_separator()
+                dpg.add_separator()
         
-        dpg.add_text("AMD GPU Telemetry", color=self.theme_colors["accent"])
-        dpg.add_text("Waiting for hardware sample", tag="amd_telemetry_text", wrap=620)
-        dpg.add_separator()
+            with dpg.tab(label="Hardware Monitor"):
+                dpg.add_text("AMD GPU Telemetry", color=self.theme_colors["accent"])
+                dpg.add_text("Waiting for hardware sample", tag="amd_telemetry_text", wrap=620)
+                dpg.add_separator()
 
-        # Training log with premium styling
-        dpg.add_text("Training Log:", color=self.theme_colors['accent'])
-        with dpg.child_window(tag="training_log", height=220, border=True):
-            dpg.add_text("Waiting to start training...", tag="log_initial", color=self.theme_colors['text_dim'])
+            with dpg.tab(label="Training Console"):
+                # Training log with premium styling
+                dpg.add_text("Training Log:", color=self.theme_colors['accent'])
+                with dpg.child_window(tag="training_log", height=-1, border=True):
+                    dpg.add_text("Waiting to start training...", tag="log_initial", color=self.theme_colors['text_dim'])
     
     def create_presets_panel(self):
         """Preset profiles for rapid configuration (non-destructive)."""
