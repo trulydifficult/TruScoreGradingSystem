@@ -147,6 +147,7 @@ class PhoenixTrainingQueueApp:
         self.active_dir = self.queue_dir / "active"
         self.completed_dir = self.queue_dir / "completed"
         self.failed_dir = self.queue_dir / "failed"
+        self.interrupted_dir = self.queue_dir / "interrupted"
         self.state_file = self.queue_dir / "queue_state.json"
         self.monitor_dir = self.queue_dir / "monitor"
         self.monitor_event_file = self.monitor_dir / "queue_events.jsonl"
@@ -169,6 +170,7 @@ class PhoenixTrainingQueueApp:
             self.active_dir,
             self.completed_dir,
             self.failed_dir,
+            self.interrupted_dir,
             self.monitor_dir,
         ]:
             dir_path.mkdir(parents=True, exist_ok=True)
@@ -844,7 +846,7 @@ class PhoenixTrainingQueueApp:
             dpg.add_text(f"Pipeline: {dataset['model_type']}")
             dpg.add_text(f"Images: {dataset['image_count']}")
             dpg.add_text(f"Status: {dataset['status']}")
-            if dataset.get("status") in {"completed", "failed"}:
+            if dataset.get("status") in {"completed", "failed", "interrupted"}:
                 if config.get("model_key") == "dual_contour_unet":
                     dpg.add_button(label="Create New Training Run", callback=self._clone_completed_job, user_data=dataset_id)
                 if run_reference and run_reference.get("run_dir"):
@@ -1242,7 +1244,7 @@ class PhoenixTrainingQueueApp:
         active_path = self.active_dir / dataset_path.name
         # Legacy jobs may reuse a basename; never let an old terminal directory
         # masquerade as the result of a new worker.
-        if any((root / dataset_path.name).exists() for root in (self.completed_dir, self.failed_dir)):
+        if any((root / dataset_path.name).exists() for root in (self.completed_dir, self.failed_dir, self.interrupted_dir)):
             self._record_monitor_event("job_identity_collision", "Existing terminal job directory; submit a new uniquely identified job.", dataset=dataset.get("name"), status="pending")
             self.queue_running = False
             return
@@ -1353,7 +1355,22 @@ class PhoenixTrainingQueueApp:
             completed_path = self.completed_dir / name
             failed_path = self.failed_dir / name
 
-            if completed_path.exists():
+            interrupted_path = self.interrupted_dir / name
+            if interrupted_path.exists():
+                dataset["status"] = "interrupted"
+                dataset["path"] = str(interrupted_path)
+                dataset["completed_at"] = datetime.now().isoformat()
+                run_reference = self._read_json_file(interrupted_path / "training_run.json") or {}
+                self._record_monitor_event(
+                    "dataset_interrupted",
+                    f"Training interrupted on dataset {dataset.get('name')}; artifacts preserved.",
+                    dataset=dataset.get("name"),
+                    run_id=run_reference.get("run_id"),
+                    status="interrupted",
+                    details={"return_code": return_code, "run_dir": run_reference.get("run_dir")},
+                )
+                self._set_monitor_runtime_display(state="interrupted", dataset_name=dataset.get("name"))
+            elif completed_path.exists():
                 dataset["status"] = "completed"
                 dataset["path"] = str(completed_path)
                 dataset["completed_at"] = datetime.now().isoformat()
@@ -1495,7 +1512,7 @@ class PhoenixTrainingQueueApp:
 
     def _clone_completed_job(self, sender, app_data, user_data):
         dataset = next((d for d in self.datasets if d["id"] == user_data), None)
-        if not dataset or dataset.get("status") not in {"completed", "failed"}:
+        if not dataset or dataset.get("status") not in {"completed", "failed", "interrupted"}:
             return
         source = Path(dataset["path"])
         pending = self.pending_dir
