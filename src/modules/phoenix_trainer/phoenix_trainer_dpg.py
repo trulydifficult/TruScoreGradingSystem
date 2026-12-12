@@ -245,13 +245,16 @@ class PhoenixTrainer:
         dpg.add_text("Progress:", color=self.theme_colors['text_dim'])
         dpg.add_progress_bar(tag="epoch_progress", default_value=0.0, width=-1, height=24)
         dpg.add_text("Epoch 0/0", tag="epoch_text", color=self.theme_colors['text'])
+        dpg.add_progress_bar(tag="batch_progress", default_value=0.0, width=-1)
+        dpg.add_text("Waiting for batches", tag="batch_text", wrap=620)
+        dpg.add_text("Live loss / throughput: N/A", tag="batch_metrics", wrap=620)
         
         dpg.add_separator()
         
         # Real-time metrics header
         dpg.add_text("Training Metrics:", color=self.theme_colors['accent'])
         
-        with dpg.child_window(height=300, border=True):
+        with dpg.child_window(height=260, border=True):
             dpg.add_text("Loss: N/A", tag="loss_text", color=self.theme_colors['text'])
             dpg.add_text("Learning Rate: N/A", tag="lr_text", color=self.theme_colors['text'])
             dpg.add_text("mAP (if detection): N/A", tag="map_text", color=self.theme_colors['text'])
@@ -277,7 +280,7 @@ class PhoenixTrainer:
 
         # Training log with premium styling
         dpg.add_text("Training Log:", color=self.theme_colors['accent'])
-        with dpg.child_window(tag="training_log", height=-1, border=True):
+        with dpg.child_window(tag="training_log", height=220, border=True):
             dpg.add_text("Waiting to start training...", tag="log_initial", color=self.theme_colors['text_dim'])
     
     def create_presets_panel(self):
@@ -1159,6 +1162,9 @@ class PhoenixTrainer:
 
             def epoch_start_callback(epoch):
                 nonlocal model_config_written
+                self._queue_ui_value("epoch_text", f"Epoch {epoch + 1}/{job['config']['epochs']}")
+                self._queue_ui_value("batch_progress", 0.0)
+                self._queue_ui_value("batch_text", "Starting epoch...")
                 if not model_config_written:
                     recorder.write_model_config(trainer)
                     model_config_written = True
@@ -1230,6 +1236,12 @@ class PhoenixTrainer:
                 )
                 self._export_low_confidence(job, epoch, self._last_metrics)
 
+            def live_batch_callback(epoch, batch, total, loss, mean_loss, throughput):
+                self._queue_ui_value("batch_progress", batch / max(total, 1))
+                self._queue_ui_value("batch_text", f"Epoch {epoch}/{job['config']['epochs']} | Batch {batch}/{total}")
+                self._queue_ui_value("batch_metrics", f"Batch loss: {loss:.5f} | Running loss: {mean_loss:.5f} | {throughput:.1f} patches/s")
+
+            trainer.live_batch_callback = live_batch_callback
             trainer.register_callback("on_log_message", trainer_log_callback)
             trainer.register_callback("on_epoch_start", epoch_start_callback)
             trainer.register_callback("on_metrics_update", metrics_callback)
@@ -1615,11 +1627,14 @@ class PhoenixTrainer:
         timestamp = datetime.now().strftime("%H:%M:%S")
         log_text = f"[{timestamp}] {message}"
         if dpg.does_item_exist("training_log"):
+            if dpg.does_item_exist("log_initial"):
+                dpg.delete_item("log_initial")
             dpg.add_text(
                 log_text,
                 color=color_map.get(level, self.theme_colors["text"]),
                 parent="training_log",
             )
+            dpg.set_y_scroll("training_log", -1)
 
     def _drain_ui_events(self):
         """Apply worker-originated UI events on the Dear PyGui main thread."""
