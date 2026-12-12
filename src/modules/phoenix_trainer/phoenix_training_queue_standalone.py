@@ -876,46 +876,49 @@ class PhoenixTrainingQueueApp:
             if config.get("model_key") == "dual_contour_unet" and dataset.get("status") in {"pending", "queued"}:
                 dpg.add_text("Edit settings, then save and approve before dispatch.")
                 fields = {}
-                for key, label, default in (
-                    ("epochs", "Epochs", 50),
-                    ("batch_size", "Batch size", 1),
-                    ("image_size", "Patch size (px)", 512),
-                    ("checkpoint_interval", "Checkpoint interval", 5),
-                ):
-                    fields[key] = dpg.add_input_int(label=label, default_value=int(editor_training.get(key, default)), width=140, callback=self._invalidate_configuration_edit, user_data=(dataset_id, key))
-                for key, label, default in (
-                    ("learning_rate", "Learning rate", 0.0001),
-                    ("weight_decay", "Weight decay (AdamW)", 0.01),
-                ):
-                    fields[key] = dpg.add_input_double(label=label, default_value=float(editor_training.get(key, default)), format="%.8f", width=140, callback=self._invalidate_configuration_edit, user_data=(dataset_id, key))
-                fields["optimizer"] = dpg.add_combo(["adamw", "adam"], label="Optimizer", default_value=editor_training.get("optimizer", "adamw"), width=140, callback=self._invalidate_configuration_edit, user_data=(dataset_id, "optimizer"))
-                supported = self._supported_precisions(dataset)
-                caps = getattr(self, "accelerator_capabilities", None) or {}
-                dpg.add_text(f"GPU: {caps.get('name', 'Checking accelerator...')} | {caps.get('backend', 'pending')}")
-                for mode in ("fp32", "fp16", "bf16"):
-                    if mode not in supported:
-                        dpg.add_text(f"{mode.upper()} unavailable: {caps.get('precision_errors', {}).get(mode, caps.get('error', 'Not verified for this device'))}", wrap=350)
-                fields["precision"] = dpg.add_combo(supported, label="Precision", default_value=editor_training.get("precision", "fp16" if dataset.get("hardware_hint") != "cpu" else "fp32"), width=140, callback=self._invalidate_configuration_edit, user_data=(dataset_id, "precision"))
-                for key, label, default in (
-                    ("early_stopping", "Early stopping", True),
-                    ("grad_accumulation", "Gradient accumulation", False),
-                    ("gradient_clipping", "Gradient clipping", True),
-                    ("deterministic", "Deterministic training", True),
-                ):
-                    fields[key] = dpg.add_checkbox(label=label, default_value=bool(editor_training.get(key, default)), callback=self._invalidate_configuration_edit, user_data=(dataset_id, key))
-                for key, label, default in (
-                    ("early_stopping_patience", "Early stopping patience", 10),
-                    ("accumulation_steps", "Accumulation steps", 1),
-                    ("seed", "Random seed", 42),
-                    ("num_workers", "Data loader workers", 2),
-                ):
-                    fields[key] = dpg.add_input_int(label=label, default_value=int(editor_training.get(key, default)), width=140, callback=self._invalidate_configuration_edit, user_data=(dataset_id, key))
-                for key, label, default in (
-                    ("grad_clip_norm", "Gradient clip norm", 1.0),
-                    ("early_stopping_min_delta", "Early stopping minimum improvement", 0.001),
-                ):
-                    fields[key] = dpg.add_input_double(label=label, default_value=float(editor_training.get(key, default)), format="%.8f", width=140, callback=self._invalidate_configuration_edit, user_data=(dataset_id, key))
-                dpg.add_text("FP16/BF16 require GPU support. Scheduler: cosine annealing (backend fixed)", wrap=350)
+                with dpg.tab_bar():
+                    with dpg.tab(label="Training & Optimizer"):
+                        for key, label, default in (
+                            ("epochs", "Epochs", 50),
+                            ("batch_size", "Batch size", 1),
+                            ("image_size", "Patch size (px)", 512),
+                            ("checkpoint_interval", "Checkpoint interval", 5),
+                        ):
+                            fields[key] = dpg.add_input_int(label=label, default_value=int(editor_training.get(key, default)), width=140, callback=self._invalidate_configuration_edit, user_data=(dataset_id, key))
+                        for key, label, default in (
+                            ("learning_rate", "Learning rate", 0.0001),
+                            ("weight_decay", "Weight decay (AdamW)", 0.01),
+                        ):
+                            fields[key] = dpg.add_input_double(label=label, default_value=float(editor_training.get(key, default)), format="%.8f", width=140, callback=self._invalidate_configuration_edit, user_data=(dataset_id, key))
+                        fields["optimizer"] = dpg.add_combo(["adamw", "adam"], label="Optimizer", default_value=editor_training.get("optimizer", "adamw"), width=140, callback=self._invalidate_configuration_edit, user_data=(dataset_id, "optimizer"))
+                        supported = self._supported_precisions(dataset)
+                        caps = getattr(self, "accelerator_capabilities", None) or {}
+                        dpg.add_text(f"GPU: {caps.get('name', 'Checking accelerator...')} | {caps.get('backend', 'pending')}")
+                        for mode in ("fp32", "fp16", "bf16"):
+                            if mode not in supported:
+                                dpg.add_text(f"{mode.upper()} unavailable: {caps.get('precision_errors', {}).get(mode, caps.get('error', 'Not verified for this device'))}", wrap=350)
+                        fields["precision"] = dpg.add_combo(supported, label="Precision", default_value=editor_training.get("precision", "fp16" if dataset.get("hardware_hint") != "cpu" else "fp32"), width=140, callback=self._invalidate_configuration_edit, user_data=(dataset_id, "precision"))
+                    with dpg.tab(label="Stability & Reproducibility"):
+                        for key, label, default in (
+                            ("early_stopping", "Early stopping", True),
+                            ("grad_accumulation", "Gradient accumulation", False),
+                            ("gradient_clipping", "Gradient clipping", True),
+                            ("deterministic", "Deterministic training", True),
+                        ):
+                            fields[key] = dpg.add_checkbox(label=label, default_value=bool(editor_training.get(key, default)), callback=self._invalidate_configuration_edit, user_data=(dataset_id, key))
+                        for key, label, default in (
+                            ("early_stopping_patience", "Early stopping patience", 10),
+                            ("accumulation_steps", "Accumulation steps", 1),
+                            ("seed", "Random seed", 42),
+                            ("num_workers", "Data loader workers", 2),
+                        ):
+                            fields[key] = dpg.add_input_int(label=label, default_value=int(editor_training.get(key, default)), width=140, callback=self._invalidate_configuration_edit, user_data=(dataset_id, key))
+                        for key, label, default in (
+                            ("grad_clip_norm", "Gradient clip norm", 1.0),
+                            ("early_stopping_min_delta", "Early stopping minimum improvement", 0.001),
+                        ):
+                            fields[key] = dpg.add_input_double(label=label, default_value=float(editor_training.get(key, default)), format="%.8f", width=140, callback=self._invalidate_configuration_edit, user_data=(dataset_id, key))
+                        dpg.add_text("FP16/BF16 require GPU support. Scheduler: cosine annealing (backend fixed)", wrap=350)
                 status_item = dpg.add_text("Ready" if self._configuration_ready(dataset) else "Configuration approval required", tag="configuration_status")
                 dpg.add_button(label="Save and Approve Configuration", callback=self._save_dual_contour_configuration, user_data=(dataset_id, fields, status_item))
             elif requested_training:
