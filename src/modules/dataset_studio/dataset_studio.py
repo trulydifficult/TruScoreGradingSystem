@@ -233,6 +233,13 @@ class DualContourQueueWorker(QThread):
 _ACTIVE_DUAL_CONTOUR_QUEUE_WORKERS = set()
 
 
+def _wait_for_dual_contour_queue_workers():
+    """Finish atomic publication or cleanup before Qt destroys running threads."""
+    for worker in tuple(_ACTIVE_DUAL_CONTOUR_QUEUE_WORKERS):
+        worker.wait()
+
+
+
 class DualContourMaskExportWorker(QThread):
     """Background export of reviewed native-resolution dual-contour masks."""
     export_completed = pyqtSignal(dict)
@@ -5231,7 +5238,7 @@ Proceed with export?
         current = self._approved_membership is not None and self._approved_membership == self._export_membership
         self._last_dual_contour_export_path = Path(output) if current else None
         queue_ready = bool(current and result.get("training_ready") and result.get("split_ready"))
-        self.queue_dual_contour_btn.setEnabled(queue_ready)
+        self.queue_dual_contour_btn.setEnabled(queue_ready and getattr(self, '_dual_contour_queue_worker', None) is None)
         self.dual_contour_export_status_label.setText(
             f"Exported {result['image_count']} images, "
             f"{result['mask_count']} masks and "
@@ -5277,7 +5284,7 @@ Proceed with export?
             return
         if getattr(self, "_dual_contour_queue_worker", None) is not None:
             return
-        if any(worker.source == source for worker in _ACTIVE_DUAL_CONTOUR_QUEUE_WORKERS):
+        if any(worker.source.name == source.name for worker in _ACTIVE_DUAL_CONTOUR_QUEUE_WORKERS):
             QMessageBox.warning(self, "Phoenix Queue Blocked", "This export is already being queued.")
             return
         if not (source / "dataset_contract.json").is_file() or not (source / "split_manifest.json").is_file():
@@ -5285,6 +5292,10 @@ Proceed with export?
             return
         worker = DualContourQueueWorker(source, self.logger)
         self._dual_contour_queue_worker = worker
+        app = QApplication.instance()
+        if not getattr(app, '_dual_queue_shutdown_hook', False):
+            app.aboutToQuit.connect(_wait_for_dual_contour_queue_workers)
+            app._dual_queue_shutdown_hook = True
         _ACTIVE_DUAL_CONTOUR_QUEUE_WORKERS.add(worker)
         self.queue_dual_contour_btn.setEnabled(False)
         self.open_export_queue_btn.setEnabled(False)
