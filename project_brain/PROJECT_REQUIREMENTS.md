@@ -85,3 +85,14 @@ then benchmark Detectron2/PointRend and other candidate masks/contours
 against **held-out human-reviewed physical boundary and station error**.
 Choose architecture and accuracy thresholds based on evidence, not the
 existence of a training pipeline.
+
+
+## Phoenix operational recovery requirement — 2026-12-11
+
+| ID | Origin | Capability / required output | How to verify acceptance |
+|---|---|---|---|
+| PHX-REC-01 | ENGINEERING + ADR 0027 | An interrupted supported training run can be continued into a new immutable run with complete optimizer/scheduler/precision/RNG/epoch/history state, preserved original best model, checkpoint integrity and parent-child provenance. The original run and dataset remain unchanged. | Compatibility rejection tests; restore-order tests; parent artifact hash preservation; unique child identity; state/epoch continuity; queue restart/recovery test; real native ROCm interruption → application restart → continuation. CI and a checkpoint load smoke test alone are insufficient. |
+
+This requirement is **IN PROGRESS / NOT RESUME-READY** until all ADR 0027
+source, CI and native ROCm acceptance gates pass. A fresh training run is not
+checkpoint recovery.
