@@ -109,3 +109,21 @@ TruScore datasets; current seven-card manual COCO detection fidelity
 is accepted, precision masks/rotated polygons are not, and the two
 Dataset Studio Phoenix export buttons remain unsuitable pending
 deliberate model/label contract and handoff repair.
+
+
+## 2026-12-12 — Portable AI continuity contract strengthened
+
+The project-brain system is intended to let a different AI model reconstruct
+the exact current branch, evidence tier, architecture and next reproducible
+task without relying on chat history or an external memory MCP.
+
+The canonical-memory CI contract now checks not only document presence,
+relative-link integrity, bounded active snapshot and indexed ADRs, but also
+that SESSION_START identifies the active PR #6 branch, the native ROCm
+checkpoint-recovery objective, the owning `resume_run.py` implementation
+and checkpoint schema version 2. It also verifies that ADR 0027 is indexed
+and records the remaining native acceptance gate.
+
+This is a continuity/navigation test, not proof that the application feature
+works. Source tests, CI, native GUI and native ROCm acceptance remain separate
+evidence tiers.
