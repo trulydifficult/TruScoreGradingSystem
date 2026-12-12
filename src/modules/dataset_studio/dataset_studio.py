@@ -143,6 +143,96 @@ class DualContourMaskPreviewWorker(QThread):
             })
 
 
+class DualContourQueueWorker(QThread):
+    progress = pyqtSignal(str)
+    succeeded = pyqtSignal(str)
+    failed = pyqtSignal(str)
+
+    def __init__(self, source, logger):
+        super().__init__()
+        self.source = source
+        self.logger = logger
+
+    def run(self):
+        import shutil
+        import tempfile
+        source = self.source
+        contract_path = source / "dataset_contract.json"
+        try:
+            contract = json.loads(contract_path.read_text(encoding="utf-8"))
+            if contract.get("dataset_type") != "dual_contour_segmentation" or not contract.get("training_ready"):
+                raise ValueError(contract.get("training_readiness_reason", "Dataset is not training-ready."))
+            project_root = Path(__file__).resolve().parents[3]
+            pending = project_root / "exports" / "training_queue" / "pending"
+            pending.mkdir(parents=True, exist_ok=True)
+            queue_name = source.name
+            destination = pending / queue_name
+            if destination.exists():
+                raise FileExistsError(f"Queue entry already exists: {destination}")
+            staging = Path(tempfile.mkdtemp(prefix=f".{queue_name}.staging-", dir=str(pending)))
+            shutil.rmtree(staging)
+            try:
+                self.progress.emit("Copying reviewed export…")
+                shutil.copytree(source, staging)
+                self.progress.emit("Validating staged images, masks and splits…")
+                # Use the trainer's actual preflight against the staged copy.
+                from types import SimpleNamespace
+                from modules.phoenix_trainer.trainers.dual_contour_unet_trainer import DualContourUNetTrainer
+                validator = SimpleNamespace(dataset_path=staging)
+                staged_contract, split, coco = DualContourUNetTrainer._read_contract(validator)
+                if not staged_contract.get("training_ready") or not staged_contract.get("split_ready") or not staged_contract.get("segmentation_ground_truth"):
+                    raise ValueError("Staged export is not reviewed and training-ready")
+                records = DualContourUNetTrainer._build_records(validator, staged_contract, split, coco)
+                image_count = sum(len(group) for group in records)
+                dataset_config = {
+                    "schema": "truscore_phoenix_dataset_config_v1",
+                    "dataset_name": source.name,
+                    "model_type": "Dual-Contour U-Net",
+                    "model_architecture": "Dual-Contour U-Net (RGB, two independent binary outputs)",
+                    "model_key": "dual_contour_unet",
+                    "dataset_type": "dual_contour_segmentation",
+                    "pipeline": "Dual-Contour U-Net",
+                    "input_channels": 3,
+                    "target_channels": 2,
+                    "input_modality": "rgb",
+                    "target_encoding": "two_independent_binary_masks",
+                    "split_manifest": "split_manifest.json",
+                    "image_count": image_count,
+                    "priority": 1,
+                    "hardware_hint": "gpu",
+                    "export_source": "Dataset Studio reviewed dual-contour segmentation",
+                    "export_time": datetime.now().isoformat(),
+                    "training_config": {
+                        "image_size": 512,
+                        "batch_size": 1,
+                        "epochs": 50,
+                        "learning_rate": 0.0001,
+                        "optimizer": "adamw",
+                        "weight_decay": 0.01,
+                        "checkpoint_interval": 5,
+                        "monitor_metric": "mean_dice",
+                        "monitor_mode": "max",
+                    },
+                }
+                (staging / "dataset_config.json").write_text(
+                    json.dumps(dataset_config, indent=2, sort_keys=True) + "\n",
+                    encoding="utf-8",
+                )
+                os.rename(staging, destination)
+            except Exception:
+                shutil.rmtree(staging, ignore_errors=True)
+                raise
+
+            self.succeeded.emit(str(destination))
+        except Exception as exc:
+            self.logger.exception("Could not publish dual-contour dataset to Phoenix queue")
+            self.failed.emit(str(exc))
+
+
+# Keep active workers alive even if the workspace is closed.
+_ACTIVE_DUAL_CONTOUR_QUEUE_WORKERS = set()
+
+
 class DualContourMaskExportWorker(QThread):
     """Background export of reviewed native-resolution dual-contour masks."""
     export_completed = pyqtSignal(dict)
@@ -5185,90 +5275,41 @@ Proceed with export?
         except (ValueError, TypeError, OSError) as error:
             QMessageBox.warning(self, "Phoenix Queue Blocked", str(error))
             return
-        contract_path = source / "dataset_contract.json"
-        split_path = source / "split_manifest.json"
-        if not source.is_dir() or not contract_path.is_file() or not split_path.is_file():
-            QMessageBox.warning(
-                self, "Phoenix Queue Blocked",
-                "Export a dataset with a valid physical-card split before queueing."
-            )
+        if getattr(self, "_dual_contour_queue_worker", None) is not None:
             return
-        try:
-            contract = json.loads(contract_path.read_text(encoding="utf-8"))
-            if contract.get("dataset_type") != "dual_contour_segmentation" or not contract.get("training_ready"):
-                raise ValueError(contract.get("training_readiness_reason", "Dataset is not training-ready."))
-            project_root = Path(__file__).resolve().parents[3]
-            pending = project_root / "exports" / "training_queue" / "pending"
-            pending.mkdir(parents=True, exist_ok=True)
-            queue_name = source.name
-            destination = pending / queue_name
-            if destination.exists():
-                raise FileExistsError(f"Queue entry already exists: {destination}")
-            staging = Path(tempfile.mkdtemp(prefix=f".{queue_name}.staging-", dir=str(pending)))
-            shutil.rmtree(staging)
-            try:
-                shutil.copytree(source, staging)
-                # Use the trainer's actual preflight against the staged copy.
-                from types import SimpleNamespace
-                from modules.phoenix_trainer.trainers.dual_contour_unet_trainer import DualContourUNetTrainer
-                validator = SimpleNamespace(dataset_path=staging)
-                staged_contract, split, coco = DualContourUNetTrainer._read_contract(validator)
-                if not staged_contract.get("training_ready") or not staged_contract.get("split_ready") or not staged_contract.get("segmentation_ground_truth"):
-                    raise ValueError("Staged export is not reviewed and training-ready")
-                records = DualContourUNetTrainer._build_records(validator, staged_contract, split, coco)
-                image_count = sum(len(group) for group in records)
-                dataset_config = {
-                    "schema": "truscore_phoenix_dataset_config_v1",
-                    "dataset_name": source.name,
-                    "model_type": "Dual-Contour U-Net",
-                    "model_architecture": "Dual-Contour U-Net (RGB, two independent binary outputs)",
-                    "model_key": "dual_contour_unet",
-                    "dataset_type": "dual_contour_segmentation",
-                    "pipeline": "Dual-Contour U-Net",
-                    "input_channels": 3,
-                    "target_channels": 2,
-                    "input_modality": "rgb",
-                    "target_encoding": "two_independent_binary_masks",
-                    "split_manifest": "split_manifest.json",
-                    "image_count": image_count,
-                    "priority": 1,
-                    "hardware_hint": "gpu",
-                    "export_source": "Dataset Studio reviewed dual-contour segmentation",
-                    "export_time": datetime.now().isoformat(),
-                    "training_config": {
-                        "image_size": 512,
-                        "batch_size": 1,
-                        "epochs": 50,
-                        "learning_rate": 0.0001,
-                        "optimizer": "adamw",
-                        "weight_decay": 0.01,
-                        "checkpoint_interval": 5,
-                        "monitor_metric": "mean_dice",
-                        "monitor_mode": "max",
-                    },
-                }
-                (staging / "dataset_config.json").write_text(
-                    json.dumps(dataset_config, indent=2, sort_keys=True) + "\n",
-                    encoding="utf-8",
-                )
-                os.rename(staging, destination)
-            except Exception:
-                shutil.rmtree(staging, ignore_errors=True)
-                raise
-            self.queue_dual_contour_btn.setEnabled(False)
-            self.dual_contour_export_status_label.setText(
-                f"Phoenix queue entry published: {destination}"
-            )
-            self.update_status(f"Reviewed dual-contour dataset queued: {destination}")
-            QMessageBox.information(
-                self, "Phoenix Queue Updated",
-                f"Queued a separate copy of the reviewed dataset.\n\n{destination}\n\n"
-                "The original export remains unchanged. Open Phoenix Training Queue "
-                "to review and launch the job."
-            )
-        except Exception as exc:
-            self.logger.exception("Could not publish dual-contour dataset to Phoenix queue")
-            QMessageBox.warning(self, "Phoenix Queue Blocked", str(exc))
+        if any(worker.source == source for worker in _ACTIVE_DUAL_CONTOUR_QUEUE_WORKERS):
+            QMessageBox.warning(self, "Phoenix Queue Blocked", "This export is already being queued.")
+            return
+        if not (source / "dataset_contract.json").is_file() or not (source / "split_manifest.json").is_file():
+            QMessageBox.warning(self, "Phoenix Queue Blocked", "Select a reviewed export with a valid split.")
+            return
+        worker = DualContourQueueWorker(source, self.logger)
+        self._dual_contour_queue_worker = worker
+        _ACTIVE_DUAL_CONTOUR_QUEUE_WORKERS.add(worker)
+        self.queue_dual_contour_btn.setEnabled(False)
+        self.open_export_queue_btn.setEnabled(False)
+        self.dual_contour_export_status_label.setText("Preparing Phoenix queue copy…")
+        worker.progress.connect(self.dual_contour_export_status_label.setText)
+        worker.succeeded.connect(self._on_dual_contour_queue_success)
+        worker.failed.connect(self._on_dual_contour_queue_failure)
+        worker.finished.connect(self._on_dual_contour_queue_finished)
+        worker.finished.connect(lambda: _ACTIVE_DUAL_CONTOUR_QUEUE_WORKERS.discard(worker))
+        worker.finished.connect(worker.deleteLater)
+        worker.start()
+
+    def _on_dual_contour_queue_success(self, destination):
+        self.dual_contour_export_status_label.setText(f"Phoenix queue entry published: {destination}")
+        self.update_status(f"Reviewed dual-contour dataset queued: {destination}")
+        QMessageBox.information(self, "Phoenix Queue Updated", f"Queued a separate copy:\n{destination}")
+
+    def _on_dual_contour_queue_failure(self, message):
+        self.dual_contour_export_status_label.setText(f"Queue blocked: {message}")
+        QMessageBox.warning(self, "Phoenix Queue Blocked", message)
+
+    def _on_dual_contour_queue_finished(self):
+        self._dual_contour_queue_worker = None
+        self.open_export_queue_btn.setEnabled(True)
+        self.queue_dual_contour_btn.setEnabled(bool(getattr(self, "_last_dual_contour_export_path", None)))
 
     def _on_dual_contour_export_failed(self, message):
         self.export_dual_contour_btn.setEnabled(True)
