@@ -447,3 +447,29 @@ this task. Do not replace the active editor or copy legacy geometric
 fallbacks. ADR 0013 already specifies the target `dual_contour_v1`
 workflow and adapters; ADR 0021 formalizes the first isolated source
 validator. No old code, images, labels or checkpoints were removed.
+
+
+## 2026-12-12 — Phoenix checkpoint recovery archaeology
+
+Before adding queue continuation, current source and the retained historical
+Phoenix tree were compared.
+
+- Current `BaseTrainer` had a manual `resume_from` load path and a config
+  compatibility gate, but no queue-owned child-run creation or lineage.
+- Current `repeat_run.py` / fresh-run cloning copies the reviewed dataset
+  and config for a new run; it does not continue optimizer/checkpoint state.
+  It remains a separate workflow.
+- Historical `Checkplz/phoenix_tensorzero_training/enterprise_trainer.py`
+  includes a simpler checkpoint payload with epoch, model, optimizer,
+  metrics/history and config. It does not preserve the complete current
+  scheduler/scaler/RNG/early-stopping/DataLoader generator contract or
+  immutable parent-child recovery provenance.
+- Historical Phoenix queue implementations were inspected and do not
+  provide the required safe interrupted-run continuation action.
+- No historical implementation was found that should replace the current
+  task-specific design. Valuable legacy training algorithms remain archived
+  and are not being deleted or silently substituted.
+
+The current owner split is `resume_run.py` for queue-side staging and
+provenance validation, BaseTrainer/trainer extension hooks for state
+validation/restore, and RunRecorder for immutable run lineage. See ADR 0027.
