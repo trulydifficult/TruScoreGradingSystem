@@ -2,7 +2,7 @@
 **Reviewed: 2026-12-12.**
 Repository: `trulydifficult/TruScoreGradingSystem`
 Active work: **PR #6**, draft/open, branch `feature/annotation-dense-contour-canvas`.
-Latest reviewed head: `7ca5e24a06d8bc65a09cec3c639186018e76956d`.
+Latest reviewed head: `dc963cca25f36df194be74d9ecfdb893eabd7290`.
 PR: https://github.com/trulydifficult/TruScoreGradingSystem/pull/6
 This is the sole live continuation snapshot. Read it before older dated
 notes. Current source and latest CI on the active PR branch override stale
@@ -74,13 +74,13 @@ See [ADR 0027](decisions/0027-phoenix-interrupted-run-recovery.md).
 ## Current verified project state
 ### PR #6 and CI
 PR #6 remains open/draft, stacked on PR #5, PR #4 and the accepted Dataset
-Studio Verification work. Latest reviewed head `7ca5e24` has all five
+Studio Verification work. Latest reviewed head `dc963cc` has all five
 required GitHub Actions workflow families green:
-- Annotation Integrity — run 708
-- Dataset Integrity — run 553
-- Phoenix Dataset Handoff — run 425
-- Phoenix Foundation — run 793
-- Project Memory Integrity — run 587
+- Annotation Integrity — run 721
+- Dataset Integrity — run 566
+- Phoenix Dataset Handoff — run 438
+- Phoenix Foundation — run 806
+- Project Memory Integrity — run 600
 Phoenix Foundation covers compile, unit tests and application smoke launches.
 The new recovery tests cover immutable staging, parent preservation, digest
 mismatch, unsupported parent state/schema, queue action ownership, worker
