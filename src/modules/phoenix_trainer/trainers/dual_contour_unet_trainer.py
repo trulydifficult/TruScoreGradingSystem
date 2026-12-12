@@ -299,7 +299,7 @@ class DualContourUNetTrainer(BaseTrainer):
         patch_dataset = DualContourPatchDataset(self.val_records, self.image_size, False)
         loader = DataLoader(patch_dataset, batch_size=1, shuffle=False, num_workers=0)
         with torch.no_grad():
-            for images, targets, valid in loader:
+            for patch_index, (images, targets, valid) in enumerate(loader, 1):
                 images = images.to(self.device)
                 targets = targets.to(self.device)
                 valid = valid.to(self.device)
@@ -318,6 +318,8 @@ class DualContourUNetTrainer(BaseTrainer):
                     unions[channel] += torch.logical_or(p, t).sum().item()
                     predicted_counts[channel] += p.sum().item()
                     target_counts[channel] += t.sum().item()
+                if patch_index == 1 or patch_index % 10 == 0 or patch_index == len(loader):
+                    self.report_phase(f"Validation: patch {patch_index}/{len(loader)}")
         dice = (2 * intersections + 1e-7) / (predicted_counts + target_counts + 1e-7)
         iou = (intersections + 1e-7) / (unions + 1e-7)
         return {
@@ -337,7 +339,7 @@ class DualContourUNetTrainer(BaseTrainer):
         dataset = DualContourPatchDataset(self.test_records, self.image_size, False)
         loader = DataLoader(dataset, batch_size=1, shuffle=False, num_workers=0)
         with torch.no_grad():
-            for images, targets, valid in loader:
+            for patch_index, (images, targets, valid) in enumerate(loader, 1):
                 images = images.to(self.device)
                 targets = targets.to(self.device)
                 valid = valid.to(self.device)
@@ -353,6 +355,8 @@ class DualContourUNetTrainer(BaseTrainer):
                     unions[channel] += torch.logical_or(p, t).sum().item()
                     predicted_counts[channel] += p.sum().item()
                     target_counts[channel] += t.sum().item()
+                if patch_index == 1 or patch_index % 10 == 0 or patch_index == len(loader):
+                    self.report_phase(f"Held-out test: patch {patch_index}/{len(loader)}")
         dice = (2 * intersections + 1e-7) / (predicted_counts + target_counts + 1e-7)
         iou = (intersections + 1e-7) / (unions + 1e-7)
         return {
