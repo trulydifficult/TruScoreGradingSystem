@@ -173,11 +173,17 @@ class PhoenixTrainer:
                 
                 # RIGHT PANEL: Advanced Training Configuration with glass border
                 with dpg.child_window(width=-1, height=-1, border=True):
-                    self.create_advanced_config_panel()
-                    self.create_presets_panel()
                     if self.auto_start:
-                        dpg.add_text("Queue owns training configuration. Actual run settings:", wrap=500)
-                        dpg.add_input_text(tag="resolved_run_config", multiline=True, readonly=True, width=-1, height=220)
+                        # Preserve resolver defaults without exposing competing controls.
+                        with dpg.group(show=False):
+                            self.create_advanced_config_panel()
+                            self.create_presets_panel()
+                        dpg.add_text("Queue-managed training", color=self.theme_colors["success"])
+                        dpg.add_text("Resolved run configuration (read only)")
+                        dpg.add_input_text(tag="resolved_run_config", multiline=True, readonly=True, width=-1, height=400)
+                    else:
+                        self.create_advanced_config_panel()
+                        self.create_presets_panel()
         
         # Load dataset from queue if provided
         if self.dataset_from_queue:
@@ -222,14 +228,14 @@ class PhoenixTrainer:
         # Dataset controls with enhanced button styling
         dpg.add_text("Dataset:", color=self.theme_colors['text_dim'])
         with dpg.group(horizontal=True):
-            dpg.add_button(label="Load Dataset", callback=self.open_dataset_browser, width=200, height=32)
+            dpg.add_button(label="Load Dataset", callback=self.open_dataset_browser, width=200, height=32, show=not self.auto_start)
         
         dpg.add_separator()
         
         # Training controls
         dpg.add_text("Training:", color=self.theme_colors['text_dim'])
         with dpg.group(horizontal=True):
-            dpg.add_button(label="Start Training", tag="start_btn", callback=self.start_training, width=140, height=32)
+            dpg.add_button(label="Start Training", tag="start_btn", callback=self.start_training, width=140, height=32, show=not self.auto_start)
             dpg.add_button(label="Pause", tag="pause_btn", enabled=False, width=100, height=32)
             dpg.add_button(label="Stop", tag="stop_btn", enabled=False, width=100, height=32)
         
@@ -1091,6 +1097,8 @@ class PhoenixTrainer:
             self._active_run_recorder = recorder
             recorder.write_dataset_reference(dataset_path)
             job["config"] = dict(recorder.resolved_config)
+            self._queue_ui_value("resolved_run_config", json.dumps(job["config"], indent=2, default=str))
+            self._queue_ui_value("run_state", "Run state: training")
 
             cli_info(logger, "Phoenix | Run ID: %s", recorder.run_id)
             cli_info(logger, "Phoenix | Run log: %s", recorder.log_path)
@@ -1301,14 +1309,15 @@ class PhoenixTrainer:
             job["status"] = "Failed"
             if job in self.training_queue:
                 self.training_queue.remove(job)
-                self.update_queue_display()
+                self._ui_events.put(("refresh_queue",))
 
         finally:
             self._active_run_recorder = None
             self.is_training = False
             self.current_job = None
-            self._queue_ui_value("current_job", "No active training")
-            self._queue_ui_value("model_type", "N/A")
+            if not self.auto_start:
+                self._queue_ui_value("current_job", "No active training")
+                self._queue_ui_value("model_type", "N/A")
             if self.auto_exit_after_job:
                 self._ui_events.put(("stop_app",))
 
