@@ -664,6 +664,11 @@ class PhoenixTrainingQueueApp:
             }
             self.datasets.append(dataset_info)
     
+    def _display_job_status(self, dataset):
+        if dataset.get("status") in {"pending", "queued"}:
+            return "ready" if self._configuration_ready(dataset) else "unconfigured"
+        return dataset.get("status", "unknown")
+
     def update_queue_display(self):
         """Update the queue list display"""
         # Clear existing list
@@ -680,7 +685,7 @@ class PhoenixTrainingQueueApp:
                     with dpg.child_window(height=80, border=True):
                         dpg.add_text(f"📦 {dataset['name']}", color=self.colors['accent'])
                         dpg.add_text(f"Model: {dataset['model_type']} | Priority: {dataset.get('priority',1)} | HW: {dataset.get('hardware_hint','cpu')}", color=self.colors['text_dim'])
-                        dpg.add_text(f"Images: {dataset.get('image_count',0)} | Status: {dataset['status']}", 
+                        dpg.add_text(f"Images: {dataset.get('image_count',0)} | Status: {self._display_job_status(dataset)}", 
                                    color=self.colors['text_dim'])
                         
                         # Selection button
@@ -834,15 +839,15 @@ class PhoenixTrainingQueueApp:
                     ("image_size", "Patch size (px)", 512),
                     ("checkpoint_interval", "Checkpoint interval", 5),
                 ):
-                    fields[key] = dpg.add_input_int(label=label, default_value=int(requested_training.get(key, default)), width=140)
+                    fields[key] = dpg.add_input_int(label=label, default_value=int(requested_training.get(key, default)), width=140, callback=self._invalidate_configuration_edit, user_data=dataset_id)
                 for key, label, default in (
                     ("learning_rate", "Learning rate", 0.0001),
                     ("weight_decay", "Weight decay (AdamW)", 0.01),
                 ):
-                    fields[key] = dpg.add_input_double(label=label, default_value=float(requested_training.get(key, default)), format="%.8f", width=140)
-                fields["optimizer"] = dpg.add_combo(["adamw", "adam"], label="Optimizer", default_value=requested_training.get("optimizer", "adamw"), width=140)
+                    fields[key] = dpg.add_input_double(label=label, default_value=float(requested_training.get(key, default)), format="%.8f", width=140, callback=self._invalidate_configuration_edit, user_data=dataset_id)
+                fields["optimizer"] = dpg.add_combo(["adamw", "adam"], label="Optimizer", default_value=requested_training.get("optimizer", "adamw"), width=140, callback=self._invalidate_configuration_edit, user_data=dataset_id)
                 dpg.add_text("Scheduler: cosine annealing (backend fixed)")
-                status_item = dpg.add_text("Ready" if self._configuration_ready(dataset) else "Configuration approval required")
+                status_item = dpg.add_text("Ready" if self._configuration_ready(dataset) else "Configuration approval required", tag="configuration_status")
                 dpg.add_button(label="Save and Approve Configuration", callback=self._save_dual_contour_configuration, user_data=(dataset_id, fields, status_item))
             elif requested_training:
                 dpg.add_input_text(
@@ -988,7 +993,22 @@ class PhoenixTrainingQueueApp:
     @staticmethod
     def _configuration_ready(dataset):
         config = dataset.get("config", {})
-        return config.get("model_key") != "dual_contour_unet" or config.get("training_configuration_approved") is True
+        return config.get("model_key") != "dual_contour_unet" or (config.get("training_configuration_approved") is True and config.get("approved_training_config") == config.get("training_config"))
+
+    def _invalidate_configuration_edit(self, sender=None, app_data=None, user_data=None):
+        dataset = next((d for d in self.datasets if d["id"] == user_data), None)
+        if not dataset or dataset.get("status") not in {"pending", "queued"}:
+            return
+        config = dict(dataset.get("config", {}))
+        config["training_configuration_approved"] = False
+        dataset["config"] = config
+        try:
+            atomic_write_json(Path(dataset["path"]) / "dataset_config.json", config)
+            self.save_queue_state()
+        except Exception:
+            logger.exception("Could not persist configuration invalidation")
+        if dpg.does_item_exist("configuration_status"):
+            dpg.set_value("configuration_status", "Unsaved edits — save and approve before training.")
 
     def _save_dual_contour_configuration(self, sender=None, app_data=None, user_data=None):
         import math
@@ -1017,6 +1037,7 @@ class PhoenixTrainingQueueApp:
                 raise ValueError("Invalid learning rate or optimizer")
             config["training_config"] = dict(config.get("training_config", {}), **values)
             config["training_configuration_approved"] = True
+            config["approved_training_config"] = dict(config["training_config"])
             with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as handle:
                 temporary = Path(handle.name)
                 json.dump(config, handle, indent=2, sort_keys=True)
@@ -1026,6 +1047,7 @@ class PhoenixTrainingQueueApp:
             dataset["config"] = config
             self.save_queue_state()
             dpg.set_value(status_item, "Configuration saved and approved. Ready to train.")
+            self.update_queue_display()
         except Exception as exc:
             logger.exception("Could not save training configuration")
             dpg.set_value(status_item, f"Configuration blocked: {exc}")
@@ -1420,6 +1442,10 @@ class PhoenixTrainingQueueApp:
                         dataset.get("name", dataset_path.name),
                     )
                     continue
+            if status in {"pending", "queued"} and path_value:
+                config = self._read_json_file(Path(path_value) / "dataset_config.json")
+                if config is not None:
+                    dataset["config"] = config
             reconciled.append(dataset)
 
         self.datasets = reconciled
