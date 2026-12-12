@@ -848,7 +848,27 @@ class PhoenixTrainingQueueApp:
                 ):
                     fields[key] = dpg.add_input_double(label=label, default_value=float(editor_training.get(key, default)), format="%.8f", width=140, callback=self._invalidate_configuration_edit, user_data=(dataset_id, key))
                 fields["optimizer"] = dpg.add_combo(["adamw", "adam"], label="Optimizer", default_value=editor_training.get("optimizer", "adamw"), width=140, callback=self._invalidate_configuration_edit, user_data=(dataset_id, "optimizer"))
-                dpg.add_text("Scheduler: cosine annealing (backend fixed)")
+                fields["precision"] = dpg.add_combo(["fp32", "fp16", "bf16"], label="Precision", default_value=editor_training.get("precision", "fp16" if dataset.get("hardware_hint") != "cpu" else "fp32"), width=140, callback=self._invalidate_configuration_edit, user_data=(dataset_id, "precision"))
+                for key, label, default in (
+                    ("early_stopping", "Early stopping", True),
+                    ("grad_accumulation", "Gradient accumulation", False),
+                    ("gradient_clipping", "Gradient clipping", True),
+                    ("deterministic", "Deterministic training", True),
+                ):
+                    fields[key] = dpg.add_checkbox(label=label, default_value=bool(editor_training.get(key, default)), callback=self._invalidate_configuration_edit, user_data=(dataset_id, key))
+                for key, label, default in (
+                    ("early_stopping_patience", "Early stopping patience", 10),
+                    ("accumulation_steps", "Accumulation steps", 1),
+                    ("seed", "Random seed", 42),
+                    ("num_workers", "Data loader workers", 2),
+                ):
+                    fields[key] = dpg.add_input_int(label=label, default_value=int(editor_training.get(key, default)), width=140, callback=self._invalidate_configuration_edit, user_data=(dataset_id, key))
+                for key, label, default in (
+                    ("grad_clip_norm", "Gradient clip norm", 1.0),
+                    ("early_stopping_min_delta", "Early stopping minimum improvement", 0.001),
+                ):
+                    fields[key] = dpg.add_input_double(label=label, default_value=float(editor_training.get(key, default)), format="%.8f", width=140, callback=self._invalidate_configuration_edit, user_data=(dataset_id, key))
+                dpg.add_text("FP16/BF16 require GPU support. Scheduler: cosine annealing (backend fixed)", wrap=350)
                 status_item = dpg.add_text("Ready" if self._configuration_ready(dataset) else "Configuration approval required", tag="configuration_status")
                 dpg.add_button(label="Save and Approve Configuration", callback=self._save_dual_contour_configuration, user_data=(dataset_id, fields, status_item))
             elif requested_training:
@@ -1029,16 +1049,25 @@ class PhoenixTrainingQueueApp:
             if config.get("model_key") != "dual_contour_unet":
                 raise ValueError("Unexpected model key")
             values = {key: dpg.get_value(item) for key, item in fields.items()}
-            for key in ("epochs", "batch_size", "image_size", "checkpoint_interval"):
+            for key in ("epochs", "batch_size", "image_size", "checkpoint_interval", "early_stopping_patience", "accumulation_steps"):
                 if type(values[key]) is not int or values[key] < 1:
                     raise ValueError(f"{key} must be a positive integer")
             if values["image_size"] < 32 or values["image_size"] % 16:
                 raise ValueError("Patch size must be at least 32 and divisible by 16")
-            for key in ("learning_rate", "weight_decay"):
+            for key in ("learning_rate", "weight_decay", "grad_clip_norm", "early_stopping_min_delta"):
                 if not math.isfinite(values[key]) or values[key] < 0:
                     raise ValueError(f"Invalid {key}")
             if values["learning_rate"] <= 0 or values["optimizer"] not in {"adam", "adamw"}:
                 raise ValueError("Invalid learning rate or optimizer")
+            if not 0 <= values["seed"] < 2**32 or values["num_workers"] < 0:
+                raise ValueError("Seed must be unsigned 32-bit; workers must be nonnegative")
+            if values["gradient_clipping"] and values["grad_clip_norm"] <= 0:
+                raise ValueError("Gradient clip norm must be positive")
+            if values["precision"] not in {"fp32", "fp16", "bf16"}:
+                raise ValueError("Unsupported precision")
+            if config.get("hardware_hint", "cpu").lower() == "cpu" and values["precision"] != "fp32":
+                raise ValueError("CPU training requires FP32")
+            values["mixed_precision"] = values["precision"] != "fp32"
             config["training_config"] = dict(config.get("training_config", {}), **values)
             config.pop("training_configuration_draft", None)
             config["training_configuration_approved"] = True
