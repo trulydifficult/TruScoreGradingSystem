@@ -94,6 +94,7 @@ def test_run_recorder_persists_immutable_continuation_lineage(tmp_path):
     assert manifest["lineage"]["continuation_run_id"] == recorder.run_id
     assert manifest["lineage"]["continuation_run_dir"] == str(recorder.run_dir)
     assert recovery == manifest["lineage"]
+    assert len(recovery["continuation_training_config_sha256"]) == 64
     assert lineage == {
         "kind": "interrupted_run_continuation",
         "parent_run_id": "parent-123",
