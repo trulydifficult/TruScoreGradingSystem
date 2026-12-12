@@ -86,3 +86,48 @@ def test_resume_rejects_checkpoints_without_saved_config():
         if isinstance(node, ast.Constant) and isinstance(node.value, str)
     ]
     assert any("no saved training configuration" in message for message in messages)
+
+
+
+def test_resume_requires_complete_shared_and_trainer_specific_state():
+    tree = ast.parse(SOURCE.read_text(encoding="utf-8"))
+    trainer = next(node for node in tree.body
+                   if isinstance(node, ast.ClassDef) and node.name == "BaseTrainer")
+    methods = {node.name: node for node in trainer.body if isinstance(node, ast.FunctionDef)}
+    payload = methods["build_common_checkpoint_payload"]
+    payload_keys = {
+        node.value for node in ast.walk(payload)
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+    }
+    assert {"scheduler_class", "trainer_state", "rng_state"} <= payload_keys
+    validate = methods["validate_resume_compatibility"]
+    validate_text = ast.unparse(validate)
+    for required in (
+        "early_stopping_patience", "early_stopping_min_delta", "monitor_metric",
+        "monitor_mode", "num_workers", "device", "validate_rng_state",
+        "validate_trainer_checkpoint_state",
+    ):
+        assert required in validate_text
+    restore = methods["load_checkpoint"]
+    restore_text = ast.unparse(restore)
+    assert restore_text.index("validate_resume_compatibility") < restore_text.index("self.model.load_state_dict")
+    assert "resume_checkpoint_sha256" in restore_text
+    assert "restore_trainer_checkpoint_state" in restore_text
+
+
+def test_dual_contour_checkpoint_preserves_dataloader_generator_state():
+    source = (
+        Path(__file__).resolve().parents[2]
+        / "src/modules/phoenix_trainer/trainers/dual_contour_unet_trainer.py"
+    ).read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    trainer = next(node for node in tree.body
+                   if isinstance(node, ast.ClassDef) and node.name == "DualContourUNetTrainer")
+    methods = {node.name: node for node in trainer.body if isinstance(node, ast.FunctionDef)}
+    build = ast.unparse(methods["build_trainer_checkpoint_state"])
+    validate = ast.unparse(methods["validate_trainer_checkpoint_state"])
+    restore = ast.unparse(methods["restore_trainer_checkpoint_state"])
+    assert "train_loader.generator.get_state" in build
+    assert "train_loader_generator_state" in validate
+    assert "best_model_sha256" not in validate
+    assert "train_loader.generator.set_state" in restore
