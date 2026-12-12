@@ -91,6 +91,8 @@ def inspect_interrupted_run(dataset_path: Path, *, validate_payload: bool = Fals
     run_id = str(reference.get("run_id") or "")
     if not run_id or manifest.get("run_id") != run_id:
         raise ValueError("Parent run identity does not match its immutable run manifest")
+    if Path(manifest.get("run_dir", "")).expanduser().resolve() != run_dir:
+        raise ValueError("Parent run manifest points to a different run directory")
     if manifest.get("status") != "interrupted":
         raise ValueError(
             f"Only interrupted runs can be continued; parent status is {manifest.get('status')!r}"
@@ -103,6 +105,8 @@ def inspect_interrupted_run(dataset_path: Path, *, validate_payload: bool = Fals
         raise ValueError("Parent run did not use the dedicated dual-contour trainer")
     if resolved_config.get("dataset_type") != "dual_contour_segmentation":
         raise ValueError("Parent run's resolved task contract is not dual-contour segmentation")
+    if manifest.get("resolved_training_config") != resolved_config:
+        raise ValueError("Parent run manifest and resolved training configuration disagree")
     if type(resolved_config.get("epochs")) is not int or resolved_config["epochs"] < 1:
         raise ValueError("Parent run has no valid fixed epoch schedule")
 
@@ -277,16 +281,29 @@ def validate_resume_request(dataset_path: Path) -> dict[str, Any]:
             raise ValueError(f"Recovery request no longer matches parent provenance: {key}")
 
     config = _read_json(dataset_path / "dataset_config.json")
+    if (
+        config.get("model_key") != "dual_contour_unet"
+        or config.get("dataset_type") != "dual_contour_segmentation"
+        or config.get("recovery_schema") != RECOVERY_SCHEMA
+        or config.get("dataset_name") != dataset_path.name
+        or config.get("queue_job_id") != request.get("recovery_id")
+    ):
+        raise ValueError("Continuation dataset identity/task metadata does not match its recovery request")
     training = config.get("training_config")
     if not isinstance(training, dict):
         raise ValueError("Continuation dataset has no resolved training configuration")
     if training != request.get("resolved_training_config"):
         raise ValueError("Continuation training config differs from its immutable recovery request")
     if (
-        training.get("resume_from") != str(parent["checkpoint_path"])
+        training.get("model_key") != "dual_contour_unet"
+        or training.get("dataset_type") != "dual_contour_segmentation"
+        or training.get("dataset_name") != dataset_path.name
+        or Path(training.get("output_dir", "")).expanduser().resolve() != parent["run_dir"].parent
+        or training.get("resume_from") != str(parent["checkpoint_path"])
         or training.get("resume_checkpoint_sha256") != parent["checkpoint_sha256"]
         or training.get("resume_best_checkpoint_sha256") != parent["best_checkpoint_sha256"]
         or training.get("resume_parent_run_id") != parent["run_id"]
+        or training.get("resume_parent_run_dir") != str(parent["run_dir"])
     ):
         raise ValueError("Continuation training config does not match the approved recovery request")
     if config.get("training_configuration_approved") is not True:
