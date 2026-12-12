@@ -137,6 +137,14 @@ coverage for restore ordering and missing-config rejection; the current
 Phoenix Foundation workflow passes. This is a safety gate, not a complete
 resume feature.
 
+## Historical evidence retained
+The earlier Phoenix foundation work began on `refactor/phoenix-foundation`;
+that branch name is historical, not the current PR #6 branch. The card094
+fixture (`20b5df6`) remains serialization evidence, not pixel-level truth;
+proposal records with `segmentation_ground_truth=false` are not masks.
+See [DATASET_TO_PHOENIX_HANDOFF_AUDIT.md](DATASET_TO_PHOENIX_HANDOFF_AUDIT.md)
+for the dated handoff audit and its current PR #6 superseding addendum.
+
 ## Annotation Studio operator workflow
 Keep the simple quad-first workflow. Existing four-corner editing, magnifier,
 Space-bar export, label-first import and saved-card revisit are preservation
@@ -145,7 +153,7 @@ the final card/magnifier; duplicate Space export is blocked while Previous
 remains available. Dedicated Border Detection diagnostics must stay in their
 own log file; do not send debug noise to the application CLI.
 
-## Current open gates (do not silently mark complete)
+## NEXT tasks / current open gates (do not silently mark complete)
 1. Queue-driven checkpoint continuation and native ROCm resume (highest
    priority; ADR 0027).
 2. Native Qt acceptance of PR #6's complete Labels → Verification →
