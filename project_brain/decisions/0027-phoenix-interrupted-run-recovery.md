@@ -182,7 +182,7 @@ dedicated `dual_contour_unet` route:
 Tests cover immutable staging, parent preservation, digest/schema rejection,
 unique child IDs, queue/worker integration, restore ordering, DataLoader
 generator state and manifest lineage. All five required PR #6 CI workflows
-passed at source head `7ca5e24` (see SESSION_START.md).
+passed at source head `dc963cc` (see SESSION_START.md).
 
 **Status remains IN PROGRESS / NOT NATIVE-ACCEPTED.** The next required gate
 is a fresh schema-v2 native ROCm run interrupted after a completed epoch,
