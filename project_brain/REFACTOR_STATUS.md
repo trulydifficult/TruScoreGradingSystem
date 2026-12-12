@@ -1,3 +1,21 @@
+## 2026-12-12 — Phoenix recovery source implementation; native acceptance pending
+
+- Added a queue-owned Resume Interrupted Run path for eligible interrupted
+  dual-contour jobs. It is separate from fresh-run cloning.
+- Added immutable pending-job staging, parent manifest/dataset fingerprint
+  validation, checkpoint/best-model SHA-256 verification, inherited locked
+  config, best/early-stop artifact carry-forward and child lineage.
+- Added checkpoint schema v2, full pre-restore validation and the
+  dual-contour DataLoader generator state hook.
+- Added regression tests for parent immutability, duplicate continuation
+  identity, digest/schema rejection, queue ownership, worker preflight,
+  restore ordering and run-manifest lineage.
+- Five required CI workflows passed at PR #6 source head `7ca5e24`.
+- Status: **SOURCE + CI IMPLEMENTED / NATIVE ROCm RECOVERY NOT YET VERIFIED**.
+  PHX-REC-01 remains IN PROGRESS until native interruption/restart/resume and
+  parent/child artifact checks pass. Legacy checkpoint schemas are rejected.
+
+
 ## 2026-12-11 — Completed-batch review navigation (PR #6)
 
 - Completion no longer clears the final loaded image/plugin/magnifier state.
@@ -232,7 +250,7 @@ Base whole-subsystem audit: 2026-10-16/17; many modules still PARTIAL
 | Photometric Runtime | PARTIAL AUDIT | PARTIAL AUDIT | NOT STARTED | NOT STARTED | NOT STARTED |
 | Dataset Studio | PARTIAL AUDIT | PARTIAL AUDIT | PLANNED | IN PROGRESS | PARTIAL VERIFICATION (reviewed dual-contour export/handoff source; real-corpus Qt acceptance pending) |
 | Annotation Studio | PARTIAL AUDIT | PARTIAL AUDIT | PLANNED | IN PROGRESS | PARTIAL VERIFICATION (border plugin/export) |
-| Phoenix Trainer | AUDITED | AUDITED | PLANNED | IN PROGRESS | PARTIAL VERIFICATION (dual-contour ROCm runs; queue-driven resume pending) |
+| Phoenix Trainer | AUDITED | AUDITED | PLANNED | IN PROGRESS | PARTIAL VERIFICATION (queue resume source/CI; native ROCm continuation pending) |
 | Guru / Continuous Learning | PARTIAL AUDIT | NOT STARTED | NOT STARTED | NOT STARTED | NOT STARTED |
 | Mobile API | PARTIAL AUDIT | NOT STARTED | NOT STARTED | NOT STARTED | NOT STARTED |
 | Flutter Mobile App | NOT STARTED | NOT STARTED | NOT STARTED | NOT STARTED | NOT STARTED |
