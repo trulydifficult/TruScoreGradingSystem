@@ -89,6 +89,7 @@ def interrupted_parent(tmp_path, monkeypatch):
             "schema_version": 1,
             "run_id": "parent-run",
             "status": "interrupted",
+            "checkpoint_schema_version": 2,
             "run_dir": str(run_dir),
             "dataset_fingerprint": dataset_structure_fingerprint(source),
             "resolved_training_config": resolved,
