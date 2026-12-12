@@ -1368,6 +1368,16 @@ class PhoenixTrainer:
                 self._queue_ui_value("current_job", "No active training")
                 self._queue_ui_value("model_type", "N/A")
             if self.auto_exit_after_job:
+                if recorder is not None:
+                    try:
+                        import subprocess
+                        subprocess.Popen(
+                            [sys.executable, str(Path(__file__).with_name("run_results_viewer.py")), str(recorder.run_dir)],
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL, start_new_session=True,
+                        )
+                    except Exception:
+                        logger.exception("Could not open independent results viewer")
                 self._ui_events.put(("stop_app",))
 
     def get_training_config(self, job: dict, dataset_path: Path) -> dict:
