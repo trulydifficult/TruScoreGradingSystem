@@ -1222,12 +1222,13 @@ class PhoenixTrainer:
 
             def epoch_start_callback(epoch):
                 nonlocal model_config_written
-                if job["config"].get("model_key") == "dual_contour_segmentation" and trainer.is_training:
+                if job["config"].get("model_key") == "dual_contour_unet" and trainer.is_training:
                     self._controllable_trainer = trainer
                     self._ui_events.put(("controls", True))
                 self._queue_ui_value("epoch_text", f"Epoch {epoch + 1}/{job['config']['epochs']}")
                 self._queue_ui_value("batch_progress", 0.0)
                 self._queue_ui_value("batch_text", "Starting epoch...")
+                self._queue_ui_value("batch_metrics", "Waiting for first batch of epoch")
                 if not model_config_written:
                     recorder.write_model_config(trainer)
                     model_config_written = True
