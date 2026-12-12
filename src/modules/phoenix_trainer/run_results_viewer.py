@@ -1,6 +1,8 @@
 """Independent Phoenix results viewer; no training or accelerator imports."""
 import argparse
 import json
+import math
+from datetime import datetime
 from pathlib import Path
 
 
@@ -14,6 +16,39 @@ def read_run_reports(run_dir):
             reports[name] = {"unavailable": str(exc)}
     reports["Artifacts"] = sorted(str(p.relative_to(root)) for p in root.rglob("*") if p.is_file())
     return reports
+
+
+def read_hardware_history(run_dir):
+    """Read complete valid samples, tolerating an interrupted final write."""
+    rows = []
+    try:
+        with (Path(run_dir) / "hardware_telemetry.jsonl").open() as stream:
+            for line in stream:
+                try:
+                    row = json.loads(line)
+                    stamp = datetime.fromisoformat(row["sampled_at"]).timestamp()
+                    rows.append((stamp, row))
+                except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
+                    continue
+    except OSError:
+        pass
+    return sorted(rows, key=lambda item: item[0])
+
+
+def hardware_series(rows, key):
+    if not rows:
+        return [], []
+    x, y = [], []
+    for stamp, row in rows:
+        value = row.get(key)
+        if key == "vram_percent":
+            used, total = row.get("vram_used_bytes"), row.get("vram_total_bytes")
+            value = 100 * used / total if isinstance(used, (int, float)) and isinstance(total, (int, float)) and total > 0 else None
+        if key.startswith("temperature:"):
+            value = (row.get("temperatures_c") or {}).get(key.split(":", 1)[1])
+        x.append((stamp - rows[0][0]) / 60)
+        y.append(value if isinstance(value, (int, float)) and math.isfinite(value) else float("nan"))
+    return x, y
 
 
 def main():
@@ -58,6 +93,26 @@ def main():
                         for key in ("outer_dice", "graphic_dice", "mean_dice"):
                             values = history.get(key, [])
                             dpg.add_line_series(list(range(1, len(values)+1)), values, label=key, parent=axis)
+                with dpg.tab(label="Hardware History"):
+                    rows = read_hardware_history(args.run_dir)
+                    if not rows:
+                        dpg.add_text("No hardware telemetry recorded for this run.")
+                    else:
+                        dpg.add_text(f"{len(rows)} recorded samples")
+                        temperatures = sorted({key for _, row in rows for key in (row.get("temperatures_c") or {})})
+                        for title, unit, keys in (
+                            ("Utilization", "%", [("GPU", "gpu_utilization_pct"), ("VRAM", "vram_percent")]),
+                            ("Temperatures", "°C", [(key, "temperature:" + key) for key in temperatures]),
+                            ("Board power", "W", [("Power", "power_w")]),
+                        ):
+                            with dpg.plot(label=title, width=-1, height=210):
+                                dpg.add_plot_legend()
+                                dpg.add_plot_axis(dpg.mvXAxis, label="Elapsed minutes")
+                                axis = dpg.add_plot_axis(dpg.mvYAxis, label=unit)
+                                for label, key in keys:
+                                    x, y = hardware_series(rows, key)
+                                    if any(math.isfinite(value) for value in y):
+                                        dpg.add_line_series(x, y, label=label, parent=axis)
                 for name, report in reports.items():
                     with dpg.tab(label=name):
                         value = json.dumps(report, indent=2)
