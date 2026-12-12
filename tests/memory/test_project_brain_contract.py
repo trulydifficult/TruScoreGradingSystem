@@ -38,6 +38,11 @@ class ProjectMemoryContractTests(unittest.TestCase):
 
         current = (BRAIN / "SESSION_START.md").read_text(encoding="utf-8")
         self.assertIn("refactor/phoenix-foundation", current)
+        self.assertIn("feature/annotation-dense-contour-canvas", current)
+        self.assertIn("PR #6", current)
+        self.assertIn("native RX 7900 XTX / ROCm acceptance", current)
+        self.assertIn("resume_run.py", current)
+        self.assertIn("checkpoint schema version 2", current)
         self.assertIn("DATASET_TO_PHOENIX_HANDOFF_AUDIT.md", current)
         self.assertIn("segmentation", current.lower())
         self.assertIn("NEXT", current.upper())
@@ -85,6 +90,8 @@ class ProjectMemoryContractTests(unittest.TestCase):
         self.assertIn("segmentation_ground_truth=false", current)
         self.assertIn("20b5df6", current)
         self.assertIn("NEXT tasks", current)
+        self.assertIn("checkpoint schema version 2", current)
+        self.assertIn("native ROCm interruption", current)
         archive = BRAIN / "history" / "SESSION_START_ARCHIVE_THROUGH_2026-10-19.md"
         self.assertTrue(archive.is_file())
 
@@ -94,6 +101,17 @@ class ProjectMemoryContractTests(unittest.TestCase):
         self.assertIn("run_truscore.py", readme)
         status = (BRAIN / "REFACTOR_STATUS.md").read_text(encoding="utf-8")
         self.assertIn("PARTIAL VERIFICATION", status)
+
+
+    def test_active_recovery_adr_is_part_of_the_portable_handoff(self):
+        index = (BRAIN / "PROJECT_MEMORY_INDEX.md").read_text(encoding="utf-8")
+        adr = (BRAIN / "decisions/0027-phoenix-interrupted-run-recovery.md").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("decisions/0027-phoenix-interrupted-run-recovery.md", index)
+        self.assertIn("immutable continuation", adr.lower())
+        self.assertIn("## 2026-12-12 — Implementation progress update", adr)
+        self.assertIn("native ROCm", adr.lower())
 
 
 if __name__ == "__main__":
