@@ -35,6 +35,7 @@ except ImportError:
     logging.warning("Guru integration not available")
 
 from ..training_runtime import (
+    CHECKPOINT_SCHEMA_VERSION,
     capture_rng_state,
     metric_improved,
     restore_rng_state,
@@ -188,7 +189,7 @@ class BaseTrainer(ABC):
         runtime = getattr(self, "training_runtime", None)
         scheduler = getattr(self, "scheduler", None)
         return {
-            "checkpoint_schema_version": 2,
+            "checkpoint_schema_version": CHECKPOINT_SCHEMA_VERSION,
             "epoch": self.current_epoch,
             "model_state_dict": self.model.state_dict(),
             "optimizer_state_dict": self.optimizer.state_dict(),
@@ -246,7 +247,7 @@ class BaseTrainer(ABC):
                 + "; ".join(mismatches)
             )
 
-        if checkpoint.get("checkpoint_schema_version") != 2:
+        if checkpoint.get("checkpoint_schema_version") != CHECKPOINT_SCHEMA_VERSION:
             raise ValueError("Unsupported checkpoint schema; a complete version-2 recovery checkpoint is required")
 
         required = {
