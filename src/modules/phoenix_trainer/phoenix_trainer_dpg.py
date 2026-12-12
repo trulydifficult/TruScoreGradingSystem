@@ -1771,6 +1771,15 @@ class PhoenixTrainer:
         from modules.phoenix_trainer.amd_telemetry import sample_single_amd_gpu
         try:
             sample = sample_single_amd_gpu()
+            recorder = getattr(self, "_active_run_recorder", None)
+            if recorder is not None:
+                try:
+                    from datetime import datetime, timezone
+                    record = {"sampled_at": datetime.now(timezone.utc).isoformat(), **sample}
+                    with (recorder.run_dir / "hardware_telemetry.jsonl").open("a", encoding="utf-8") as stream:
+                        stream.write(json.dumps(record, allow_nan=False) + "\n")
+                except Exception:
+                    logger.exception("Could not persist hardware telemetry sample")
             if not sample["available"]:
                 for tag in ("gpu_util_bar", "gpu_vram_bar"):
                     dpg.set_value(tag, 0.0)
