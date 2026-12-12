@@ -91,6 +91,7 @@ def interrupted_parent(tmp_path, monkeypatch):
             "status": "interrupted",
             "run_dir": str(run_dir),
             "dataset_fingerprint": dataset_structure_fingerprint(source),
+            "resolved_training_config": resolved,
             "artifacts": {"files": [{"path": name} for name in checkpoint_files]},
         }),
         encoding="utf-8",
