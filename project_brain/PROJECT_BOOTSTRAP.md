@@ -102,6 +102,9 @@ do not treat the October 15 Phoenix queue continuation, or the
 oldest HANDOFF "NEW SESSION START HERE" marker, as the current task
 when newer evidence is recorded in SESSION_START.md.
 
+## Worktree safety gate
+Verify active operator worktree path, HEAD, ancestry and tracked/untracked status separately from remote PR. Read SESSION_START.md first. Preserve generated data and checkpoints; obtain operator approval before workstation synchronization. Never use destructive cleanup or forced branch changes as session recovery.
+
 ## Required Session Startup
 
 Before substantial development work:

@@ -1,5 +1,7 @@
 # TruScoreGradingSystem
 
+First verify active PR and operator worktree HEAD separately; read project_brain/SESSION_START.md before historical notes. Never synchronize by destructive Git operations or deleting generated data. Obtain operator approval before workstation updates; stop on unexplained divergence or collision risk.
+
 Before substantial work, read:
 
 - project_brain/PROJECT_BOOTSTRAP.md

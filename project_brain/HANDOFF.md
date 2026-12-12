@@ -2552,3 +2552,16 @@ specialists and Guru orchestration out of this milestone. Queue-driven
 checkpoint continuation is already source-implemented under ADR 0027;
 native ROCm acceptance remains a separate open gate. No new model-family
 implementation is authorized by this clarification.
+
+## 2026-12-12 — Active worktree and native acceptance checkpoint
+- Active runtime: /home/dewster/Vanguard-pr6, intentional detached HEAD ec3ce2cb6b85bfcee53eacc28dfc85fc2f19cfdd. Original Vanguard is not the runtime target.
+- Remote PR #6 feature/annotation-dense-contour-canvas at audit: 57e1507762785aec9c9a66f659640178e8b8e1c5, 99 commits ahead, zero behind (GitHub compare). refactor/phoenix-foundation is historical. Refresh actual refs/CI each session.
+- Operator native run test5_Recovered__20261212_171358_535426 at ec3ce2c completed five FP16 epochs. Screenshot metrics: mean Dice 92.96%, IoU 86.93%; outer/graphic Dice 95.32%/90.60%, IoU 91.06%/82.81%; best validation Dice 92.14% epoch 4. Overview and hardware telemetry work; live Analytics empty at epoch 3, completed Results history populated.
+- CLI: TensorBoard Protobuf gencode 6.33.6/runtime 6.33.2 monitoring initialization failure; training completed. Link to empty Analytics unproven. Available RAM reported 0.71 GB. No dependency changes authorized by this documentation update.
+- Protected untracked paths: src/modules/dataset_studio/exports/dual-contour/, src/shared/annotations/annotation_reviews/, src/shared/annotations/dual_contour_ground_truth/, src/shared/annotations/dual_contour_mask_previews/. Also preserve all datasets, scans, logs and checkpoints.
+- Before workstation update verify path, HEAD, ancestry, tracked/untracked status, backups and collision risk; obtain operator approval. Never clean/reset/delete/rename/overwrite operator data or automatically stage generated artifacts. No forced branch updates.
+- Immediate engineering gate: safe synchronization then native schema-v2 interruption/restart/resume on separate test job; investigate live Analytics and monitoring. Delivery milestone remains first meaningful 524-front-card training.
+
+# NEW SESSION START HERE — 2026-12-12 continuity checkpoint
+
+Read [SESSION_START.md](SESSION_START.md) for current worktree identity and next gates.

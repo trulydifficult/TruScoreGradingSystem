@@ -5,6 +5,10 @@ Repository: trulydifficult/TruScoreGradingSystem
 Active development branch: feature/annotation-dense-contour-canvas (stacked on PR #5, PR #4 and operator-accepted Dataset Studio Verification PR #3)
 Protocol: decisions/0010-authoritative-memory-and-session-recovery.md
 
+## Worktree safety — read first
+See [SESSION_START.md](SESSION_START.md) for active Vanguard-pr6 detached worktree, tested ec3ce2c versus remote PR #6, protected paths and immediate recovery gate. Historical Phoenix branch is not a checkout instruction.
+[ADR 0028](decisions/0028-bootstrap-rgb-dual-contour-model-and-staged-strategy.md) defines staged model strategy.
+
 ## Current active checkpoint (2026-12-12)
 
 PR #6 remains open/draft on `feature/annotation-dense-contour-canvas`; reviewed source head `dc963cc`. All five required CI workflow families pass at this head. Queue-driven checkpoint continuation for the dedicated RGB dual-contour trainer is now source-implemented under [ADR 0027](decisions/0027-phoenix-interrupted-run-recovery.md). The next gate is native ROCm interruption → application restart → queue continuation and parent/child artifact verification. Real-corpus Qt acceptance and 24-station quality benchmarking remain separate. Read [SESSION_START.md](SESSION_START.md) for exact state and next steps.
