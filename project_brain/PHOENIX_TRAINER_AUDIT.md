@@ -1,8 +1,8 @@
 # TruScoreGradingSystem — Phoenix Trainer Formal Audit
 
-Last updated: 2026-10-13
+Last updated: 2026-12-12 (dated PR #6 addenda supersede the original audit status)
 
-## Status
+## Status at original audit baseline (2026-10-13)
 
 - Current implementation: AUDITED
 - Relevant historical implementations: AUDITED
