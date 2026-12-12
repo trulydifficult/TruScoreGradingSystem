@@ -161,6 +161,7 @@ class PhoenixTrainingQueueApp:
         self.run_log_tailer = RunLogTailer()
         self._last_status_signature = None
         self._monitor_text_cache = ""
+        self._show_monitor_history = False
         
         # Ensure directories exist
         for dir_path in [
@@ -357,7 +358,7 @@ class PhoenixTrainingQueueApp:
         """Create the persistent queue operations monitor."""
         dpg.add_text("Operations Monitor", color=self.colors["success"])
         dpg.add_text(
-            "Persistent lifecycle, progress, metrics, and worker events.",
+            "Current session by default. Previous sessions are retained on disk.",
             color=self.colors["text_dim"],
         )
         dpg.add_separator()
@@ -402,6 +403,7 @@ class PhoenixTrainingQueueApp:
                 callback=lambda: self._refresh_monitor_view(),
             )
 
+        dpg.add_checkbox(label="Show recent session history", default_value=False, callback=self._toggle_monitor_history)
         dpg.add_input_text(
             tag="operations_monitor_text",
             default_value="",
@@ -470,11 +472,15 @@ class PhoenixTrainingQueueApp:
             self._refresh_monitor_view()
         return event
 
+    def _toggle_monitor_history(self, sender, app_data):
+        self._show_monitor_history = bool(app_data)
+        self._refresh_monitor_view()
+
     def _refresh_monitor_view(self):
         """Render the recent durable event timeline into the Queue UI."""
         lines = [
             self.monitor_store.format_event(event)
-            for event in self.monitor_store.recent(350)
+            for event in (self.monitor_store.recent(350) if self._show_monitor_history else self.monitor_store.current_session(350))
         ]
         self._monitor_text_cache = "\n".join(lines)
 
