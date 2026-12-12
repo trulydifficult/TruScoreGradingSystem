@@ -288,6 +288,10 @@ class PhoenixTrainer:
                 with dpg.child_window(tag="training_log", height=-1, border=True):
                     dpg.add_text("Waiting to start training...", tag="log_initial", color=self.theme_colors['text_dim'])
     
+            with dpg.tab(label="Results & Artifacts", tag="results_tab"):
+                dpg.add_text("Waiting for training completion", tag="results_status")
+                dpg.add_input_text(tag="results_report", multiline=True, readonly=True, width=-1, height=440)
+
     def create_presets_panel(self):
         """Preset profiles for rapid configuration (non-destructive)."""
         dpg.add_separator()
@@ -1255,7 +1259,7 @@ class PhoenixTrainer:
             self.log_message(
                 f"Starting {job['model_type']} training...", "SUCCESS"
             )
-            trainer.train()
+            test_metrics = trainer.train()
 
             if not model_config_written:
                 recorder.write_model_config(trainer)
@@ -1286,6 +1290,10 @@ class PhoenixTrainer:
             )
             self.write_blockchain_export(job, completed_path, self._last_metrics)
 
+            report = {"run_directory": str(recorder.run_dir), "completed_epochs": completed_epoch, "final_epoch_metrics": self._last_metrics, "held_out_test_metrics": test_metrics if isinstance(test_metrics, dict) else None, "artifacts": recorder.artifact_inventory()}
+            self._queue_ui_value("results_status", "Training completed")
+            self._queue_ui_value("results_report", json.dumps(report, indent=2, default=str))
+            self._queue_ui_value("trainer_tabs", "results_tab")
             job["status"] = "Completed"
             if job in self.training_queue:
                 self.training_queue.remove(job)
@@ -1293,6 +1301,9 @@ class PhoenixTrainer:
 
         except Exception as exc:
             self._queue_ui_value("run_state", "Run state: failed")
+            self._queue_ui_value("results_status", "Training failed")
+            self._queue_ui_value("results_report", str(exc))
+            self._queue_ui_value("trainer_tabs", "results_tab")
             logger.exception("Training failed")
             self.log_message(f"Training failed: {exc}", "ERROR")
 
