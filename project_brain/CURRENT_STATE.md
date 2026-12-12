@@ -1,3 +1,48 @@
+## 2026-12-12 — Phoenix interrupted-run continuation source implementation (PR #6)
+
+Queue-driven checkpoint continuation is now implemented in source for the
+dedicated `dual_contour_unet` route. It is **not yet accepted on native ROCm**.
+
+- Queue UI exposes a separate **Resume Interrupted Run** action only for
+  eligible interrupted dual-contour jobs. Fresh **Create New Training Run**
+  remains a separate clone-without-checkpoint workflow.
+- New `src/modules/phoenix_trainer/resume_run.py` validates parent run
+  identity/status, run-manifest and resolved-config agreement, dataset
+  structure fingerprint, training-ready dual-contour contract, required
+  artifact inventory, checkpoint schema and checkpoint/best-model SHA-256.
+- It stages a new UUID-backed pending dataset copy through a hidden sibling
+  directory and atomically publishes it. Parent dataset/run/checkpoints are
+  never moved, overwritten or edited.
+- The continuation inherits exact resolved settings and is read-only/locked
+  in the queue. The isolated worker independently revalidates the recovery
+  request, copies parent best-validation and optional early-stop weights to
+  the new run, and persists parent/child lineage and resolved-config digest
+  in `recovery.json` and the child run manifest.
+- Checkpoint schema v2 records scheduler class, scaler/runtime, global RNG,
+  metrics history and trainer-specific state. BaseTrainer validates model
+  tensor shapes, optimizer groups/state tensor shapes, scheduler, runtime,
+  RNG, early stopping and trainer-specific state before restoring mutable
+  training state. Checkpoint SHA-256 is checked before deserialization.
+- DualContourUNetTrainer saves/restores its DataLoader generator state,
+  preserving the next epoch's shuffle and worker-seed sequence. The parent's
+  best checkpoint remains distinct from the latest interruption checkpoint.
+- Old/unknown checkpoint schema is rejected explicitly. Schema-1/legacy
+  interrupted runs are not eligible; use a fresh current-code run for the
+  native recovery acceptance test.
+
+Regression coverage:
+`tests/phoenix/test_resume_run.py`,
+`tests/phoenix/test_checkpoint_resume_policy.py`, and
+`tests/phoenix/test_run_artifacts.py`. At source head
+`7ca5e24a06d8bc65a09cec3c639186018e76956d`, all five required CI workflows
+passed: Annotation Integrity 708, Dataset Integrity 553, Phoenix Dataset
+Handoff 425, Phoenix Foundation 793, Project Memory Integrity 587.
+
+Remaining acceptance: fresh schema-v2 dual-contour run → stop after a
+completed epoch → application/queue restart → queue Resume action → new child
+run continues at next epoch → parent artifact hashes unchanged → completion,
+best-model/test metrics and parent/child results inspected. CI is not native
+ROCm evidence. See ADR 0027 and SESSION_START.md.
 ## 2026-12-11 — Dataset Studio Labels → Verification integration (PR #6)
 
 Labels import now prepares missing `dual_contour_v1` sidecars from matching
