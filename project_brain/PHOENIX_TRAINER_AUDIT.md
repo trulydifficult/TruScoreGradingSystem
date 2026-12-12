@@ -727,3 +727,98 @@ Integrity workflows continued to pass; no native GPU training was
 executed in GitHub CI. Full Qt operator acceptance and actual ROCm
 Ultralytics model training/checkpoint verification remain PENDING.
 There are NO measured YOLO precision/recall or performance numbers.
+
+ 
+## 2026-12-11 — Current PR #6 Phoenix implementation audit
+
+This dated section supersedes the 2026-10-13 status header for the current
+Phoenix code path. Historical audit findings above remain valuable evidence
+about prior implementations and must not be read as today's live status.
+
+Reviewed active PR #6 branch `feature/annotation-dense-contour-canvas`,
+head `36f6851e60864e36300fa521d65e8ef98012fcbc`.
+
+### Current source ownership inspected
+
+- `src/modules/phoenix_trainer/trainers/base_trainer.py`
+- `src/modules/phoenix_trainer/trainers/dual_contour_unet_trainer.py`
+- `src/modules/phoenix_trainer/trainer_registry.py`
+- `src/modules/phoenix_trainer/phoenix_training_queue_standalone.py`
+- `src/modules/phoenix_trainer/phoenix_trainer_dpg.py`
+- `src/shared/dataset_tools/dual_contour_split.py`
+- `src/shared/dataset_tools/dual_contour_mask_export.py`
+- `src/shared/dataset_tools/phoenix_contract.py`
+- `tests/phoenix/test_checkpoint_resume_policy.py`
+
+### Concrete dual-contour route
+
+The registry has a dedicated `DUAL_CONTOUR_UNET` kind and exact
+`dual_contour_segmentation` + `Dual-Contour U-Net` + `dual_contour_unet`
+dispatch. It does not route through the photometric six-channel U-Net or
+generic detection. The trainer requires `dataset_contract.json`,
+`split_manifest.json` and `annotations.json`; validates task/channel
+contract, physical-card split and image provenance; uses RGB inputs and two
+independent mask targets; trains with 512px patches; reports separate
+outer/graphic Dice and IoU; and evaluates the held-out test split after
+validation-based checkpoint selection. Test data is not used for model
+selection. Dataset Studio publishes a staged copy into the existing pending
+queue only after reviewed export and training-readiness validation.
+
+### Current Queue and trainer workspace
+
+The existing queue remains the scheduling/lifecycle owner and dispatches
+the concrete trainer in an isolated worker. Source now includes saved
+per-job settings and explicit approval, run identity/provenance, interrupted
+terminal reconciliation, live phase/batch/loss/throughput/progress/ETA,
+AMD sensor telemetry, per-run `hardware_telemetry.jsonl`, and an independent
+read-only results viewer. Trainer workspace has Overview, Analytics,
+Hardware, Console and Results tabs. This is not a second queue or a
+second training implementation.
+
+Operator workstation evidence recorded in HANDOFF includes actual
+RX 7900 XTX / ROCm 7.2 five-epoch BF16 and FP16 dual-contour training runs.
+BF16 held-out mean Dice was 0.8897429; the separate FP16 run was 0.9295736.
+These non-controlled runs must not be compared as an isolated precision
+experiment. Operator reviewed the Monitor and Results presentation; an
+earlier Analytics graph was empty after three epochs, so chart population
+requires explicit follow-up. No approved boundary/station accuracy target
+or 24-station model acceptance is established by Dice scores.
+
+### Interruption and checkpoint state
+
+The base trainer now has cooperative epoch-boundary pause/stop, saves
+`interrupted_model.pth` and `training_history.json` after a completed
+epoch, and marks interrupted runs distinctly. Queue reconciliation restores
+interrupted terminal jobs after restart. The dual-contour trainer avoids
+held-out test evaluation when interrupted.
+
+Commits `1e14fb8` and `ce17a1e` add strict saved-config compatibility
+checks before model/optimizer/scheduler restoration and AST regression tests
+for validation ordering and rejection of missing config. Checkpoint loading
+uses CPU map-location so CPU RNG snapshots remain CPU tensors before state
+restoration.
+
+**Recovery remains incomplete:** no queue-driven continuation action, no
+best-checkpoint carry-forward into a distinct continuation output, no
+recovery lineage/digest record, and no end-to-end or native ROCm resume test.
+See ADR 0027. The current fresh-run cloning action is not checkpoint resume.
+
+### Latest source CI
+
+At PR #6 head `36f6851`, the five required workflow families passed:
+Annotation Integrity, Dataset Integrity, Phoenix Dataset Handoff, Phoenix
+Foundation and Project Memory Integrity. CI does not replace native GUI,
+real-corpus, or ROCm recovery acceptance.
+
+### Current Phoenix status
+
+- Existing ViT, U-Net, Detectron2 and YOLO11s routes: retain their separate
+  task contracts and prior acceptance evidence; no global trainer support
+  claim.
+- Dedicated RGB dual-contour trainer: source route implemented and native
+  five-epoch ROCm training demonstrated; full real-corpus/model-quality
+  acceptance remains partial.
+- Queue/dashboard/telemetry: implemented source, operator-reviewed visual
+  slices; sequential and complete lifecycle acceptance remains partial.
+- Interrupted checkpoint: interruption persistence and compatibility gate
+  implemented; queue-driven resume remains in progress.
