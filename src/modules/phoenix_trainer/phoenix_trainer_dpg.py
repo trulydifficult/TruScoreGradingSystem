@@ -245,6 +245,7 @@ class PhoenixTrainer:
         
                 # Progress with enhanced styling
                 dpg.add_text("Progress:", color=self.theme_colors['text_dim'])
+                dpg.add_text("Preparing training", tag="training_phase", color=self.theme_colors["accent"])
                 dpg.add_progress_bar(tag="epoch_progress", default_value=0.0, width=-1, height=24)
                 dpg.add_text("Epoch 0/0", tag="epoch_text", color=self.theme_colors['text'])
                 dpg.add_progress_bar(tag="batch_progress", default_value=0.0, width=-1)
@@ -1271,6 +1272,7 @@ class PhoenixTrainer:
                 self._queue_ui_value("batch_text", f"Epoch {epoch}/{job['config']['epochs']} | Batch {batch}/{total}")
                 self._queue_ui_value("batch_metrics", f"Batch loss: {loss:.5f} | Running loss: {mean_loss:.5f} | {throughput:.1f} patches/s")
 
+            trainer.live_phase_callback = lambda phase: self._queue_ui_value("training_phase", phase)
             trainer.live_batch_callback = live_batch_callback
             trainer.register_callback("on_log_message", trainer_log_callback)
             trainer.register_callback("on_epoch_start", epoch_start_callback)
@@ -1281,6 +1283,7 @@ class PhoenixTrainer:
                 f"Starting {job['model_type']} training...", "SUCCESS"
             )
             test_metrics = trainer.train()
+            self._queue_ui_value("training_phase", "Finalizing run artifacts")
 
             if not model_config_written:
                 recorder.write_model_config(trainer)
@@ -1320,12 +1323,14 @@ class PhoenixTrainer:
             self._queue_ui_value("results_status", "Training completed")
             self._queue_ui_value("results_report", json.dumps(report, indent=2, default=str))
             self._queue_ui_value("trainer_tabs", "results_tab")
+            self._queue_ui_value("training_phase", "Completed")
             job["status"] = "Completed"
             if job in self.training_queue:
                 self.training_queue.remove(job)
                 self._ui_events.put(("refresh_queue",))
 
         except Exception as exc:
+            self._queue_ui_value("training_phase", "Failed")
             self._queue_ui_value("run_state", "Run state: failed")
             self._queue_ui_value("results_status", "Training failed")
             self._queue_ui_value("results_report", str(exc))
