@@ -851,6 +851,11 @@ class PhoenixTrainingQueueApp:
             dpg.add_text(f"Pipeline: {dataset['model_type']}")
             dpg.add_text(f"Images: {dataset['image_count']}")
             dpg.add_text(f"Status: {dataset['status']}")
+            if dataset.get("status") in {"completed", "failed"}:
+                if config.get("model_key") == "dual_contour_unet":
+                    dpg.add_button(label="Create New Training Run", callback=self._clone_completed_job, user_data=dataset_id)
+                if run_reference and run_reference.get("run_dir"):
+                    dpg.add_button(label="Open Training Results", callback=self._open_run_results, user_data=run_reference["run_dir"])
             dpg.add_text(
                 f"Priority: {dataset.get('priority', 1)} | "
                 f"HW: {dataset.get('hardware_hint', 'cpu')}"
@@ -1477,6 +1482,28 @@ class PhoenixTrainingQueueApp:
                     self.load_dataset_info(dataset_path)
                     self.save_queue_state()
                     self.update_queue_display()
+
+    def _open_run_results(self, sender, app_data, user_data):
+        try:
+            subprocess.Popen([sys.executable, str(Path(__file__).with_name("run_results_viewer.py")), str(user_data)],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        except Exception:
+            logger.exception("Could not open historical results")
+
+    def _clone_completed_job(self, sender, app_data, user_data):
+        dataset = next((d for d in self.datasets if d["id"] == user_data), None)
+        if not dataset or dataset.get("status") not in {"completed", "failed"}:
+            return
+        source = Path(dataset["path"])
+        pending = self.pending_dir
+        def copy_job():
+            try:
+                from modules.phoenix_trainer.repeat_run import clone_reviewed_job
+                destination = clone_reviewed_job(source, pending)
+                logger.info("Created new pending training job: %s", destination)
+            except Exception:
+                logger.exception("Could not create repeat training job")
+        threading.Thread(target=copy_job, name="phoenix-repeat-run", daemon=False).start()
 
     def view_dataset(self):
         """View dataset in file manager"""
