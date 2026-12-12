@@ -86,10 +86,12 @@ def test_run_recorder_persists_immutable_continuation_lineage(tmp_path):
         resolved_config={"epochs": 5, "model_key": "dual_contour_unet"},
         dataset_config={"dataset_type": "dual_contour_segmentation"},
         lineage=lineage,
+        checkpoint_schema_version=2,
     )
 
     manifest = json.loads(recorder.manifest_path.read_text(encoding="utf-8"))
     recovery = json.loads((recorder.run_dir / "recovery.json").read_text(encoding="utf-8"))
+    assert manifest["checkpoint_schema_version"] == 2
     assert manifest["lineage"]["parent_run_id"] == "parent-123"
     assert manifest["lineage"]["continuation_run_id"] == recorder.run_id
     assert manifest["lineage"]["continuation_run_dir"] == str(recorder.run_dir)
