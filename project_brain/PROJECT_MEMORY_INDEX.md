@@ -1,9 +1,21 @@
 # TruScore Project Memory — Document Index and Authority Map
 
-Reviewed: 2026-12-11 (PR #6 explicit Labels conversion and pre-review mask previews implemented; CI and native Qt acceptance pending)
+Reviewed: 2026-12-11 (PR #6 head 36f6851; Phoenix dual-contour ROCm runs and interruption safety gate recorded; queue-driven resume remains pending)
 Repository: trulydifficult/TruScoreGradingSystem
 Active development branch: feature/annotation-dense-contour-canvas (stacked on PR #5, PR #4 and operator-accepted Dataset Studio Verification PR #3)
 Protocol: decisions/0010-authoritative-memory-and-session-recovery.md
+
+## Current active checkpoint (2026-12-11)
+
+PR #6 remains open/draft on `feature/annotation-dense-contour-canvas`; reviewed
+head `36f6851e60864e36300fa521d65e8ef98012fcbc`. All five required CI workflow
+families pass at this head. The active objective is queue-driven Phoenix
+checkpoint continuation under [ADR 0027](decisions/0027-phoenix-interrupted-run-recovery.md),
+not initial trainer creation. The dedicated RGB dual-contour trainer and
+Dataset Studio reviewed-mask handoff are source-implemented; native five-epoch
+RX 7900 XTX / ROCm training runs are recorded. Real-corpus Qt workflow
+acceptance and checkpoint resume remain separate open gates. Read
+[SESSION_START.md](SESSION_START.md) for the exact state and next steps.
 
 ## One active entrypoint
 
@@ -233,3 +245,23 @@ card edges, and actual trained-model performance are separate claims.
 - [ADR 0018 — Modular Studio/plugin review ownership](decisions/0018-studio-plugin-review-ownership.md):
   single shared review action with optional plugin capability, source-bound
   attestation (not mask ground truth), CI verification and GUI gate.
+
+
+## Current 2026-12-11 owner-document synchronization
+
+The current PR #6 state is recorded in:
+- [SESSION_START.md](SESSION_START.md) — single active objective and evidence boundary.
+- [CURRENT_STATE.md](CURRENT_STATE.md) — observed Dataset Studio/Phoenix implementation.
+- [REFACTOR_STATUS.md](REFACTOR_STATUS.md) — current implementation and verification gates.
+- [HANDOFF.md](HANDOFF.md) — append-only native run, UI and recovery chronology.
+- [PHOENIX_TRAINER_AUDIT.md](PHOENIX_TRAINER_AUDIT.md) — current Phoenix source/runtime audit.
+- [MODEL_CAPABILITY_MATRIX.md](MODEL_CAPABILITY_MATRIX.md) — correction to the earlier dual-contour preview-only status.
+- [ANNOTATION_INTEGRITY_AUDIT.md](ANNOTATION_INTEGRITY_AUDIT.md) and
+  [DATASET_TO_PHOENIX_HANDOFF_AUDIT.md](DATASET_TO_PHOENIX_HANDOFF_AUDIT.md) —
+  dated addenda superseding earlier blockers where current PR #6 source has advanced.
+
+[ADR 0027](decisions/0027-phoenix-interrupted-run-recovery.md) defines the
+accepted recovery invariants and explicit verification gates. Historical
+October audits and v1 architecture documents remain historical/target
+references; their old implementation-status statements are not current
+status when superseded by newer dated addenda.
