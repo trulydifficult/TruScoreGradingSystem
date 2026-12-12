@@ -336,6 +336,14 @@ class BaseTrainer(ABC):
         """Save model checkpoint - MUST BE IMPLEMENTED"""
         pass
     
+    def wait_at_epoch_boundary(self):
+        """Wait cooperatively without advancing the epoch or optimizer state."""
+        if self.is_paused and self.is_training:
+            self.report_phase("Paused at epoch boundary")
+        while self.is_paused and self.is_training:
+            time.sleep(0.1)
+        return self.is_training
+
     def report_phase(self, phase):
         """Optional observer; phase notifications do not change training state."""
         callback = getattr(self, "live_phase_callback", None)
@@ -348,6 +356,7 @@ class BaseTrainer(ABC):
         This is NOT a simulation!
         """
         self.is_training = True
+        self.training_interrupted = False
         start_time = time.time()
         
         try:
@@ -397,16 +406,11 @@ class BaseTrainer(ABC):
                 )
             
             for epoch in range(self.start_epoch, total_epochs):
-                if not self.is_training:
+                if not self.wait_at_epoch_boundary():
                     self.log("Training stopped by user", "WARNING")
                     break
-                
+
                 self.current_epoch = epoch
-                
-                # Pause handling
-                while self.is_paused and self.is_training:
-                    time.sleep(0.1)
-                    continue
                 
                 # Epoch start callback
                 if self.callbacks['on_epoch_start']:
@@ -535,6 +539,13 @@ class BaseTrainer(ABC):
                 if self.callbacks['on_epoch_end']:
                     self.callbacks['on_epoch_end'](epoch, all_metrics)
             
+            if not self.is_training:
+                self.report_phase("Interrupted at epoch boundary")
+                self.training_interrupted = True
+                if self.advanced_monitor:
+                    self.advanced_monitor.close()
+                return
+
             # Training complete
             elapsed = time.time() - start_time
             self.log(f"Training completed in {elapsed / 3600:.2f} hours", "SUCCESS")
