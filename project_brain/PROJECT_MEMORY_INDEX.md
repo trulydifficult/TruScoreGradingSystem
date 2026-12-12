@@ -1,13 +1,13 @@
 # TruScore Project Memory — Document Index and Authority Map
 
-Reviewed: 2026-12-12 (PR #6 head 7ca5e24; queue-driven Phoenix continuation implemented in source; native ROCm acceptance pending)
+Reviewed: 2026-12-12 (PR #6 head dc963cc; queue-driven Phoenix continuation implemented in source; native ROCm acceptance pending)
 Repository: trulydifficult/TruScoreGradingSystem
 Active development branch: feature/annotation-dense-contour-canvas (stacked on PR #5, PR #4 and operator-accepted Dataset Studio Verification PR #3)
 Protocol: decisions/0010-authoritative-memory-and-session-recovery.md
 
 ## Current active checkpoint (2026-12-12)
 
-PR #6 remains open/draft on `feature/annotation-dense-contour-canvas`; reviewed source head `7ca5e24`. All five required CI workflow families pass at this head. Queue-driven checkpoint continuation for the dedicated RGB dual-contour trainer is now source-implemented under [ADR 0027](decisions/0027-phoenix-interrupted-run-recovery.md). The next gate is native ROCm interruption → application restart → queue continuation and parent/child artifact verification. Real-corpus Qt acceptance and 24-station quality benchmarking remain separate. Read [SESSION_START.md](SESSION_START.md) for exact state and next steps.
+PR #6 remains open/draft on `feature/annotation-dense-contour-canvas`; reviewed source head `dc963cc`. All five required CI workflow families pass at this head. Queue-driven checkpoint continuation for the dedicated RGB dual-contour trainer is now source-implemented under [ADR 0027](decisions/0027-phoenix-interrupted-run-recovery.md). The next gate is native ROCm interruption → application restart → queue continuation and parent/child artifact verification. Real-corpus Qt acceptance and 24-station quality benchmarking remain separate. Read [SESSION_START.md](SESSION_START.md) for exact state and next steps.
 
 ## One active entrypoint
 
