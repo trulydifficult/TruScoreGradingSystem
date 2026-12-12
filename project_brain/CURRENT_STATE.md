@@ -1,3 +1,28 @@
+## 2026-12-11 — Operator clarification: staged RGB model strategy and 524-card target
+
+The operator confirmed that the current high-resolution RGB
+`dual_contour_unet` is the intentional first model, not a premature final
+architecture choice. The first full training target is 524 sports-card
+images, fronts only. Its initial purpose is to establish the working
+dataset-to-Phoenix-to-GPU training path and, after validated inference
+integration, provide improved initial outer/graphic border proposals in
+Annotation Studio.
+
+This target count/scope is operator-confirmed; this entry does not claim the
+524 samples have completed conversion, human review, mask export, split
+validation or Phoenix preflight. Verify actual artifacts/counts before
+training. Back-side/year/set coverage is later corpus expansion.
+
+The separate 24-station measurement model/component will consume the two
+contours and measure top 5, bottom 5, left 7, right 7 positions. It is not
+part of the first segmentation trainer. Detectron2/PointRend and other
+architectures remain future benchmark candidates; no final winner is
+preselected. Guru is a multi-model orchestration layer, and the grading
+pipeline is intended to use replaceable, versioned specialist stages.
+See ADR 0028. Immediate delivery is the 524 front-only dataset readiness
+and first meaningful RGB training run; do not expand scope into candidate
+trainers or later specialist models.
+
 ## 2026-12-12 — Phoenix interrupted-run continuation source implementation (PR #6)
 
 Queue-driven checkpoint continuation is now implemented in source for the
