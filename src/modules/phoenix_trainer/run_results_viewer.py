@@ -30,6 +30,34 @@ def main():
         with dpg.window(tag="results_window"):
             dpg.add_text(str(args.run_dir), wrap=1000)
             with dpg.tab_bar():
+                with dpg.tab(label="Performance Summary"):
+                    metrics = reports.get("test_metrics.json", {})
+                    history = reports.get("training_history.json", {})
+                    dpg.add_text("Held-out test performance", color=(90, 205, 220))
+                    for key in ("mean_dice", "mean_iou", "outer_dice", "graphic_dice", "outer_iou", "graphic_iou"):
+                        value = metrics.get(key)
+                        if isinstance(value, (int, float)):
+                            dpg.add_text(key.replace("_", " ").title())
+                            dpg.add_progress_bar(default_value=max(0, min(1, value)), overlay=f"{value:.2%}", width=-1)
+                    dice = history.get("mean_dice", [])
+                    if dice:
+                        best = max(range(len(dice)), key=lambda i: dice[i])
+                        dpg.add_text(f"Best validation Dice: {dice[best]:.2%} at epoch {best + 1}")
+                    with dpg.plot(label="Loss history", width=-1, height=220):
+                        dpg.add_plot_legend()
+                        dpg.add_plot_axis(dpg.mvXAxis, label="Epoch")
+                        axis = dpg.add_plot_axis(dpg.mvYAxis, label="Loss")
+                        for key in ("train_loss", "val_loss"):
+                            values = history.get(key, [])
+                            dpg.add_line_series(list(range(1, len(values)+1)), values, label=key, parent=axis)
+                    with dpg.plot(label="Validation contour Dice", width=-1, height=-1):
+                        dpg.add_plot_legend()
+                        dpg.add_plot_axis(dpg.mvXAxis, label="Epoch")
+                        axis = dpg.add_plot_axis(dpg.mvYAxis, label="Dice")
+                        dpg.set_axis_limits(axis, 0, 1)
+                        for key in ("outer_dice", "graphic_dice", "mean_dice"):
+                            values = history.get(key, [])
+                            dpg.add_line_series(list(range(1, len(values)+1)), values, label=key, parent=axis)
                 for name, report in reports.items():
                     with dpg.tab(label=name):
                         value = json.dumps(report, indent=2)
