@@ -826,7 +826,7 @@ real-corpus, or ROCm recovery acceptance.
 
 ## 2026-12-12 — Phoenix checkpoint continuation implementation audit
 
-Reviewed PR #6 source at `7ca5e24a06d8bc65a09cec3c639186018e76956d`.
+Reviewed PR #6 source at `dc963cca25f36df194be74d9ecfdb893eabd7290`.
 This addendum supersedes the 2026-12-11 statement that queue-driven resume
 was not implemented. Native ROCm acceptance is still pending.
 
@@ -886,7 +886,7 @@ reused as checkpoint resume.
 
 Tests: `test_checkpoint_resume_policy.py`, `test_resume_run.py`, and
 `test_run_artifacts.py`. All five required CI workflows passed at head
-`7ca5e24` (run IDs in SESSION_START.md). This proves covered source
+`dc963cc` (run IDs in SESSION_START.md). This proves covered source
 contracts only. Native ROCm interruption → application restart → queue
 continuation, optimizer/scheduler/scaler/RNG/data-order continuity, parent
 hash preservation and final held-out test evaluation remain unverified.
