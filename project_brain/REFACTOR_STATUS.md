@@ -999,3 +999,82 @@ versioned immutable `dual_contour_v1` sidecars are included. No review
 receipt, Dataset Studio importer, mask converter or Phoenix route exists
 yet. Annotation Integrity run 48689740416 passed (129 tests); native Qt
 operator acceptance pending. See ADR 0023.
+
+ 
+## 2026-12-11 — PR #6 current implementation and Phoenix recovery gate
+
+Current branch: `feature/annotation-dense-contour-canvas`; PR #6 remains
+open/draft. Reviewed head: `36f6851e60864e36300fa521d65e8ef98012fcbc`.
+All five required CI families passed on that head: Annotation Integrity,
+Dataset Integrity, Phoenix Dataset Handoff, Phoenix Foundation and Project
+Memory Integrity (run IDs recorded in SESSION_START.md and HANDOFF.md).
+
+### Dataset Studio / dual-contour path — SOURCE IMPLEMENTED, NATIVE CORPUS ACCEPTANCE PENDING
+
+- Labels import prepares immutable `dual_contour_v1` sidecars from matching
+  proposal/image pairs; it preserves the four source vertices and provenance.
+- Native-resolution outer/graphic preview masks are generated only through a
+  separate explicit operation. They are not review receipts or training GT.
+- Verification supports explicit two-contour review with SHA-bound immutable
+  receipts.
+- Export/Analysis produces two reviewed native-resolution masks, COCO polygon
+  instances, provenance and physical-card-grouped train/validation/test split
+  when the strict six-digit identity requirements are met.
+- Dataset Studio has a separate staged Phoenix publication path for a
+  training-ready reviewed export.
+- Real operator-corpus conversion/review/export and complete native Qt
+  acceptance remain pending. Do not infer them from CI or import counts.
+
+### Phoenix dual-contour trainer — SOURCE + NATIVE ROCm TRAINING SLICE VERIFIED
+
+A concrete `DualContourUNetTrainer` is registered under `dual_contour_unet`.
+It uses RGB input and two independent mask outputs; validates dataset
+contract/source hashes/card-group splits; trains on 512px patches from
+native-resolution data; reports per-contour Dice/IoU; and evaluates the
+held-out test split after validation-based model selection. The trainer is
+not the six-channel RGB+normal photometric U-Net.
+
+Native RX 7900 XTX / ROCm 7.2 runs recorded in HANDOFF:
+- BF16, five epochs: held-out mean Dice 0.8897429.
+- Separate FP16 repeat, five epochs: held-out mean Dice 0.9295736.
+These are separate non-controlled runs, not a precision comparison or
+population-level quality claim. Operator visually inspected the new Monitor
+and Results workspace; Analytics chart population still needs focused
+native confirmation.
+
+### Phoenix queue/observability — SOURCE IMPLEMENTED; BROADER LIFECYCLE ACCEPTANCE PARTIAL
+
+Current source includes saved/approved per-job settings, exact trainer
+dispatch, isolated worker, UUID-backed run identity, run manifests and
+results viewer, batch/loss/throughput/progress/phase reporting, approximate
+training ETA, AMD telemetry sampling and per-run telemetry history.
+Queue owns scheduling/lifecycle; trainer owns detailed execution and logs.
+Sequential unattended operation, all chart states and latest native GUI
+regressions remain separate acceptance gates.
+
+### Phoenix interrupted checkpoint recovery — PARTIAL IMPLEMENTATION / NOT RESUME-READY
+
+Implemented:
+- Cooperative pause/stop with epoch-boundary semantics.
+- Completed-epoch `interrupted_model.pth` and training history publication.
+- Separate interrupted terminal state and queue startup reconciliation.
+- Skip held-out test evaluation when a run is interrupted.
+- Strict compatibility validation before model/optimizer/scheduler restore;
+  missing checkpoint config is rejected.
+- AST regression tests for validation-before-restore and missing-config
+  rejection.
+
+Not implemented/verified:
+- Queue action to create an independent continuation from an interrupted run.
+- Safe carry-forward of the original best validation checkpoint.
+- Recovery parent/child provenance and checkpoint digest.
+- Full restart/continue end-to-end tests and native ROCm resume acceptance.
+
+See ADR 0027. Do not conflate fresh "Create New Training Run" with resume.
+
+### Evidence boundary
+
+CI at head `36f6851`: all five required workflow families passed. This
+does not prove native Qt, real corpus processing, native checkpoint resume,
+or model quality thresholds. Keep those states distinct in the subsystem
+matrix below.
