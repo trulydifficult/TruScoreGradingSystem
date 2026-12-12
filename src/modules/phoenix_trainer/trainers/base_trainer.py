@@ -369,6 +369,7 @@ class BaseTrainer(ABC):
             
             # Profile model with advanced monitoring
             if self.advanced_monitor:
+                self.report_phase("Profiling model")
                 self.log("Profiling model...", "INFO")
                 profile_results = self.advanced_monitor.profile_model(
                     self.model if hasattr(self, 'model') else None,
@@ -562,9 +563,11 @@ class BaseTrainer(ABC):
             
             # Save final model
             final_path = self.output_dir / "final_model.pth"
+            self.report_phase("Saving final checkpoint")
             self.save_checkpoint(final_path)
             
             # Save training history
+            self.report_phase("Saving training history")
             history_path = self.output_dir / "training_history.json"
             with open(history_path, 'w') as f:
                 json.dump(self.metrics_history, f, indent=2)
