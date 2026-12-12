@@ -69,3 +69,40 @@ def test_load_state_reconciles_preexisting_pending_dataset(tmp_path):
     )
     assert Path(discovered["path"]).resolve() == new_dataset.resolve()
     assert discovered["status"] == "pending"
+
+
+def test_dual_contour_dispatch_requires_exact_approved_settings():
+    config = {"model_key": "dual_contour_unet", "training_config": {"epochs": 50}}
+    job = {"config": config}
+    ready = PhoenixTrainingQueueApp._configuration_ready
+    assert not ready(job)
+    config["training_configuration_approved"] = True
+    config["approved_training_config"] = {"epochs": 50}
+    assert ready(job)
+    config["training_configuration_draft"] = {"epochs": 100}
+    assert not ready(job)
+    config.pop("training_configuration_draft")
+    config["training_config"]["epochs"] = 100
+    assert not ready(job)
+
+
+def test_configuration_edit_persists_draft_without_changing_approved_settings(tmp_path, monkeypatch):
+    from modules.phoenix_trainer import phoenix_training_queue_standalone as queue_module
+
+    config = {"model_key": "dual_contour_unet", "training_config": {"epochs": 50},
+              "approved_training_config": {"epochs": 50}, "training_configuration_approved": True}
+    path = tmp_path / "dataset_config.json"
+    path.write_text(json.dumps(config), encoding="utf-8")
+    job = {"id": 1, "status": "pending", "path": str(tmp_path), "config": config}
+    app = PhoenixTrainingQueueApp.__new__(PhoenixTrainingQueueApp)
+    app.datasets = [job]
+    app.save_queue_state = lambda: None
+    monkeypatch.setattr(queue_module.dpg, "does_item_exist", lambda tag: False)
+    app._invalidate_configuration_edit(app_data=100, user_data=(1, "epochs"))
+    persisted = json.loads(path.read_text(encoding="utf-8"))
+    assert persisted["training_config"]["epochs"] == 50
+    assert persisted["training_configuration_draft"] == {"epochs": 100}
+    assert not app._configuration_ready(job)
+    job["status"] = "training"
+    app._invalidate_configuration_edit(app_data=200, user_data=(1, "epochs"))
+    assert json.loads(path.read_text(encoding="utf-8")) == persisted
