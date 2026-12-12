@@ -1694,7 +1694,7 @@ class PhoenixTrainer:
             def fmt(value, unit="", scale=1):
                 return "N/A" if value is None else f"{value / scale:.1f}{unit}"
             temperatures = " | ".join(f"{name}: {fmt(value, ' °C')}" for name, value in sample["temperatures_c"].items()) or "Temperatures: N/A"
-            return "\\n".join([
+            return "\n".join([
                 f"GPU: {fmt(sample['gpu_utilization_pct'], '%' )} | Clock: {fmt(sample['gpu_clock_mhz'], ' MHz')}",
                 f"VRAM: {fmt(sample['vram_used_bytes'], ' GiB', 1024**3)} / {fmt(sample['vram_total_bytes'], ' GiB', 1024**3)}",
                 temperatures,
