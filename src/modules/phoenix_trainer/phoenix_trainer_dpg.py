@@ -285,6 +285,13 @@ class PhoenixTrainer:
                 dpg.add_spacer(height=12)
                 dpg.add_text("Waiting for hardware sample", tag="amd_telemetry_text", wrap=620)
                 dpg.add_separator()
+                with dpg.plot(label="GPU and VRAM utilization history", height=-1, width=-1):
+                    dpg.add_plot_legend()
+                    dpg.add_plot_axis(dpg.mvXAxis, label="Seconds since monitor start", tag="hardware_x")
+                    dpg.add_plot_axis(dpg.mvYAxis, label="Utilization (%)", tag="hardware_y")
+                    dpg.set_axis_limits("hardware_y", 0, 100)
+                    dpg.add_line_series([], [], label="GPU", parent="hardware_y", tag="hardware_gpu_series")
+                    dpg.add_line_series([], [], label="VRAM", parent="hardware_y", tag="hardware_vram_series")
 
             with dpg.tab(label="Training Console"):
                 # Training log with premium styling
@@ -1750,6 +1757,16 @@ class PhoenixTrainer:
             dpg.configure_item("gpu_util_bar", overlay=f"{util:.1f}%" if util is not None else "Unavailable")
             dpg.set_value("gpu_vram_bar", max(0.0, min(1.0, used / total)) if used is not None and total else 0.0)
             dpg.configure_item("gpu_vram_bar", overlay=f"{used / 1024**3:.2f} / {total / 1024**3:.2f} GiB" if used is not None and total else "Unavailable")
+            import time
+            from collections import deque
+            if not hasattr(self, "_hardware_history"):
+                self._hardware_history = deque(maxlen=300)
+                self._hardware_start = time.monotonic()
+            self._hardware_history.append((time.monotonic() - self._hardware_start, util, 100 * used / total if used is not None and total else None))
+            for index, tag in ((1, "hardware_gpu_series"), (2, "hardware_vram_series")):
+                points = [(row[0], row[index] if row[index] is not None else float("nan")) for row in self._hardware_history]
+                dpg.set_value(tag, [[p[0] for p in points], [p[1] for p in points]])
+            dpg.fit_axis_data("hardware_x")
             def fmt(value, unit="", scale=1):
                 return "N/A" if value is None else f"{value / scale:.1f}{unit}"
             temperatures = " | ".join(f"{name}: {fmt(value, ' °C')}" for name, value in sample["temperatures_c"].items()) or "Temperatures: N/A"
