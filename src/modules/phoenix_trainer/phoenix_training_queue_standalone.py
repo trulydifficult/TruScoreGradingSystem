@@ -139,6 +139,7 @@ class PhoenixTrainingQueueApp:
         self.active_dataset_id = None
         self._ui_events = thread_queue.Queue()
         self.accelerator_capabilities = None
+        self._recovery_in_progress = set()
         
         # Paths
         self.project_root = Path(__file__).parents[3]
@@ -849,6 +850,30 @@ class PhoenixTrainingQueueApp:
             if dataset.get("status") in {"completed", "failed", "interrupted"}:
                 if config.get("model_key") == "dual_contour_unet":
                     dpg.add_button(label="Create New Training Run", callback=self._clone_completed_job, user_data=dataset_id)
+                if dataset.get("status") == "interrupted" and config.get("model_key") == "dual_contour_unet":
+                    try:
+                        from modules.phoenix_trainer.resume_run import inspect_interrupted_run
+                        recovery_info = inspect_interrupted_run(dataset_path, validate_payload=False)
+                        status_info = self._read_json_file(dataset_path / "training_status.json") or {}
+                        completed = int(status_info.get("current_epoch", 0))
+                        total = int(status_info.get("total_epochs", recovery_info["resolved_config"].get("epochs", 0)))
+                        dpg.add_text(
+                            f"Safe continuation available — completed epoch {completed}/{total}. "
+                            "The interrupted run and its checkpoints will remain unchanged.",
+                            color=self.colors["success"],
+                            wrap=420,
+                        )
+                        dpg.add_button(
+                            label="Resume Interrupted Run",
+                            callback=self._resume_interrupted_job,
+                            user_data=dataset_id,
+                        )
+                    except Exception as exc:
+                        dpg.add_text(
+                            f"Resume unavailable: {exc}",
+                            color=self.colors["warning"],
+                            wrap=420,
+                        )
                 if run_reference and run_reference.get("run_dir"):
                     dpg.add_button(label="Open Training Results", callback=self._open_run_results, user_data=run_reference["run_dir"])
             dpg.add_text(
@@ -1509,6 +1534,52 @@ class PhoenixTrainingQueueApp:
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         except Exception:
             logger.exception("Could not open historical results")
+
+    def _resume_interrupted_job(self, sender, app_data, user_data):
+        """Stage a safe continuation without modifying the interrupted parent."""
+        dataset = next((d for d in self.datasets if d["id"] == user_data), None)
+        if not dataset or dataset.get("status") != "interrupted":
+            return
+        if dataset.get("id") in self._recovery_in_progress:
+            return
+        self._recovery_in_progress.add(dataset["id"])
+        source = Path(dataset["path"])
+        name = dataset["name"]
+        self._record_monitor_event(
+            "resume_preparing",
+            "Validating interrupted checkpoint and staging an immutable continuation.",
+            dataset=name,
+            status="preparing",
+        )
+
+        def prepare_resume():
+            try:
+                from modules.phoenix_trainer.resume_run import create_resume_job
+                destination = create_resume_job(source, self.pending_dir)
+                logger.info("Created Phoenix continuation job: %s", destination)
+                self._ui_events.put(("new_dataset", str(destination)))
+                self._ui_events.put((
+                    "repeat_status",
+                    "ready",
+                    name,
+                    "Continuation staged with inherited approved settings. The original interrupted run is unchanged.",
+                ))
+            except Exception as exc:
+                logger.exception("Could not prepare Phoenix continuation")
+                self._ui_events.put((
+                    "repeat_status",
+                    "failed",
+                    name,
+                    f"Continuation preparation failed: {exc}",
+                ))
+            finally:
+                self._recovery_in_progress.discard(dataset["id"])
+
+        threading.Thread(
+            target=prepare_resume,
+            name="phoenix-resume-prepare",
+            daemon=False,
+        ).start()
 
     def _clone_completed_job(self, sender, app_data, user_data):
         dataset = next((d for d in self.datasets if d["id"] == user_data), None)
