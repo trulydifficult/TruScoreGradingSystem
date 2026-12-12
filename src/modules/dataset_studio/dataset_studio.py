@@ -165,7 +165,9 @@ class DualContourQueueWorker(QThread):
             project_root = Path(__file__).resolve().parents[3]
             pending = project_root / "exports" / "training_queue" / "pending"
             pending.mkdir(parents=True, exist_ok=True)
-            queue_name = source.name
+            from uuid import uuid4
+            job_id = uuid4().hex
+            queue_name = f"{source.name}__{job_id}"
             destination = pending / queue_name
             if destination.exists():
                 raise FileExistsError(f"Queue entry already exists: {destination}")
@@ -187,6 +189,7 @@ class DualContourQueueWorker(QThread):
                 dataset_config = {
                     "schema": "truscore_phoenix_dataset_config_v1",
                     "dataset_name": source.name,
+                    "queue_job_id": job_id,
                     "model_type": "Dual-Contour U-Net",
                     "model_architecture": "Dual-Contour U-Net (RGB, two independent binary outputs)",
                     "model_key": "dual_contour_unet",
