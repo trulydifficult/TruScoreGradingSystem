@@ -129,5 +129,6 @@ def test_dual_contour_checkpoint_preserves_dataloader_generator_state():
     restore = ast.unparse(methods["restore_trainer_checkpoint_state"])
     assert "train_loader.generator.get_state" in build
     assert "train_loader_generator_state" in validate
-    assert "best_model_sha256" not in validate
+    assert "resume_best_checkpoint_sha256" in validate
+    assert "resume_early_stopping_checkpoint_sha256" in validate
     assert "train_loader.generator.set_state" in restore
