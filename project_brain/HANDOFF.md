@@ -2470,3 +2470,52 @@ The older October 15 marker and all intervening dated markers below/above
 are retained as historical evidence, not current instructions. Use
 [PROJECT_MEMORY_INDEX.md](PROJECT_MEMORY_INDEX.md) for the current document
 authority map and ADR 0027 for the checkpoint-recovery contract.
+
+
+## 2026-12-12 — Phoenix checkpoint continuation source slice (PR #6)
+
+Implemented the first queue-owned continuation path for interrupted
+`dual_contour_unet` runs. This supersedes the earlier handoff note that
+queue-driven resume was still unimplemented; native ROCm acceptance remains
+open.
+
+The queue now distinguishes **Resume Interrupted Run** from **Create New
+Training Run**. The new `resume_run.py` owner validates parent run status,
+run-reference and manifest identity, resolved-config agreement, dataset
+fingerprint, training-ready reviewed dual-contour contract, required artifact
+inventory, schema version and checkpoint/best-checkpoint digests. It stages
+an independent UUID-backed pending dataset copy and atomically publishes it.
+No parent dataset, run, checkpoint or history is moved or modified.
+
+The isolated worker validates the recovery request again, copies the parent's
+best validation checkpoint and optional early-stopping best weights into the
+child run, and records parent/child lineage in `recovery.json` and the run
+manifest. The lineage includes parent source revision, run/checkpoint paths,
+checkpoint hashes, parent dataset fingerprint, parent and child config
+identity, recovery timestamp and continuation run identity.
+
+BaseTrainer now requires checkpoint schema v2 and preflights model parameter
+shapes, optimizer groups/state tensor shapes, scheduler type/state, runtime
+scaler, CPU/CUDA RNG, metrics history, early-stopping state and trainer
+extension state before mutating live training state. It verifies the
+interruption checkpoint SHA-256 before loading. DualContourUNetTrainer
+persists/restores the DataLoader generator so the next epoch's shuffle and
+worker seed sequence continue correctly. The original best checkpoint is
+carried separately from the latest interruption checkpoint.
+
+Historical Checkplz enterprise trainer/queue code was inspected. It contains
+no equivalent complete recovery contract; its reduced checkpoint payload
+does not replace current work. The current `repeat_run.py` remains a fresh
+dataset/config clone, not a resume implementation.
+
+Regression tests cover immutable staging/parent preservation, repeated
+unique children, invalid parent status, changed dataset/checkpoint digests,
+unsupported checkpoint schema, queue action separation, worker preflight,
+checkpoint restore ordering, DataLoader generator state and run lineage.
+All five required CI workflows passed at source head `7ca5e24`; see
+SESSION_START.md for run IDs. No native ROCm resume test has been run.
+
+**Next:** create a fresh schema-v2 dual-contour run on the operator workstation,
+interrupt after a completed epoch, restart the app, resume through the queue,
+verify parent hashes/child lineage and state continuity, then complete and
+inspect held-out results. Old schema checkpoints must fail explicitly.
