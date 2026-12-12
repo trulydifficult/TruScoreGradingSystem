@@ -153,3 +153,39 @@ Not yet implemented or verified:
 
 Until every relevant gate passes, Phoenix checkpoint resume remains
 **IN PROGRESS / NOT RESUME-READY**.
+
+
+## 2026-12-12 — Implementation progress update (PR #6)
+
+The accepted direction now has a substantial source implementation for the
+dedicated `dual_contour_unet` route:
+
+- Queue-owned **Resume Interrupted Run** action, distinct from fresh-run
+  cloning; only eligible interrupted dual-contour runs are offered.
+- `resume_run.py` validates parent run identity/status, manifest and resolved
+  config agreement, dataset fingerprint, reviewed training-ready contract,
+  required artifact inventory, checkpoint schema v2 and SHA-256 digests.
+- Continuation dataset is staged under a new UUID in a hidden sibling folder,
+  validated, then atomically published to pending. Parent dataset/run/checkpoints
+  remain unchanged. Inherited resolved settings are locked in the UI.
+- Isolated worker revalidates the request and copies parent best-validation
+  and optional early-stop artifacts into the child run.
+- RunRecorder stores parent/child lineage, checkpoint digest, parent source
+  revision, recovery timestamp and child resolved-config digest in
+  `recovery.json` and the child `run.json`.
+- Checkpoint schema v2 and BaseTrainer preflight validate model shapes,
+  optimizer groups/state tensor shapes, scheduler, runtime scaler, RNG,
+  metric history, early stopping and trainer-specific state before mutation.
+- DualContourUNetTrainer persists/restores the DataLoader generator state.
+  Old checkpoint schemas are rejected explicitly.
+
+Tests cover immutable staging, parent preservation, digest/schema rejection,
+unique child IDs, queue/worker integration, restore ordering, DataLoader
+generator state and manifest lineage. All five required PR #6 CI workflows
+passed at source head `7ca5e24` (see SESSION_START.md).
+
+**Status remains IN PROGRESS / NOT NATIVE-ACCEPTED.** The next required gate
+is a fresh schema-v2 native ROCm run interrupted after a completed epoch,
+application/queue restart, queue-driven continuation, parent artifact hash
+comparison, state/epoch continuity and successful completion/held-out test.
+Do not claim resume ready until that full test passes.
