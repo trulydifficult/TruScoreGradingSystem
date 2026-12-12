@@ -10,9 +10,7 @@ implementation-status statements in historical audits. Do not merge old
 plans into the current backlog without checking source first.
 
 ## Immediate objective — native Phoenix checkpoint recovery acceptance
-The queue-driven continuation workflow is now **implemented in source** for
-the dedicated RGB dual-contour trainer. The next task is to validate it on the
-operator's native RX 7900 XTX / ROCm workstation, not to recreate it.
+The queue-driven continuation workflow is now **implemented in source** for the dedicated RGB dual-contour trainer. The next task is native RX 7900 XTX / ROCm acceptance, not recreating it.
 The current code provides:
 - Queue-owned **Resume Interrupted Run**, distinct from fresh
   **Create New Training Run**. It is offered only for eligible interrupted
@@ -108,9 +106,7 @@ Six-digit physical-card identity is `NNNNNN_a` front / `NNNNNN_b` back.
 Both sides stay in one split; front-only is valid. Ambiguous identity or fewer
 than three distinct physical cards blocks a three-way split. No corpus rename,
 cleanup or data deletion is authorized.
-**Real-corpus caveat:** the operator's imported 50-image/50-proposal batch is
-not verified as converted, previewed, reviewed or exported until the explicit
-actions are run and generated counts, logs and artifacts are inspected.
+**Real-corpus caveat:** the imported 50-image/50-proposal batch is unverified until explicit conversion, preview, review and export are run and counts/logs/artifacts inspected.
 
 ### Dedicated dual-contour trainer and native run evidence
 `DualContourUNetTrainer` is registered under exact key `dual_contour_unet`.
@@ -172,10 +168,7 @@ diagnostics stay in their own log file, never the application CLI.
 6. Keep photometric stereo a separate modality and trainer/data contract.
 
 ## Required startup and engineering protocol
-Read [PROJECT_MEMORY_INDEX.md](PROJECT_MEMORY_INDEX.md),
-[PROJECT_BOOTSTRAP.md](PROJECT_BOOTSTRAP.md), [PROJECT_MISSION.md](PROJECT_MISSION.md),
-[PROJECT_REQUIREMENTS.md](PROJECT_REQUIREMENTS.md), [CURRENT_STATE.md](CURRENT_STATE.md),
-[REFACTOR_STATUS.md](REFACTOR_STATUS.md), relevant ADRs and owner audits.
+Read [PROJECT_MEMORY_INDEX.md](PROJECT_MEMORY_INDEX.md), [PROJECT_BOOTSTRAP.md](PROJECT_BOOTSTRAP.md), [PROJECT_MISSION.md](PROJECT_MISSION.md), [PROJECT_REQUIREMENTS.md](PROJECT_REQUIREMENTS.md), [CURRENT_STATE.md](CURRENT_STATE.md), [REFACTOR_STATUS.md](REFACTOR_STATUS.md), relevant ADRs and owner audits.
 Use HANDOFF.md as append-only history and CODE_ARCHAEOLOGY.md before replacing
 behavior. Inspect current `src/`, tests, duplicate/legacy/Checkplz
 implementations and Git history before substantial code changes. Current
