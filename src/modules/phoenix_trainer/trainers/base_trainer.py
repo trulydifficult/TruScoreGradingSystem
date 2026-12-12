@@ -12,6 +12,7 @@ import time
 import json
 import sys
 import os
+import hashlib
 
 # Add parent directory to path for imports
 
@@ -37,6 +38,7 @@ from ..training_runtime import (
     capture_rng_state,
     metric_improved,
     restore_rng_state,
+    validate_rng_state,
     seed_everything,
     select_monitor_metric,
 )
@@ -167,21 +169,35 @@ class BaseTrainer(ABC):
         size = int(getattr(self, "image_size", 224))
         return (channels, size, size)
 
+    def build_trainer_checkpoint_state(self) -> Dict[str, Any]:
+        """Return trainer-specific deterministic state for a safe continuation."""
+        return {}
+
+    def validate_trainer_checkpoint_state(
+        self, state: Dict[str, Any], checkpoint: Dict[str, Any]
+    ) -> None:
+        """Validate trainer-specific state before any live state is restored."""
+        if not isinstance(state, dict):
+            raise ValueError("Checkpoint trainer-specific state must be a mapping")
+
+    def restore_trainer_checkpoint_state(self, state: Dict[str, Any]) -> None:
+        """Restore trainer-specific state after the checkpoint passes preflight."""
+
     def build_common_checkpoint_payload(self) -> Dict[str, Any]:
         """Build the shared checkpoint state used by ordinary PyTorch trainers."""
         runtime = getattr(self, "training_runtime", None)
+        scheduler = getattr(self, "scheduler", None)
         return {
             "epoch": self.current_epoch,
             "model_state_dict": self.model.state_dict(),
             "optimizer_state_dict": self.optimizer.state_dict(),
-            "scheduler_state_dict": (
-                self.scheduler.state_dict()
-                if getattr(self, "scheduler", None) is not None
-                else None
+            "scheduler_state_dict": scheduler.state_dict() if scheduler is not None else None,
+            "scheduler_class": (
+                f"{type(scheduler).__module__}.{type(scheduler).__qualname__}"
+                if scheduler is not None else None
             ),
-            "runtime_state_dict": (
-                runtime.state_dict() if runtime is not None else None
-            ),
+            "runtime_state_dict": runtime.state_dict() if runtime is not None else None,
+            "trainer_state": self.build_trainer_checkpoint_state(),
             "rng_state": capture_rng_state(),
             "best_metric": self.best_metric,
             "monitor_metric": self.monitor_metric_name,
@@ -200,7 +216,10 @@ class BaseTrainer(ABC):
         }
 
     def validate_resume_compatibility(self, checkpoint: Dict[str, Any]) -> None:
-        """Reject unsafe resumes whose optimizer/model schedule differs."""
+        """Validate the complete saved contract before restoring mutable state."""
+        from collections.abc import Mapping
+        import torch
+
         saved = checkpoint.get("config")
         if not isinstance(saved, dict):
             raise ValueError("Checkpoint has no saved training configuration; safe resume is unavailable.")
@@ -208,9 +227,11 @@ class BaseTrainer(ABC):
             "optimizer", "learning_rate", "weight_decay", "lr_scheduler",
             "scheduler", "batch_size", "image_size", "precision",
             "mixed_precision", "input_channels", "target_channels",
-            "model_key", "model_architecture", "accumulation_steps",
-            "grad_accumulation", "gradient_clipping", "grad_clip_norm",
-            "deterministic", "seed", "epochs",
+            "model_key", "model_architecture", "model_type", "dataset_type",
+            "accumulation_steps", "grad_accumulation", "gradient_clipping",
+            "grad_clip_norm", "deterministic", "seed", "epochs", "device",
+            "num_workers", "early_stopping", "early_stopping_patience",
+            "early_stopping_min_delta", "monitor_metric", "monitor_mode",
         )
         mismatches = []
         for key in critical:
@@ -224,13 +245,103 @@ class BaseTrainer(ABC):
                 + "; ".join(mismatches)
             )
 
+        required = {
+            "epoch", "model_state_dict", "optimizer_state_dict", "rng_state",
+            "trainer_state", "metrics_history",
+        }
+        missing = required - set(checkpoint)
+        if missing:
+            raise ValueError(f"Checkpoint is missing required continuation state: {sorted(missing)}")
+        if type(checkpoint["epoch"]) is not int or checkpoint["epoch"] < 0:
+            raise ValueError("Checkpoint epoch must be a nonnegative completed epoch index")
+
+        saved_model = checkpoint["model_state_dict"]
+        current_model = self.model.state_dict()
+        if not isinstance(saved_model, Mapping) or set(saved_model) != set(current_model):
+            raise ValueError("Checkpoint model parameters do not match the constructed model")
+        for key, current_value in current_model.items():
+            saved_value = saved_model[key]
+            if not torch.is_tensor(saved_value) or tuple(saved_value.shape) != tuple(current_value.shape):
+                raise ValueError(f"Checkpoint model tensor is incompatible: {key}")
+
+        saved_optimizer = checkpoint["optimizer_state_dict"]
+        current_optimizer = self.optimizer.state_dict()
+        if not isinstance(saved_optimizer, Mapping) or not isinstance(saved_optimizer.get("param_groups"), list):
+            raise ValueError("Checkpoint optimizer state is invalid")
+        saved_groups = saved_optimizer["param_groups"]
+        current_groups = current_optimizer["param_groups"]
+        if len(saved_groups) != len(current_groups) or any(
+            len(saved.get("params", [])) != len(current.get("params", []))
+            for saved, current in zip(saved_groups, current_groups)
+        ):
+            raise ValueError("Checkpoint optimizer parameter groups do not match the current model")
+        if not isinstance(saved_optimizer.get("state"), Mapping):
+            raise ValueError("Checkpoint optimizer state table is invalid")
+
+        scheduler = getattr(self, "scheduler", None)
+        scheduler_state = checkpoint.get("scheduler_state_dict")
+        if scheduler is None:
+            if scheduler_state is not None:
+                raise ValueError("Checkpoint has scheduler state but this trainer has no scheduler")
+        else:
+            expected_class = f"{type(scheduler).__module__}.{type(scheduler).__qualname__}"
+            if checkpoint.get("scheduler_class") != expected_class or not isinstance(scheduler_state, Mapping):
+                raise ValueError("Checkpoint scheduler type/state is incompatible")
+            from copy import deepcopy
+            try:
+                deepcopy(scheduler).load_state_dict(scheduler_state)
+            except Exception as exc:
+                raise ValueError(f"Checkpoint scheduler state is invalid: {exc}") from exc
+
+        runtime_state = checkpoint.get("runtime_state_dict")
+        runtime = getattr(self, "training_runtime", None)
+        if runtime is None:
+            if runtime_state is not None:
+                raise ValueError("Checkpoint has runtime state but this trainer has no runtime")
+        else:
+            runtime.validate_state_dict(runtime_state)
+
+        history = checkpoint["metrics_history"]
+        if not isinstance(history, dict) or any(not isinstance(values, list) for values in history.values()):
+            raise ValueError("Checkpoint metrics history is invalid")
+
+        early_state = checkpoint.get("early_stopping_state")
+        if early_state is not None:
+            if not isinstance(early_state, dict) or not {
+                "counter", "best_score", "early_stop"
+            } <= set(early_state):
+                raise ValueError("Checkpoint early-stopping state is incomplete")
+            if not (self.output_dir / "best_model_early_stop.pth").is_file():
+                raise ValueError(
+                    "Checkpoint has early-stopping state but the continuation is missing "
+                    "best_model_early_stop.pth"
+                )
+        elif (
+            self.early_stopping_enabled
+            and ENTERPRISE_FEATURES_AVAILABLE
+            and checkpoint.get("monitor_mode")
+        ):
+            raise ValueError("Checkpoint is missing required early-stopping state")
+
+        validate_rng_state(
+            checkpoint["rng_state"],
+            require_cuda=str(self.config.get("device", "cpu")) == "cuda",
+        )
+        trainer_state = checkpoint["trainer_state"]
+        self.validate_trainer_checkpoint_state(trainer_state, checkpoint)
+
     def load_checkpoint(self, filepath: Path) -> None:
-        """Resume model, optimizer, scheduler, scaler, metrics, and RNG state."""
+        """Resume only after the complete checkpoint has passed non-mutating preflight."""
         import torch
 
         filepath = Path(filepath)
-        if not filepath.exists():
+        if not filepath.is_file():
             raise FileNotFoundError(f"Resume checkpoint not found: {filepath}")
+        expected_digest = self.config.get("resume_checkpoint_sha256")
+        if expected_digest:
+            digest = hashlib.sha256(filepath.read_bytes()).hexdigest()
+            if digest != expected_digest:
+                raise ValueError("Resume checkpoint SHA-256 does not match the approved recovery request")
 
         self.log(f"Loading checkpoint: {filepath}", "INFO")
         checkpoint = torch.load(
@@ -247,40 +358,34 @@ class BaseTrainer(ABC):
         self.optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
 
         scheduler_state = checkpoint.get("scheduler_state_dict")
-        if scheduler_state is not None and getattr(self, "scheduler", None) is not None:
+        if scheduler_state is not None:
             self.scheduler.load_state_dict(scheduler_state)
 
         runtime_state = checkpoint.get("runtime_state_dict")
         runtime = getattr(self, "training_runtime", None)
-        if runtime_state and runtime is not None:
+        if runtime_state is not None:
             runtime.load_state_dict(runtime_state)
 
         self.best_metric = checkpoint.get("best_metric")
         self.monitor_metric_name = checkpoint.get("monitor_metric")
         self.monitor_mode = checkpoint.get("monitor_mode")
-        self.metrics_history = checkpoint.get(
-            "metrics_history",
-            self.metrics_history,
-        )
+        self.metrics_history = checkpoint["metrics_history"]
 
         early_state = checkpoint.get("early_stopping_state")
         if early_state and self.monitor_mode:
             self._ensure_early_stopping(self.monitor_mode)
             if self.early_stopping is not None:
-                self.early_stopping.counter = int(early_state.get("counter", 0))
-                self.early_stopping.best_score = early_state.get("best_score")
-                self.early_stopping.early_stop = bool(
-                    early_state.get("early_stop", False)
-                )
-                # Best weights are persisted separately by EarlyStopping; avoid
-                # duplicating a full model state inside every resume checkpoint.
+                self.early_stopping.counter = int(early_state["counter"])
+                self.early_stopping.best_score = early_state["best_score"]
+                self.early_stopping.early_stop = bool(early_state["early_stop"])
+                # The matching persisted best weights are carried into the child run.
                 self.early_stopping.best_model_state = None
 
-        if checkpoint.get("rng_state"):
-            restore_rng_state(checkpoint["rng_state"])
+        self.restore_trainer_checkpoint_state(checkpoint["trainer_state"])
+        restore_rng_state(checkpoint["rng_state"])
 
-        saved_epoch = int(checkpoint.get("epoch", -1))
-        self.current_epoch = max(saved_epoch, 0)
+        saved_epoch = int(checkpoint["epoch"])
+        self.current_epoch = saved_epoch
         self.start_epoch = saved_epoch + 1
 
         self.log(
