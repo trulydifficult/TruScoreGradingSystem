@@ -10,7 +10,7 @@
 - Added regression tests for parent immutability, duplicate continuation
   identity, digest/schema rejection, queue ownership, worker preflight,
   restore ordering and run-manifest lineage.
-- Five required CI workflows passed at PR #6 source head `7ca5e24`.
+- Five required CI workflows passed at PR #6 source head `dc963cc`.
 - Status: **SOURCE + CI IMPLEMENTED / NATIVE ROCm RECOVERY NOT YET VERIFIED**.
   PHX-REC-01 remains IN PROGRESS until native interruption/restart/resume and
   parent/child artifact checks pass. Legacy checkpoint schemas are rejected.
