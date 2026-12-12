@@ -336,6 +336,12 @@ class BaseTrainer(ABC):
         """Save model checkpoint - MUST BE IMPLEMENTED"""
         pass
     
+    def report_phase(self, phase):
+        """Optional observer; phase notifications do not change training state."""
+        callback = getattr(self, "live_phase_callback", None)
+        if callback:
+            callback(phase)
+
     def train(self):
         """
         Main training loop - REAL TRAINING
@@ -347,11 +353,13 @@ class BaseTrainer(ABC):
         try:
             # Load dataset
             self.log("Loading dataset...", "INFO")
+            self.report_phase("Loading dataset")
             self.load_dataset()
             self.log("Dataset loaded successfully", "SUCCESS")
             
             # Build model
             self.log("Building model...", "INFO")
+            self.report_phase("Building model")
             self.build_model()
             self.log("Model built successfully", "SUCCESS")
 
@@ -407,9 +415,11 @@ class BaseTrainer(ABC):
                 epoch_started_at = time.time()
                 
                 # Train one epoch - REAL TRAINING HAPPENS HERE
+                self.report_phase(f"Training epoch {epoch + 1}/{total_epochs}")
                 train_metrics = self.train_epoch()
                 
                 # Validate - REAL VALIDATION
+                self.report_phase(f"Validating epoch {epoch + 1}/{total_epochs}")
                 val_metrics = self.validate()
                 
                 # Combine metrics
@@ -474,6 +484,7 @@ class BaseTrainer(ABC):
                 if is_best:
                     self.best_metric = metric_value
                     best_path = self.output_dir / "best_model.pth"
+                    self.report_phase("Saving best checkpoint")
                     self.save_checkpoint(best_path)
                     self.log(
                         f"Saved best model: {metric_name}={metric_value:.4f} "
@@ -512,6 +523,7 @@ class BaseTrainer(ABC):
                     checkpoint_path = (
                         self.output_dir / f"checkpoint_epoch_{epoch + 1}.pth"
                     )
+                    self.report_phase("Saving periodic checkpoint")
                     self.save_checkpoint(checkpoint_path)
                 
                 # Update progress
