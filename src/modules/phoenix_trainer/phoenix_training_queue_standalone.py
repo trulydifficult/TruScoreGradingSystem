@@ -1474,6 +1474,9 @@ class PhoenixTrainingQueueApp:
             if kind == "accelerator_capabilities":
                 self.accelerator_capabilities = event[1]
                 self.update_queue_display()
+            elif kind == "repeat_status":
+                _, state, name, detail = event
+                self._record_monitor_event("repeat_" + state, detail, dataset=name, status=state)
             elif kind == "new_dataset":
                 dataset_path = Path(event[1])
                 if dataset_path.exists() and not any(
@@ -1496,13 +1499,18 @@ class PhoenixTrainingQueueApp:
             return
         source = Path(dataset["path"])
         pending = self.pending_dir
+        name = dataset["name"]
+        self._record_monitor_event("repeat_copying", "Copying and validating reviewed dataset for a new run.", dataset=name, status="copying")
         def copy_job():
             try:
                 from modules.phoenix_trainer.repeat_run import clone_reviewed_job
                 destination = clone_reviewed_job(source, pending)
                 logger.info("Created new pending training job: %s", destination)
-            except Exception:
+                self._ui_events.put(("new_dataset", str(destination)))
+                self._ui_events.put(("repeat_status", "ready", name, "New training job ready for configuration and approval."))
+            except Exception as exc:
                 logger.exception("Could not create repeat training job")
+                self._ui_events.put(("repeat_status", "failed", name, f"Repeat job preparation failed: {exc}"))
         threading.Thread(target=copy_job, name="phoenix-repeat-run", daemon=False).start()
 
     def view_dataset(self):
