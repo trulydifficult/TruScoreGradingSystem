@@ -1309,6 +1309,31 @@ class PhoenixTrainer:
             if not model_config_written:
                 recorder.write_model_config(trainer)
 
+            if getattr(trainer, "training_interrupted", False):
+                self._active_run_recorder = None
+                interrupted_path = self.completed_dir.parent / "interrupted" / dataset_path.name
+                interrupted_path.parent.mkdir(parents=True, exist_ok=True)
+                if interrupted_path.exists():
+                    raise FileExistsError(interrupted_path)
+                recorder.finalize(status="interrupted", final_metrics=self._last_metrics,
+                                  artifacts=recorder.artifact_inventory())
+                recorder.write_dataset_reference(dataset_path)
+                shutil.move(str(dataset_path), str(interrupted_path))
+                job["path"] = str(interrupted_path)
+                job["config"]["dataset_path"] = str(interrupted_path)
+                dataset_path = interrupted_path
+                self.write_training_status(job, "interrupted",
+                    completed_epoch / max(1, int(job["config"]["epochs"])),
+                    completed_epoch, metrics=self._last_metrics)
+                self._queue_ui_value("training_phase", "Interrupted")
+                self._queue_ui_value("run_state", "Run state: interrupted")
+                self._queue_ui_value("results_status", "Training interrupted; artifacts preserved")
+                job["status"] = "Interrupted"
+                if job in self.training_queue:
+                    self.training_queue.remove(job)
+                    self._ui_events.put(("refresh_queue",))
+                return
+
             completed_epoch = max(completed_epoch, getattr(trainer, "current_epoch", -1) + 1)
             self._queue_ui_value("run_state", f"Run state: completed at epoch {completed_epoch}")
             self.log_message(f"Training completed: {job['name']}", "SUCCESS")
