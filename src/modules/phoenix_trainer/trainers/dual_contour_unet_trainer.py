@@ -260,6 +260,10 @@ class DualContourUNetTrainer(BaseTrainer):
         total_loss = 0.0
         total_batches = len(self.train_loader)
         self.training_runtime.begin_epoch()
+        import time
+        started = time.monotonic()
+        last_report = started - 1.0
+        samples = 0
         for batch_index, (images, targets, valid) in enumerate(self.train_loader):
             images = images.to(self.device)
             targets = targets.to(self.device)
@@ -271,7 +275,14 @@ class DualContourUNetTrainer(BaseTrainer):
             self.training_runtime.backward_and_step(
                 loss, self.model, batch_index, total_batches
             )
-            total_loss += float(loss.item())
+            batch_loss = float(loss.item())
+            total_loss += batch_loss
+            samples += images.shape[0]
+            now = time.monotonic()
+            callback = getattr(self, "live_batch_callback", None)
+            if callback and (now - last_report >= 0.5 or batch_index + 1 == total_batches):
+                callback(self.current_epoch + 1, batch_index + 1, total_batches, batch_loss, total_loss / (batch_index + 1), samples / max(now - started, 1e-6))
+                last_report = now
         self.scheduler.step()
         return {
             "train_loss": total_loss / max(1, total_batches),
