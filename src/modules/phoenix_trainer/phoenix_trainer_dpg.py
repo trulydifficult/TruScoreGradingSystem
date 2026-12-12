@@ -257,28 +257,32 @@ class PhoenixTrainer:
                 # Real-time metrics header
                 dpg.add_text("Training Metrics:", color=self.theme_colors['accent'])
         
-                with dpg.child_window(height=420, border=True):
-                    dpg.add_text("Loss: N/A", tag="loss_text", color=self.theme_colors['text'])
-                    dpg.add_text("Learning Rate: N/A", tag="lr_text", color=self.theme_colors['text'])
-                    dpg.add_text("mAP (if detection): N/A", tag="map_text", color=self.theme_colors['text'])
-                    dpg.add_text("Accuracy (if classification): N/A", tag="acc_text", color=self.theme_colors['text'])
-                    dpg.add_text("Dual-contour metrics: waiting", tag="contour_metrics", wrap=620)
-                    dpg.add_text("Run state: waiting", tag="run_state")
+                dpg.add_text("Loss: N/A", tag="loss_text", color=self.theme_colors['text'])
+                dpg.add_text("Learning Rate: N/A", tag="lr_text", color=self.theme_colors['text'])
+                dpg.add_text("mAP (if detection): N/A", tag="map_text", show=not self.auto_start, color=self.theme_colors['text'])
+                dpg.add_text("Accuracy (if classification): N/A", tag="acc_text", show=not self.auto_start, color=self.theme_colors['text'])
+                dpg.add_text("Dual-contour metrics: waiting", tag="contour_metrics", wrap=620)
+                dpg.add_text("Run state: waiting", tag="run_state")
             
-                    # Loss plot placeholder
-                    dpg.add_separator()
-                    dpg.add_text("Loss Curve:", color=self.theme_colors['text_dim'])
-                    with dpg.plot(label="Training Loss", height=300, width=-1):
-                        dpg.add_plot_legend()
-                        dpg.add_plot_axis(dpg.mvXAxis, label="Epoch", tag="loss_x_axis")
-                        dpg.add_plot_axis(dpg.mvYAxis, label="Loss", tag="loss_y_axis")
-                        dpg.add_line_series([], [], label="Train Loss", parent="loss_y_axis", tag="loss_series")
-                        dpg.add_line_series([], [], label="Validation Loss", parent="loss_y_axis", tag="val_loss_series")
+                # Loss plot placeholder
+                dpg.add_separator()
+                dpg.add_text("Loss Curve:", color=self.theme_colors['text_dim'])
+                with dpg.plot(label="Training Loss", height=-1, width=-1):
+                    dpg.add_plot_legend()
+                    dpg.add_plot_axis(dpg.mvXAxis, label="Epoch", tag="loss_x_axis")
+                    dpg.add_plot_axis(dpg.mvYAxis, label="Loss", tag="loss_y_axis")
+                    dpg.add_line_series([], [], label="Train Loss", parent="loss_y_axis", tag="loss_series")
+                    dpg.add_line_series([], [], label="Validation Loss", parent="loss_y_axis", tag="val_loss_series")
         
                 dpg.add_separator()
         
             with dpg.tab(label="Hardware Monitor"):
                 dpg.add_text("AMD GPU Telemetry", color=self.theme_colors["accent"])
+                dpg.add_text("GPU utilization", color=self.theme_colors["text_dim"])
+                dpg.add_progress_bar(tag="gpu_util_bar", width=-1, height=32, overlay="Waiting")
+                dpg.add_text("VRAM allocation", color=self.theme_colors["text_dim"])
+                dpg.add_progress_bar(tag="gpu_vram_bar", width=-1, height=32, overlay="Waiting")
+                dpg.add_spacer(height=12)
                 dpg.add_text("Waiting for hardware sample", tag="amd_telemetry_text", wrap=620)
                 dpg.add_separator()
 
@@ -1736,7 +1740,16 @@ class PhoenixTrainer:
         try:
             sample = sample_single_amd_gpu()
             if not sample["available"]:
+                for tag in ("gpu_util_bar", "gpu_vram_bar"):
+                    dpg.set_value(tag, 0.0)
+                    dpg.configure_item(tag, overlay="Unavailable")
                 return sample["reason"]
+            util = sample["gpu_utilization_pct"]
+            used, total = sample["vram_used_bytes"], sample["vram_total_bytes"]
+            dpg.set_value("gpu_util_bar", max(0.0, min(1.0, util / 100)) if util is not None else 0.0)
+            dpg.configure_item("gpu_util_bar", overlay=f"{util:.1f}%" if util is not None else "Unavailable")
+            dpg.set_value("gpu_vram_bar", max(0.0, min(1.0, used / total)) if used is not None and total else 0.0)
+            dpg.configure_item("gpu_vram_bar", overlay=f"{used / 1024**3:.2f} / {total / 1024**3:.2f} GiB" if used is not None and total else "Unavailable")
             def fmt(value, unit="", scale=1):
                 return "N/A" if value is None else f"{value / scale:.1f}{unit}"
             temperatures = " | ".join(f"{name}: {fmt(value, ' °C')}" for name, value in sample["temperatures_c"].items()) or "Temperatures: N/A"
