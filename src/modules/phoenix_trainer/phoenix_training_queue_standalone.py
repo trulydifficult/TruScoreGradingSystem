@@ -1574,6 +1574,25 @@ class PhoenixTrainingQueueApp:
         )
         pending_paths = {str(path.resolve()) for path in pending_dirs}
 
+        # Recover terminal interruption even if the queue exited before polling.
+        interrupted_root = getattr(self, "interrupted_dir", self.pending_dir.parent / "interrupted")
+        interrupted_dirs = sorted(interrupted_root.iterdir()) if interrupted_root.is_dir() else []
+        for terminal in interrupted_dirs:
+            if not terminal.is_dir() or terminal.name.startswith("."):
+                continue
+            if not (terminal / "training_run.json").is_file():
+                continue
+            existing = next((d for d in self.datasets
+                             if Path(d.get("path", "")).name == terminal.name), None)
+            if existing is None:
+                count = len(self.datasets)
+                self.load_dataset_info(terminal)
+                if len(self.datasets) == count:
+                    continue
+                existing = self.datasets[-1]
+            existing["path"] = str(terminal)
+            existing["status"] = "interrupted"
+
         # Remove stale pending/queued records whose directories no longer exist.
         reconciled = []
         for dataset in self.datasets:
