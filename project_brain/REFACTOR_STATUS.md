@@ -1,3 +1,25 @@
+## 2026-12-11 — Operator-confirmed first full-corpus model milestone (ADR 0028)
+
+- Current model remains the high-resolution RGB `dual_contour_unet`:
+  RGB input, independent outer-card and printed-graphic mask outputs.
+- First full-corpus target is **524 sports-card images, fronts only**.
+  This is confirmed target scope, not verified export/training readiness.
+- Purpose: deliver a meaningful first training run and later provide
+  validated initial border proposals to Annotation Studio.
+- The model is a foundation, not a final architecture selection.
+  Detectron2/PointRend and other candidates are deferred to later
+  controlled comparisons; they are not current blockers.
+- The separate 24-station measurement model/component is a later stage:
+  top 5, bottom 5, left 7, right 7. Do not conflate mask segmentation
+  with measured centering accuracy.
+- Guru is multi-model orchestration; pipeline stages are specialized,
+  versioned and replaceable.
+- **Current priority:** inspect/prepare/review/export the 524 front-only
+  samples, validate Phoenix handoff and complete the first meaningful
+  RGB dual-contour training. Do not expand the milestone.
+- Existing Phoenix recovery source implementation remains distinct from
+  native ROCm recovery acceptance. See ADR 0027/0028 and SESSION_START.
+
 ## 2026-12-12 — Phoenix recovery source implementation; native acceptance pending
 
 - Added a queue-owned Resume Interrupted Run path for eligible interrupted
