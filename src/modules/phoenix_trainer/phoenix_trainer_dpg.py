@@ -1176,6 +1176,7 @@ class PhoenixTrainer:
             if not output_root.is_absolute():
                 output_root = self.project_root / output_root
 
+            from modules.phoenix_trainer.training_runtime import CHECKPOINT_SCHEMA_VERSION
             recorder = RunRecorder(
                 output_root=output_root,
                 dataset_name=job["name"],
@@ -1183,6 +1184,11 @@ class PhoenixTrainer:
                 resolved_config=job["config"],
                 dataset_config=job.get("dataset_config", {}),
                 lineage=lineage,
+                checkpoint_schema_version=(
+                    CHECKPOINT_SCHEMA_VERSION
+                    if job["config"].get("model_key") == "dual_contour_unet"
+                    else None
+                ),
             )
             if recovery is not None:
                 copy_parent_best_checkpoints(recovery, recorder.run_dir)
