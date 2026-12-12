@@ -351,6 +351,7 @@ class PhoenixTrainingQueueApp:
         with dpg.group(horizontal=True):
             dpg.add_button(label="🚀 Train Now", callback=self.train_selected, width=150, height=40)
             dpg.add_button(label="📊 View Dataset", callback=self.view_dataset, width=150, height=40)
+            dpg.add_button(label="Copy Dataset Details", callback=self._copy_selected_details, width=180, height=40)
     
     def create_monitor_panel(self):
         """Create the persistent queue operations monitor."""
@@ -706,7 +707,7 @@ class PhoenixTrainingQueueApp:
             for dataset in self.datasets:
                 with dpg.group(horizontal=False, parent="queue_list_container"):
                     # Dataset card
-                    with dpg.child_window(height=80, border=True):
+                    with dpg.child_window(height=110, border=True):
                         dpg.add_text(f"📦 {dataset['name']}", color=self.colors['accent'])
                         dpg.add_text(f"Model: {dataset['model_type']} | Priority: {dataset.get('priority',1)} | HW: {dataset.get('hardware_hint','cpu')}", color=self.colors['text_dim'])
                         dpg.add_text(f"Images: {dataset.get('image_count',0)} | Status: {self._display_job_status(dataset)}", 
@@ -749,6 +750,18 @@ class PhoenixTrainingQueueApp:
 
         if dpg.does_item_exist("queue_status_text"):
             dpg.set_value("queue_status_text", status)
+    def _copy_selected_details(self, sender=None, app_data=None, user_data=None):
+        """Copy current dataset metadata, draft settings and hardware capabilities."""
+        dataset = next((d for d in self.datasets if d["id"] == self.selected_dataset_id), None)
+        if dataset is None:
+            return
+        payload = {
+            "dataset": dataset,
+            "accelerator": getattr(self, "accelerator_capabilities", None),
+            "supported_precisions": self._supported_precisions(dataset),
+        }
+        dpg.set_clipboard_text(json.dumps(payload, indent=2, sort_keys=True, default=str))
+
     def _copy_text_to_clipboard(self, sender=None, app_data=None, user_data=None):
         """Copy queue/run details as plain text for diagnostics and reporting."""
         del sender, app_data
