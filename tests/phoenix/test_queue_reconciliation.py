@@ -106,3 +106,19 @@ def test_configuration_edit_persists_draft_without_changing_approved_settings(tm
     job["status"] = "training"
     app._invalidate_configuration_edit(app_data=200, user_data=(1, "epochs"))
     assert json.loads(path.read_text(encoding="utf-8")) == persisted
+
+
+def test_precision_choices_follow_verified_accelerator_capabilities():
+    app = PhoenixTrainingQueueApp.__new__(PhoenixTrainingQueueApp)
+    gpu = {"hardware_hint": "gpu"}
+    assert app._supported_precisions(gpu) == []
+    app.accelerator_capabilities = {
+        "ready": True, "backend": "rocm", "fp32_compute": True,
+        "fp16_compute": True, "bf16_compute": False,
+    }
+    assert app._supported_precisions(gpu) == ["fp32", "fp16"]
+    app.accelerator_capabilities["bf16_compute"] = True
+    assert app._supported_precisions(gpu) == ["fp32", "fp16", "bf16"]
+    app.accelerator_capabilities["ready"] = False
+    assert app._supported_precisions(gpu) == []
+    assert app._supported_precisions({"hardware_hint": "cpu"}) == ["fp32"]
