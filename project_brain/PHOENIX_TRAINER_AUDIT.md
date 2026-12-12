@@ -822,3 +822,71 @@ real-corpus, or ROCm recovery acceptance.
   slices; sequential and complete lifecycle acceptance remains partial.
 - Interrupted checkpoint: interruption persistence and compatibility gate
   implemented; queue-driven resume remains in progress.
+
+
+## 2026-12-12 — Phoenix checkpoint continuation implementation audit
+
+Reviewed PR #6 source at `7ca5e24a06d8bc65a09cec3c639186018e76956d`.
+This addendum supersedes the 2026-12-11 statement that queue-driven resume
+was not implemented. Native ROCm acceptance is still pending.
+
+### New ownership boundaries
+
+- Queue eligibility, immutable child staging and recovery provenance:
+  `src/modules/phoenix_trainer/resume_run.py`.
+- Queue UI and pending-job ownership:
+  `phoenix_training_queue_standalone.py`.
+- Worker revalidation, best-artifact carry-forward and run dispatch:
+  `phoenix_trainer_dpg.py`.
+- Checkpoint schema, compatibility and state restore:
+  `trainers/base_trainer.py` and `training_runtime.py`.
+- Dual-contour DataLoader generator state and best-checkpoint validation:
+  `trainers/dual_contour_unet_trainer.py`.
+- Child run lineage and resolved-config digest:
+  `run_artifacts.py`.
+
+### Current recovery guarantees in source
+
+The queue action is restricted to interrupted `dual_contour_unet` runs.
+Eligibility validates canonical run references, interrupted run status,
+resolved config and manifest agreement, dataset structure fingerprint,
+reviewed dual-contour training contract, checkpoint schema v2, manifest
+artifact inventory and SHA-256 for interruption/best checkpoints. A hidden
+sibling staging directory is validated and atomically renamed into pending.
+The source parent is not changed.
+
+The child inherits the parent's resolved training configuration and is
+locked against UI edits. The worker revalidates the request after queue
+dispatch, copies the parent best validation checkpoint and optional
+early-stopping weights into the new run directory, and writes recovery
+lineage with parent/child IDs, checkpoint/config digests, timestamps and
+parent source revision. RunRecorder stores lineage in both `recovery.json`
+and `run.json`.
+
+Checkpoint schema v2 contains scheduler class, runtime/scaler state, RNG,
+metrics history and a trainer-specific state extension. Before restore,
+BaseTrainer validates configuration, model key/shape compatibility,
+optimizer parameter groups and tensor shapes, scheduler state, runtime
+scaler, RNG, early-stopping state and trainer-specific state. The checkpoint
+digest is verified before torch deserialization. DualContourUNetTrainer
+persists/restores the DataLoader generator state. Best validation weights
+remain separate from the latest interruption weights.
+
+### Archaeology comparison
+
+The historical `Checkplz/phoenix_tensorzero_training/enterprise_trainer.py`
+checkpoint path persisted a much smaller subset (epoch/model/optimizer/
+metrics/config) and does not provide the current scheduler, RNG, scaler,
+early-stopping, DataLoader-generator and lineage contract. The historical
+queue files do not contain a safe immutable continuation action. The current
+`repeat_run.py` remains a fresh-run dataset clone and is intentionally not
+reused as checkpoint resume.
+
+### Evidence and open gate
+
+Tests: `test_checkpoint_resume_policy.py`, `test_resume_run.py`, and
+`test_run_artifacts.py`. All five required CI workflows passed at head
+`7ca5e24` (run IDs in SESSION_START.md). This proves covered source
+contracts only. Native ROCm interruption → application restart → queue
+continuation, optimizer/scheduler/scaler/RNG/data-order continuity, parent
+hash preservation and final held-out test evaluation remain unverified.
