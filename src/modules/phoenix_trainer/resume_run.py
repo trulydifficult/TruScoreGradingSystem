@@ -17,6 +17,7 @@ from uuid import uuid4
 
 from .atomic_io import atomic_write_json
 from .run_artifacts import dataset_structure_fingerprint
+from .training_runtime import CHECKPOINT_SCHEMA_VERSION
 
 
 RECOVERY_SCHEMA = "truscore_phoenix_recovery_request_v1"
@@ -93,6 +94,11 @@ def inspect_interrupted_run(dataset_path: Path, *, validate_payload: bool = Fals
         raise ValueError("Parent run identity does not match its immutable run manifest")
     if Path(manifest.get("run_dir", "")).expanduser().resolve() != run_dir:
         raise ValueError("Parent run manifest points to a different run directory")
+    if manifest.get("checkpoint_schema_version") != CHECKPOINT_SCHEMA_VERSION:
+        raise ValueError(
+            "Parent interruption checkpoint uses an unsupported schema; create a fresh run "
+            "with the current Phoenix trainer before attempting continuation"
+        )
     if manifest.get("status") != "interrupted":
         raise ValueError(
             f"Only interrupted runs can be continued; parent status is {manifest.get('status')!r}"
