@@ -188,6 +188,7 @@ class BaseTrainer(ABC):
         runtime = getattr(self, "training_runtime", None)
         scheduler = getattr(self, "scheduler", None)
         return {
+            "checkpoint_schema_version": 2,
             "epoch": self.current_epoch,
             "model_state_dict": self.model.state_dict(),
             "optimizer_state_dict": self.optimizer.state_dict(),
@@ -245,9 +246,12 @@ class BaseTrainer(ABC):
                 + "; ".join(mismatches)
             )
 
+        if checkpoint.get("checkpoint_schema_version") != 2:
+            raise ValueError("Unsupported checkpoint schema; a complete version-2 recovery checkpoint is required")
+
         required = {
-            "epoch", "model_state_dict", "optimizer_state_dict", "rng_state",
-            "trainer_state", "metrics_history",
+            "checkpoint_schema_version", "epoch", "model_state_dict",
+            "optimizer_state_dict", "rng_state", "trainer_state", "metrics_history",
         }
         missing = required - set(checkpoint)
         if missing:
@@ -277,6 +281,27 @@ class BaseTrainer(ABC):
             raise ValueError("Checkpoint optimizer parameter groups do not match the current model")
         if not isinstance(saved_optimizer.get("state"), Mapping):
             raise ValueError("Checkpoint optimizer state table is invalid")
+        parameter_ids = []
+        for group_index, (saved_group, live_group) in enumerate(
+            zip(saved_groups, self.optimizer.param_groups)
+        ):
+            ids = saved_group.get("params", [])
+            live_parameters = live_group.get("params", [])
+            if len(ids) != len(live_parameters) or len(set(ids)) != len(ids):
+                raise ValueError(f"Checkpoint optimizer parameter identities are invalid in group {group_index}")
+            parameter_ids.extend(ids)
+            for parameter_id, parameter in zip(ids, live_parameters):
+                state = saved_optimizer["state"].get(parameter_id, {})
+                if not isinstance(state, Mapping):
+                    raise ValueError(f"Checkpoint optimizer state is invalid for parameter {parameter_id}")
+                for state_name, value in state.items():
+                    if torch.is_tensor(value) and value.numel() > 1 and tuple(value.shape) != tuple(parameter.shape):
+                        raise ValueError(
+                            f"Checkpoint optimizer tensor shape mismatch for {state_name} "
+                            f"on parameter {parameter_id}"
+                        )
+        if set(saved_optimizer["state"]) - set(parameter_ids):
+            raise ValueError("Checkpoint optimizer state references unknown parameter identities")
 
         scheduler = getattr(self, "scheduler", None)
         scheduler_state = checkpoint.get("scheduler_state_dict")
@@ -307,10 +332,20 @@ class BaseTrainer(ABC):
 
         early_state = checkpoint.get("early_stopping_state")
         if early_state is not None:
+            if not self.early_stopping_enabled or not ENTERPRISE_FEATURES_AVAILABLE:
+                raise ValueError("Checkpoint requires early-stopping support that is unavailable in this runtime")
+            if not checkpoint.get("monitor_mode"):
+                raise ValueError("Checkpoint early-stopping state has no monitor mode")
             if not isinstance(early_state, dict) or not {
                 "counter", "best_score", "early_stop"
             } <= set(early_state):
                 raise ValueError("Checkpoint early-stopping state is incomplete")
+            if type(early_state["counter"]) is not int or early_state["counter"] < 0:
+                raise ValueError("Checkpoint early-stopping patience counter is invalid")
+            if type(early_state["early_stop"]) is not bool:
+                raise ValueError("Checkpoint early-stopping stop flag is invalid")
+            if early_state["best_score"] is not None and not isinstance(early_state["best_score"], (int, float)):
+                raise ValueError("Checkpoint early-stopping best score is invalid")
             if not (self.output_dir / "best_model_early_stop.pth").is_file():
                 raise ValueError(
                     "Checkpoint has early-stopping state but the continuation is missing "
