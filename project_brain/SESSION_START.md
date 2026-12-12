@@ -10,7 +10,6 @@ implementation-status statements in historical audits. Do not merge old
 plans into the current backlog without checking source first.
 
 ## Immediate objective — native Phoenix checkpoint recovery acceptance
-
 The queue-driven continuation workflow is now **implemented in source** for
 the dedicated RGB dual-contour trainer. The next task is to validate it on the
 operator's native RX 7900 XTX / ROCm workstation, not to recreate it.
@@ -51,7 +50,6 @@ Key source owners:
 - `src/modules/phoenix_trainer/run_artifacts.py`
 
 ### Next native acceptance sequence
-
 1. Start a fresh, approved dual-contour training job under current code
    (schema version 2). Do not use an old interrupted checkpoint.
 2. Request Stop after at least one completed epoch. Verify parent
@@ -76,7 +74,6 @@ CI/headless tests are not native ROCm recovery evidence.
 See [ADR 0027](decisions/0027-phoenix-interrupted-run-recovery.md).
 
 ## Current verified project state
-
 ### PR #6 and CI
 PR #6 remains open/draft, stacked on PR #5, PR #4 and the accepted Dataset
 Studio Verification work. Latest reviewed head `7ca5e24` has all five
