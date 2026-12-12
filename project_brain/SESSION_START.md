@@ -144,7 +144,6 @@ fixture (`20b5df6`) remains serialization evidence, not pixel-level truth;
 proposal records with `segmentation_ground_truth=false` are not masks.
 See [DATASET_TO_PHOENIX_HANDOFF_AUDIT.md](DATASET_TO_PHOENIX_HANDOFF_AUDIT.md)
 for the dated handoff audit and its current PR #6 superseding addendum.
-
 ## Annotation Studio operator workflow
 Keep the simple quad-first workflow. Existing four-corner editing, magnifier,
 Space-bar export, label-first import and saved-card revisit are preservation
