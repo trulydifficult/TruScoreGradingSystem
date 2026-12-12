@@ -199,6 +199,31 @@ class BaseTrainer(ABC):
             "config": self.config,
         }
 
+    def validate_resume_compatibility(self, checkpoint: Dict[str, Any]) -> None:
+        """Reject unsafe resumes whose optimizer/model schedule differs."""
+        saved = checkpoint.get("config")
+        if not isinstance(saved, dict):
+            raise ValueError("Checkpoint has no saved training configuration; safe resume is unavailable.")
+        critical = (
+            "optimizer", "learning_rate", "weight_decay", "lr_scheduler",
+            "scheduler", "batch_size", "image_size", "precision",
+            "mixed_precision", "input_channels", "target_channels",
+            "model_key", "model_architecture", "accumulation_steps",
+            "grad_accumulation", "gradient_clipping", "grad_clip_norm",
+            "deterministic", "seed", "epochs",
+        )
+        mismatches = []
+        for key in critical:
+            if key in saved or key in self.config:
+                old, new = saved.get(key), self.config.get(key)
+                if old != new:
+                    mismatches.append(f"{key}: checkpoint={old!r}, requested={new!r}")
+        if mismatches:
+            raise ValueError(
+                "Resume configuration is incompatible with the saved optimizer/scheduler state: "
+                + "; ".join(mismatches)
+            )
+
     def load_checkpoint(self, filepath: Path) -> None:
         """Resume model, optimizer, scheduler, scaler, metrics, and RNG state."""
         import torch
@@ -215,6 +240,8 @@ class BaseTrainer(ABC):
             map_location="cpu",
             weights_only=False,
         )
+
+        self.validate_resume_compatibility(checkpoint)
 
         self.model.load_state_dict(checkpoint["model_state_dict"])
         self.optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
