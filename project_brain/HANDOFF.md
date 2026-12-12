@@ -2358,3 +2358,104 @@ f388793 adds AMD sensor tiles; 4f23ff5 groups queue settings into Training & Opt
 
 ### Checkpoint recovery safeguards
 1e14fb8 adds strict resume compatibility validation before restoring model/optimizer/scheduler state. It checks optimizer, LR, weight decay, scheduler, batch/image size, precision, channel counts, model identity, accumulation, clipping, deterministic seed and epoch schedule; checkpoints without saved config are rejected. ce17a1e adds AST regression coverage for validation-before-restore and missing-config rejection. This is a safety gate only: queue-driven resume job creation, original best_model preservation into continuation output, recovery provenance and end-to-end resume testing remain unimplemented. CI on 1e14fb8 was still running when last checked; no native test performed. Do not describe queue resume as ready.
+
+
+## 2026-12-11 — PR #6 Phoenix observability, dual-contour training and recovery safety
+
+Active branch `feature/annotation-dense-contour-canvas`, PR #6 (open/draft).
+Reviewed head `36f6851e60864e36300fa521d65e8ef98012fcbc`. This is the
+current evidence checkpoint; SESSION_START.md owns the active next objective.
+
+### Dashboard and trainer experience
+
+The queue/trainer presentation has matured into separate operational views:
+Overview, Analytics, Hardware, Console and Results. Source includes live
+training phase events from actual execution boundaries, batch progress,
+batch/running loss, throughput, elapsed/approximate remaining training time,
+per-contour metrics, AMD telemetry and persistent per-run
+`hardware_telemetry.jsonl`. Results can be opened in an independent
+read-only viewer after worker completion; it reads saved run artifacts
+without importing torch. Queue remains responsible for scheduling and
+lifecycle; detailed execution and logs belong to the trainer.
+
+Operator reviewed screenshots and reported the Monitor looked good and the
+Results page was much more useful. An Analytics graph was observed empty
+after three epochs in an earlier view; do not claim every chart is populated
+without a focused run with actual metric history.
+
+### Dual-contour native training evidence
+
+The dedicated `DualContourUNetTrainer` is registered for exact
+`dual_contour_unet` model identity, RGB 3-channel input and two independent
+binary contour outputs. It validates contract/split/image provenance,
+trains using 512px patches from native-resolution images and masks, reports
+outer/graphic Dice and IoU, selects on validation and evaluates held-out test
+data after training.
+
+Native operator runs on RX 7900 XTX / ROCm 7.2:
+- BF16, five epochs, batch 1, patch 512, AdamW, learning rate 0.0001,
+  checkpoint interval 1. Run `test5_Recovered__20261211_200653_875243`.
+  Held-out outer Dice 0.9181353, graphic Dice 0.8613505, mean Dice
+  0.8897429, mean IoU 0.8025633, five test images. Best validation mean
+  Dice 0.8890 at epoch 4.
+- Separate FP16 five-epoch repeat run
+  `test5_Recovered__20261211_204548_587879`. Held-out outer Dice
+  0.9531970, graphic Dice 0.9059502, mean Dice 0.9295736, mean IoU
+  0.8693248, five test images. Best validation mean Dice 0.9214169 at
+  epoch 4.
+
+These are two separate non-controlled runs; do not claim the difference is
+caused by FP16/BF16. They demonstrate real execution and held-out metric
+publication, not approved production model quality or 24-station precision.
+The user reported the RX 7900 XTX reached approximately full utilization
+with about 4.8 GiB VRAM during the BF16 run.
+
+### Cooperative interruption and queue reconciliation
+
+Recent source commits:
+- `8eb3352`: stop/pause boundary semantics and interruption guard.
+- `4476c83`: preserve completed-epoch checkpoint/history on interruption.
+- `33136cf`: skip held-out evaluation for interrupted dual-contour runs.
+- `a594951`: publish interrupted runs separately and retain artifacts.
+- `ded5746`: recognize interrupted terminal jobs and actions.
+- `4546799`: reconcile interrupted terminal jobs after queue restart.
+- `0a08263`: connect pause/stop controls and main-thread UI feedback.
+- `1e14fb8`: validate saved training config before restoring mutable state.
+- `ce17a1e`: AST tests for resume compatibility and restore ordering.
+- `36f6851`: document safety gate and remaining recovery work.
+
+Checkpoint compatibility validation compares optimizer, learning rate,
+weight decay, scheduler, batch/image dimensions, precision, input/target
+channels, model identity, accumulation, clipping, deterministic seed and
+epoch schedule. A checkpoint with no saved config is rejected. Loading maps
+to CPU before restoring state, protecting CPU RNG tensor restoration.
+
+This is deliberately only the safety foundation. A queue-driven continuation
+from an interrupted run is not implemented. Best checkpoint carry-forward,
+immutable continuation output, parent/child lineage, checkpoint digest and
+end-to-end/native ROCm resume acceptance remain open. "Create New Training
+Run" clones a fresh job; it is not resume.
+
+### Dataset Studio dual-contour workflow clarification
+
+Labels import/conversion prepares immutable dense sidecars; it does not
+create final approved training masks. An explicit preview action writes
+native-resolution outer/graphic masks for visual comparison only. Explicit
+two-contour review produces SHA-bound receipts. Export/Analysis then creates
+the actual reviewed masks/COCO instances and physical-card-grouped split.
+Only a training-ready export is staged to Phoenix. The user's imported
+50-image/50-proposal batch has not been verified as processed; inspect
+generated counts, logs and artifacts after the operator runs the explicit
+actions.
+
+### CI checkpoint
+
+At head `36f6851`, all five PR-required workflow families passed:
+- Annotation Integrity — 48926303323
+- Dataset Integrity — 48926303234
+- Phoenix Dataset Handoff — 48926303232
+- Phoenix Foundation — 48926303235
+- Project Memory Integrity — 48926303242
+
+These are CI/source checks. Native Qt, real-corpus conversion/export and
+native checkpoint continuation remain distinct gates.
