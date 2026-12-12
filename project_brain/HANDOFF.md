@@ -2512,7 +2512,7 @@ Regression tests cover immutable staging/parent preservation, repeated
 unique children, invalid parent status, changed dataset/checkpoint digests,
 unsupported checkpoint schema, queue action separation, worker preflight,
 checkpoint restore ordering, DataLoader generator state and run lineage.
-All five required CI workflows passed at source head `7ca5e24`; see
+All five required CI workflows passed at source head `dc963cc`; see
 SESSION_START.md for run IDs. No native ROCm resume test has been run.
 
 **Next:** create a fresh schema-v2 dual-contour run on the operator workstation,
