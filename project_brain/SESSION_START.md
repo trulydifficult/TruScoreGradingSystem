@@ -9,6 +9,103 @@ notes. Current source and latest CI on the active PR branch override stale
 implementation-status statements in historical audits. Do not merge old
 plans into the current backlog without checking source first.
 
+## Operator-confirmed model strategy and immediate scope — 2026-12-11
+
+This section records the operator's clarification and supersedes any reading of
+older candidate-model research as a reason to pause the current implementation
+or jump directly to a presumed final architecture.
+
+### Initial model: High-Resolution RGB Dual-Contour U-Net
+
+The immediate model is the existing dedicated high-resolution RGB
+`dual_contour_unet` trainer: three-channel RGB input and two independent
+outer-card / printed-graphic binary mask outputs. It is deliberately the
+first foundation model, not a claim that U-Net is the eventual best model.
+
+The first full-corpus training target is **524 sports-card images, fronts
+only**. This is the operator-confirmed target corpus and scope. It is not a
+claim that all 524 records have already passed conversion, human review,
+mask export, split validation or Phoenix preflight. Those steps must be
+verified from actual artifacts and counts before dispatch.
+
+The initial model has two practical jobs:
+1. Establish a real end-to-end dataset → Phoenix queue → GPU training →
+   checkpoints/results workflow using a meaningful corpus.
+2. Once validated and integrated, provide better initial outer/graphic
+   border proposals in Annotation Studio, reducing manual annotation effort
+   as the reviewed corpus grows.
+
+It is an introductory/bootstrap model whose value is measured by actual
+training, useful proposal quality and a repeatable foundation. It is not the
+final model-selection decision. Detectron2/PointRend remains a likely
+candidate for later comparison, alongside other suitable model families.
+No architecture is preselected as the winner; compare candidates on the same
+reviewed held-out data and task-relevant boundary/geometry metrics.
+
+Front-only is intentional for this first training milestone. Back-side
+coverage and year/set diversity are later data-expansion requirements; do
+not block the initial front-only model by silently broadening this milestone.
+
+### Separate 24-station measurement model
+
+Border segmentation and centering measurement are separate model
+responsibilities and separate pipeline stages.
+
+- The border model predicts the two independent contours.
+- A second, separately trained/modelled measurement component will consume
+  those contours and measure border-to-border distances at 24 stations:
+  top 5, bottom 5, left 7, right 7. It will report the measurements and
+  derived centering/skew evidence.
+- Do not fold measurement into the first segmentation trainer or claim that
+  two mask outputs alone provide validated 24-station accuracy.
+- Full-side station geometry, physical reference tests and approved error
+  thresholds remain their own acceptance work.
+
+### Modular pipeline and Guru direction
+
+Each grading function is a specialized, independently versioned component
+with explicit inputs/outputs and provenance. The grading pipeline must allow
+individual models/stages to be replaced, reordered where contract-compatible,
+and compared without rewriting the entire pipeline. Annotation, dataset and
+Phoenix support must be added deliberately for each new model/task; model
+families are not automatically supported because they appear in a picker or
+research document.
+
+Guru is a multi-model orchestration/reasoning layer that synthesizes
+specialized outputs and other evidence, not one monolithic model. The
+operator supplied [R-Zero](https://github.com/Chengsong-Huang/R-Zero) as an
+architectural inspiration/reference for this direction. This is inspiration,
+not a specification to clone and not evidence of any R-Zero implementation
+inside TruScore.
+
+### Focus rule
+
+Make progress through verified deliverables, not speculative expansion.
+For the current milestone, keep work focused on preparing the 524 front-only
+samples through the existing reviewed dual-contour workflow, publishing a
+valid training-ready export to Phoenix, and completing the first meaningful
+RGB dual-contour training run. Do not introduce Detectron2/PointRend,
+measurement-model implementation, photometric-stereo integration, Guru
+orchestration or additional model families into this milestone.
+
+The queue-driven recovery implementation already exists in source and has
+its own remaining native acceptance gate (below). Do not confuse recovery
+source implementation with native acceptance, and do not jeopardize the
+first full-corpus training job merely to demonstrate recovery; use a
+deliberately selected fresh schema-v2 run for that test when appropriate.
+
+## Immediate objective — first full 524-card front-only RGB dual-contour training
+
+The current delivery objective is the first meaningful full-corpus run, not
+another model-family design exercise. Follow ADR 0028. First establish the
+actual 524-image front-only corpus counts and readiness through Labels,
+Verification, Export/Analysis and Phoenix preflight; then run the existing
+`dual_contour_unet` on the native RX 7900 XTX/ROCm workstation. Do not call
+the target corpus ready until reviewed records, both masks, split manifests,
+source hashes and the pending job are inspected. Preserve the existing
+recovery source implementation; its native acceptance remains a separate
+gate and should use a deliberately selected fresh schema-v2 run.
+
 ## Immediate objective — native Phoenix checkpoint recovery acceptance
 The queue-driven continuation workflow is now **implemented in source** for the dedicated RGB dual-contour trainer. The next task is native RX 7900 XTX / ROCm acceptance, not recreating it.
 The current code provides:
