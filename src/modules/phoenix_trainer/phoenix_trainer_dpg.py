@@ -1012,19 +1012,11 @@ class PhoenixTrainer:
             self.log_message("Training already in progress!", "WARNING")
             return False
 
-        requested_gpu = "GPU" in dpg.get_value("device")
         if not self.system_checks.get("base_ready", False):
             self.log_message(
                 "Base system pre-flight failed. Check disk/directories.", "ERROR"
             )
             return False
-        if requested_gpu and not self.system_checks.get("gpu", {}).get("available", False):
-            error = self.system_checks.get("gpu", {}).get(
-                "error", "GPU backend is not ready"
-            )
-            self.log_message(f"GPU training blocked: {error}", "ERROR")
-            return False
-
         job = {
             "name": self.loaded_dataset["name"],
             "path": self.loaded_dataset["path"],
@@ -1042,6 +1034,11 @@ class PhoenixTrainer:
         # Snapshot all DPG configuration on the UI thread before the training
         # worker starts. The worker should not read controls to build its config.
         job["config"] = self.get_training_config(job, Path(job["path"]))
+        try:
+            self._assert_precision_supported(job["config"])
+        except ValueError as exc:
+            self.log_message(str(exc), "ERROR")
+            return False
 
         self.log_message(
             f"Starting training: {job['name']} | priority={job['priority']} "
@@ -1063,6 +1060,20 @@ class PhoenixTrainer:
         )
         training_thread.start()
         return True
+    def _assert_precision_supported(self, config):
+        """Validate resolved settings, not the hidden standalone UI defaults."""
+        from modules.phoenix_trainer.training_runtime import normalize_precision_mode
+        precision = normalize_precision_mode(config)
+        device = str(config.get("device", "cpu"))
+        if device == "cpu":
+            if precision != "fp32":
+                raise ValueError("CPU training requires FP32")
+            return
+        gpu = self.system_checks.get("gpu", {})
+        if not gpu.get("available") or not gpu.get(precision + "_compute"):
+            reason = gpu.get("precision_errors", {}).get(precision) or gpu.get("error") or "capability not verified"
+            raise ValueError(f"GPU training blocked: {precision.upper()} — {reason}")
+
     def _train_job(self, job: dict):
         """Execute one Phoenix training job with persistent provenance."""
         dataset_path = Path(job["path"])
@@ -1073,6 +1084,7 @@ class PhoenixTrainer:
             self._assert_trainable_queue_entry(
                 dataset_path, job.get("dataset_config", {})
             )
+            self._assert_precision_supported(job["config"])
             self.write_training_status(job, "started", 0.0)
 
             if dataset_path.parent == self.pending_dir:
