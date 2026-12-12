@@ -15,6 +15,7 @@ import random
 from typing import Any, Dict, Mapping, Optional, Tuple
 
 
+CHECKPOINT_SCHEMA_VERSION = 2
 SUPPORTED_PRECISIONS = {"fp32", "fp16", "bf16"}
 
 
