@@ -255,6 +255,50 @@ class DualContourUNetTrainer(BaseTrainer):
             "INFO",
         )
 
+    def build_trainer_checkpoint_state(self) -> dict[str, Any]:
+        """Persist the shuffled DataLoader generator at each completed epoch."""
+        if self.train_loader is None or self.train_loader.generator is None:
+            raise RuntimeError("Dual-contour training loader has no resumable generator")
+        return {
+            "train_loader_generator_state": self.train_loader.generator.get_state()
+        }
+
+    def validate_trainer_checkpoint_state(
+        self, state: dict[str, Any], checkpoint: dict[str, Any]
+    ) -> None:
+        """Validate data-order state and carried-forward best-model artifacts."""
+        super().validate_trainer_checkpoint_state(state, checkpoint)
+        generator_state = state.get("train_loader_generator_state")
+        if not torch.is_tensor(generator_state):
+            raise ValueError("Checkpoint is missing the dual-contour DataLoader generator state")
+        try:
+            torch.Generator(device="cpu").set_state(generator_state)
+        except Exception as exc:
+            raise ValueError(f"Dual-contour DataLoader generator state is invalid: {exc}") from exc
+
+        best_checkpoint = self.output_dir / "best_model.pth"
+        if not best_checkpoint.is_file():
+            raise ValueError("Resume requires the parent's best validation checkpoint in the new run directory")
+        expected_best_digest = self.config.get("resume_best_checkpoint_sha256")
+        if expected_best_digest:
+            actual = hashlib.sha256(best_checkpoint.read_bytes()).hexdigest()
+            if actual != expected_best_digest:
+                raise ValueError("Carried-forward best validation checkpoint SHA-256 mismatch")
+
+        if checkpoint.get("early_stopping_state") is not None:
+            early_checkpoint = self.output_dir / "best_model_early_stop.pth"
+            if not early_checkpoint.is_file():
+                raise ValueError("Resume requires the parent's early-stopping best weights in the new run directory")
+            expected_early_digest = self.config.get("resume_early_stopping_checkpoint_sha256")
+            if expected_early_digest:
+                actual = hashlib.sha256(early_checkpoint.read_bytes()).hexdigest()
+                if actual != expected_early_digest:
+                    raise ValueError("Carried-forward early-stopping checkpoint SHA-256 mismatch")
+
+    def restore_trainer_checkpoint_state(self, state: dict[str, Any]) -> None:
+        """Restore the next-epoch DataLoader shuffle/worker seed sequence."""
+        self.train_loader.generator.set_state(state["train_loader_generator_state"])
+
     def train_epoch(self):
         self.model.train()
         total_loss = 0.0
