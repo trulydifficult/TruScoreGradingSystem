@@ -200,7 +200,6 @@ class RunRecorder:
         if self.lineage is not None:
             self.lineage["continuation_run_id"] = self.run_id
             self.lineage["continuation_run_dir"] = str(self.run_dir)
-            self._write_json("recovery.json", self.lineage)
 
         self._write_json("training_config.json", self.resolved_config)
         self._write_json("dataset_manifest.json", {
@@ -210,6 +209,11 @@ class RunRecorder:
             "fingerprint": self.dataset_fingerprint,
         })
         self._write_json("environment.json", collect_environment())
+        if self.lineage is not None:
+            self.lineage["continuation_training_config_sha256"] = hashlib.sha256(
+                (self.run_dir / "training_config.json").read_bytes()
+            ).hexdigest()
+            self._write_json("recovery.json", self.lineage)
 
         self._write_manifest(
             status="running",
