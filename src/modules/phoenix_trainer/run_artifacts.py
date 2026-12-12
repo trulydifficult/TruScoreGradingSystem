@@ -177,6 +177,7 @@ class RunRecorder:
         resolved_config: Mapping[str, Any],
         dataset_config: Mapping[str, Any],
         lineage: Optional[Mapping[str, Any]] = None,
+        checkpoint_schema_version: Optional[int] = None,
     ) -> None:
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         self.run_id = f"{_safe_name(dataset_name)}__{stamp}"
@@ -197,6 +198,7 @@ class RunRecorder:
         self.dataset_path = Path(dataset_path).resolve()
         self.dataset_fingerprint = dataset_structure_fingerprint(self.dataset_path)
         self.lineage = _json_safe(dict(lineage)) if lineage is not None else None
+        self.checkpoint_schema_version = checkpoint_schema_version
         if self.lineage is not None:
             self.lineage["continuation_run_id"] = self.run_id
             self.lineage["continuation_run_dir"] = str(self.run_dir)
@@ -304,6 +306,7 @@ class RunRecorder:
             "final_metrics": _json_safe(final_metrics or {}),
             "artifacts": _json_safe(dict(artifacts or {})),
             "error": error,
+            **({"checkpoint_schema_version": self.checkpoint_schema_version} if self.checkpoint_schema_version is not None else {}),
             **({"lineage": _json_safe(self.lineage)} if self.lineage is not None else {}),
         }
         atomic_write_json(
