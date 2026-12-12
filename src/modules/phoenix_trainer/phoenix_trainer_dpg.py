@@ -250,6 +250,7 @@ class PhoenixTrainer:
                 dpg.add_progress_bar(tag="batch_progress", default_value=0.0, width=-1)
                 dpg.add_text("Waiting for batches", tag="batch_text", wrap=620)
                 dpg.add_text("Live loss / throughput: N/A", tag="batch_metrics", wrap=620)
+                dpg.add_text("Elapsed: -- | Estimated remaining: --", tag="training_eta", wrap=620)
         
                 dpg.add_separator()
         
@@ -1256,7 +1257,16 @@ class PhoenixTrainer:
                 )
                 self._export_low_confidence(job, epoch, self._last_metrics)
 
+            import time
+            training_started = time.monotonic()
+
             def live_batch_callback(epoch, batch, total, loss, mean_loss, throughput):
+                epochs = max(1, int(job["config"]["epochs"]))
+                fraction = min(1.0, ((epoch - 1) + batch / max(total, 1)) / epochs)
+                elapsed = time.monotonic() - training_started
+                remaining = elapsed * (1 - fraction) / fraction if fraction > 0 else 0
+                self._queue_ui_value("epoch_progress", fraction)
+                self._queue_ui_value("training_eta", f"Elapsed: {elapsed / 60:.1f} min | Estimated remaining: {remaining / 60:.1f} min (training estimate)")
                 self._queue_ui_value("batch_progress", batch / max(total, 1))
                 self._queue_ui_value("batch_text", f"Epoch {epoch}/{job['config']['epochs']} | Batch {batch}/{total}")
                 self._queue_ui_value("batch_metrics", f"Batch loss: {loss:.5f} | Running loss: {mean_loss:.5f} | {throughput:.1f} patches/s")
