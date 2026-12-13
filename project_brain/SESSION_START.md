@@ -1,3 +1,7 @@
+## 2026-12-13 — CURRENT PRIORITY: Phoenix monitoring and Codex transition
+
+Read [CODEX_LOCAL_HANDOFF.md](CODEX_LOCAL_HANDOFF.md) first for the local startup and acceptance procedure. It supersedes older NEXT tasks below for this integration only. Branch integration/phoenix-monitoring, base e3e6cd1; last reported workstation HEAD 4d227fd. Reverify both. Monitoring implementation and initial tests committed; regression execution and native acceptance pending. Do not bulk pull PR #6 or adopt later recovery changes yet. Original Vanguard and operator data are protected. See latest HANDOFF entry for commit evidence. Preserve the operator's PROJECT_MISSION.md and architecture requirements.
+
 
 
 **PR #6 active workflow:** Labels now has two separate confirmed actions:
