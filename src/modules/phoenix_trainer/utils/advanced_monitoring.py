@@ -65,6 +65,9 @@ class AdvancedMonitor:
         except ImportError:
             logger.warning("TensorBoard not available. Install with: pip install tensorboard")
             self.tensorboard_writer = None
+        except Exception:
+            logger.exception("TensorBoard initialization failed; native training metrics remain available")
+            self.tensorboard_writer = None
     
     def setup_wandb(self):
         """Initialize Weights & Biases"""
