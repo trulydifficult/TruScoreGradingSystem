@@ -6,19 +6,19 @@ Read AGENTS.md, PROJECT_BOOTSTRAP.md, PROJECT_MISSION.md (operator's original wo
 ## Fail-closed startup
 Run read-only checks first, using Fish-compatible commands:
 ```fish
-git -C /home/dewster/Vanguard-pr6 rev-parse --show-toplevel
-git -C /home/dewster/Vanguard-pr6 status --short --branch
-git -C /home/dewster/Vanguard-pr6 rev-parse HEAD
-git -C /home/dewster/Vanguard-pr6 remote -v
+git -C /home/dewster/Vanguard-monitoring-test rev-parse --show-toplevel
+git -C /home/dewster/Vanguard-monitoring-test status --short --branch
+git -C /home/dewster/Vanguard-monitoring-test rev-parse HEAD
+git -C /home/dewster/Vanguard-monitoring-test remote -v
 /home/dewster/Vanguard/vanguard/bin/python --version
 /home/dewster/Vanguard/vanguard/bin/python -m pip check
 /home/dewster/Vanguard/vanguard/bin/python -c 'import torch; print(torch.__version__, torch.version.hip, torch.cuda.is_available())'
 /home/dewster/Vanguard/vanguard/bin/python -c 'from torch.utils.tensorboard import SummaryWriter; import google.protobuf; print(google.protobuf.__version__)'
 ```
-Stop on unexpected root, remote, HEAD, missing interpreter, failed dependency checks or unavailable ROCm. Last reported local HEAD 4d227fd; verify, never assume. Expected remote trulydifficult/TruScoreGradingSystem. Last observed PyTorch 2.13.0+rocm7.2, HIP 7.2.53211, RX 7900 XTX. Python version must be measured. Shared venv is outside active worktree; do not modify without approval. Original Vanguard is protected, read-only archaeology. Never reset, clean, stash, rename, delete or stage operator data automatically. Before switching, inspect incoming tracked paths against local modifications and untracked data, verify ancestry and backup scope; obtain operator approval. No bulk pull of PR #6.
+Stop on unexpected root, remote, HEAD, missing interpreter, failed dependency checks or unavailable ROCm. Last reported local HEAD aff4e83; verify, never assume. Vanguard-pr6 remains protected at last reported 4d227fd. Expected remote trulydifficult/TruScoreGradingSystem. Last observed PyTorch 2.13.0+rocm7.2, HIP 7.2.53211, RX 7900 XTX. Python version must be measured. Shared venv is outside active worktree; do not modify without approval. Original Vanguard is protected, read-only archaeology. Never reset, clean, stash, rename, delete or stage operator data automatically. Before switching, inspect incoming tracked paths against local modifications and untracked data, verify ancestry and backup scope; obtain operator approval. No bulk pull of PR #6.
 
 ## Immediate integration gate
-Remote integration/phoenix-monitoring is based on e3e6cd1, with monitoring commits through 5c0c8c1 before this document. No native acceptance yet. Inspect complete diff and tests; check UI tags/theme attributes, callback lifecycle/reset, recorder ownership and telemetry failure handling. Run regression suite and record exact command, HEAD and results. Fix defects before native training. Native acceptance: separate small recovered dataset job, live loss during epoch one, epoch Dice/IoU, RAM vs Linux MemAvailable, swap and GPU independently, bounded history, JSONL artifact, TensorBoard event files, completed best/final/test artifacts. Preserve earlier runs. Do not adopt later recovery commits in this gate.
+Remote integration/phoenix-monitoring is based on e3e6cd1. Native five-epoch acceptance passed at 4f9c9e1; 92 tests passed at a7c9169 and queue card visibility verified at aff4e83. See SESSION_START for scope and outstanding gates. Do not repeat accepted training solely for handoff. Inspect complete diff and tests; check UI tags/theme attributes, callback lifecycle/reset, recorder ownership and telemetry failure handling. Run regression suite and record exact command, HEAD and results. Fix defects before further native training. Previous native acceptance criteria: separate small recovered dataset job, live loss during epoch one, epoch Dice/IoU, RAM vs Linux MemAvailable, swap and GPU independently, bounded history, JSONL artifact, TensorBoard event files, completed best/final/test artifacts. Preserve earlier runs. Do not adopt later recovery commits in this gate.
 
 ## After acceptance
 Record exact accepted SHA, environment, evidence and unresolved issues in SESSION_START, CURRENT_STATE, REFACTOR_STATUS and HANDOFF. Review later recovery commits in logical batches; test interruption/resume on disposable schema-v2 run, preserve parent hashes and lineage. Then audit real corpus readiness, train high-resolution RGB independent two-mask model, evaluate held-out contour geometry and 24 stations separately from overlap metrics. Photometric stereo is separate modality. Do not claim production grading accuracy from smoke runs.

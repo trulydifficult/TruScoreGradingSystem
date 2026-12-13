@@ -1,6 +1,6 @@
 # TruScore Project Memory — Document Index and Authority Map
 
-> **Current integration authority (2026-12-13):** Read [SESSION_START.md](SESSION_START.md) and [CODEX_LOCAL_HANDOFF.md](CODEX_LOCAL_HANDOFF.md) before interpreting this document. Active monitoring branch: integration/phoenix-monitoring. Last reported native HEAD: 4d227fd; reverify. Monitoring changes and initial regression tests are committed, not acceptance-tested. Older branch/status/next-task statements below are historical evidence where they conflict with the active snapshot. No later recovery changes adopted. Protect both worktrees and operator data.
+> **Current integration authority (2026-12-13):** Read [SESSION_START.md](SESSION_START.md) and [CODEX_LOCAL_HANDOFF.md](CODEX_LOCAL_HANDOFF.md). Active branch integration/phoenix-monitoring; Codex workspace /home/dewster/Vanguard-monitoring-test, last reported HEAD aff4e83. Native five-epoch ROCm acceptance at 4f9c9e1, 92 tests at a7c9169, queue Select visibility at aff4e83. Remaining configuration/dispatch/clipboard/markers/recovery and multi-model gates are open. Older conflicting status below is historical. Protect original Vanguard and Vanguard-pr6; no bulk PR6 adoption or PySide migration before multi-dataset training gate.
 
 
 Reviewed: 2026-12-11 (PR #6 explicit Labels conversion and pre-review mask previews implemented; CI and native Qt acceptance pending)
