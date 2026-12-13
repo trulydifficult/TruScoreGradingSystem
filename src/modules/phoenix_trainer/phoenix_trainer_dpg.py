@@ -284,7 +284,8 @@ class PhoenixTrainer:
                         for contour in ("outer", "graphic", "mean"):
                             dpg.add_line_series([], [], label=contour.title(), parent=metric + "_y_axis", tag=contour + "_" + metric + "_series")
 
-        
+                self._bind_epoch_markers()
+
             with dpg.tab(label="Hardware Monitor"):
                 dpg.add_text("System RAM and swap", color=self.theme_colors["accent"])
                 dpg.add_progress_bar(tag="system_ram_bar", width=-1, overlay="RAM waiting")
@@ -325,17 +326,38 @@ class PhoenixTrainer:
             with dpg.tab(label="Training Console"):
                 # Training log with premium styling
                 dpg.add_text("Training Log:", color=self.theme_colors['accent'])
+                dpg.add_button(label="Copy to Clipboard", callback=self._copy_training_log)
                 with dpg.child_window(tag="training_log", height=-1, border=True):
                     dpg.add_text("Waiting to start training...", tag="log_initial", color=self.theme_colors['text_dim'])
     
             if self.auto_start:
                 with dpg.tab(label="Resolved Configuration"):
                     dpg.add_text("Immutable run configuration (read only)")
+                    dpg.add_button(label="Copy to Clipboard", callback=lambda: self._copy_text_widget("resolved_run_config"))
                     dpg.add_input_text(tag="resolved_run_config", multiline=True, readonly=True, width=-1, height=-1)
 
             with dpg.tab(label="Results & Artifacts", tag="results_tab"):
                 dpg.add_text("Waiting for training completion", tag="results_status")
-                dpg.add_input_text(tag="results_report", multiline=True, readonly=True, width=-1, height=440)
+                dpg.add_button(label="Copy to Clipboard", callback=lambda: self._copy_text_widget("results_report"))
+                dpg.add_input_text(tag="results_report", multiline=True, readonly=True, width=-1, height=-1)
+
+    def _bind_epoch_markers(self):
+        """Keep the first measured epoch visible even before a line exists."""
+        with dpg.theme() as theme:
+            with dpg.theme_component(dpg.mvLineSeries):
+                dpg.add_theme_style(dpg.mvPlotStyleVar_Marker, dpg.mvPlotMarker_Circle, category=dpg.mvThemeCat_Plots)
+                dpg.add_theme_style(dpg.mvPlotStyleVar_MarkerSize, 3, category=dpg.mvThemeCat_Plots)
+        for tag in ("loss_series", "val_loss_series", *(f"{c}_{m}_series" for m in ("dice", "iou") for c in ("outer", "graphic", "mean"))):
+            dpg.bind_item_theme(tag, theme)
+
+    def _copy_text_widget(self, tag):
+        """Copy the complete read-only report, not just its visible portion."""
+        dpg.set_clipboard_text(str(dpg.get_value(tag) or ""))
+
+    def _copy_training_log(self):
+        """Copy all displayed console lines in their original order."""
+        lines = [str(dpg.get_value(item) or "") for item in dpg.get_item_children("training_log", 1)]
+        dpg.set_clipboard_text("\n".join(lines))
 
     def create_presets_panel(self):
         """Preset profiles for rapid configuration (non-destructive)."""
@@ -1823,7 +1845,7 @@ class PhoenixTrainer:
             ram_pct = 100 * (ram.total - ram.available) / ram.total if ram.total else 0
             swap_pct = 100 * swap.used / swap.total if swap.total else 0
             self._system_memory_history.append((time.monotonic() - self._system_memory_start, ram_pct, swap_pct))
-            for tag, pct, overlay in (("system_ram_bar", ram_pct, f"RAM available: {ram.available / 1024**3:.2f} / {ram.total / 1024**3:.2f} GiB"), ("system_swap_bar", swap_pct, f"Swap used: {swap.used / 1024**3:.2f} / {swap.total / 1024**3:.2f} GiB" if swap.total else "No swap configured")):
+            for tag, pct, overlay in (("system_ram_bar", ram_pct, f"RAM used: {(ram.total - ram.available) / 1024**3:.2f} / {ram.total / 1024**3:.2f} GiB | Available: {ram.available / 1024**3:.2f} GiB"), ("system_swap_bar", swap_pct, f"Swap used: {swap.used / 1024**3:.2f} / {swap.total / 1024**3:.2f} GiB" if swap.total else "No swap configured")):
                 dpg.set_value(tag, pct / 100)
                 dpg.configure_item(tag, overlay=overlay)
             for index, tag in ((1, "system_ram_series"), (2, "system_swap_series")):
@@ -1913,7 +1935,9 @@ class PhoenixTrainer:
                 if dpg.does_item_exist("system_ram_bar"):
                     self._sample_system_memory()
                 if dpg.does_item_exist("amd_telemetry_text"):
-                    dpg.set_value("amd_telemetry_text", self._sample_amd_hardware())
+                    status = self._sample_amd_hardware()
+                    dpg.set_value("amd_telemetry_text", status)
+                    dpg.configure_item("amd_telemetry_text", show=not status.startswith("Live driver telemetry"))
             dpg.render_dearpygui_frame()
 
         dpg.destroy_context()
