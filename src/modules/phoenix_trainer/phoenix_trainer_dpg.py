@@ -711,9 +711,8 @@ class PhoenixTrainer:
             )
 
         try:
-            page_size = os.sysconf("SC_PAGE_SIZE")
-            available_pages = os.sysconf("SC_AVPHYS_PAGES")
-            available_ram_gb = (page_size * available_pages) / (1024 ** 3)
+            import psutil
+            available_ram_gb = psutil.virtual_memory().available / (1024 ** 3)
             self.system_checks["memory"] = {
                 "available_gb": f"{available_ram_gb:.2f}"
             }
@@ -722,7 +721,8 @@ class PhoenixTrainer:
                 "Phoenix | System RAM: %.2f GB available",
                 available_ram_gb,
             )
-        except (AttributeError, OSError, ValueError):
+        except (ImportError, AttributeError, OSError, ValueError):
+            logger.exception("System memory preflight unavailable")
             self.system_checks["memory"] = {"available_gb": None}
 
         for dir_path in [self.active_dir, self.completed_dir, self.failed_dir]:
