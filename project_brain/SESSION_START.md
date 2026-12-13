@@ -19,6 +19,10 @@ Read PROJECT_MISSION.md, PROJECT_REQUIREMENTS.md and AGENTS.md. Precision sports
 - Later checkpoint recovery implementation on PR #6 is not adopted or native accepted here. Review separately after monitoring acceptance.
 - No production model accuracy, full corpus acceptance, photometric stereo training or complete grading pipeline claimed.
 
+## Operator-approved Phoenix interface direction (2026-12-13)
+Native standalone GUI smoke at 4f9c9e1 passed: ROCm detection, RAM/swap and GPU/VRAM live histories, AMD sensor tiles and analytics plot initialization. Training and artifact acceptance pending. RAM bar represents used memory while overlay reports available; clarify labeling.
+Preserve the existing trainer advanced configuration visual design and comprehensive controls in the Phoenix Queue. Queue owns configuration, scheduling, monitoring and results; isolated worker owns execution. Reuse existing components and one training engine, not duplicate trainers. Queue-managed settings locked during execution; standalone/manual import must not bypass dataset validation. Preserve current working queue behavior while consolidating interfaces. Operator explicitly approved finishing native training acceptance before UI relocation.
+
 ## NEXT tasks
 1. Inspect integration diff for UI and artifact lifecycle defects; run regression suite and record exact results.
 2. Guarded local transition only after checking worktree, HEAD, ancestry, collisions and backups. Original /home/dewster/Vanguard protected; active /home/dewster/Vanguard-pr6; shared interpreter /home/dewster/Vanguard/vanguard/bin/python.
