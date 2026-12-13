@@ -15,16 +15,22 @@ Read PROJECT_MISSION.md, PROJECT_REQUIREMENTS.md and AGENTS.md. Precision sports
 - Annotation proposals are not reviewed ground truth. Explicit dense conversion and mask previews precede SHA-bound review and final export. Physical-card grouped splits, no automatic rename/delete.
 - Recovered 50-card dataset has native training evidence. Full 524-card corpus readiness unverified.
 - Native five-epoch run at ec3ce2c reported held-out mean Dice 92.96%, IoU 86.93%; not production acceptance. Native epoch graph fix at 4d227fd verified. Protobuf 6.33.6 resolved SummaryWriter import failure and pip check locally; event files unverified.
-- Integration commits 05bf80e, 4b862e8, f054ff8, c62d04d implement available RAM, live loss, host memory telemetry and optional TensorBoard initialization isolation. Tests 98b7901 committed, not executed. Handoff 5c0c8c1 and Codex procedure 6685b09 committed.
+- Integration commits 05bf80e, 4b862e8, f054ff8, c62d04d implement available RAM, live loss, host memory telemetry and optional TensorBoard initialization isolation. Operator test at ce0cdc3: monitoring and AMD telemetry 5/5 passed; memory integrity 5/7 passed; snapshot corrections require rerun. Handoff 5c0c8c1 and Codex procedure 6685b09 committed.
 - Later checkpoint recovery implementation on PR #6 is not adopted or native accepted here. Review separately after monitoring acceptance.
 - No production model accuracy, full corpus acceptance, photometric stereo training or complete grading pipeline claimed.
 
-## Next tasks
+## NEXT tasks
 1. Inspect integration diff for UI and artifact lifecycle defects; run regression suite and record exact results.
 2. Guarded local transition only after checking worktree, HEAD, ancestry, collisions and backups. Original /home/dewster/Vanguard protected; active /home/dewster/Vanguard-pr6; shared interpreter /home/dewster/Vanguard/vanguard/bin/python.
 3. Native ROCm small-run acceptance: live loss, epoch metrics, RAM/swap/GPU, JSONL, TensorBoard event files, best/final/test artifacts.
 4. Reconcile CURRENT_STATE, REFACTOR_STATUS, memory index and applicable decisions; test fail-closed Codex startup. Record accepted SHA.
 5. Later recovery acceptance, full corpus readiness, RGB segmentation and independent contour/station evaluation.
+
+## Historical evidence and navigation
+- Historical foundation branch: refactor/phoenix-foundation; not the active integration target.
+- Earlier archive: [history/SESSION_START_ARCHIVE_THROUGH_2026-10-19.md](history/SESSION_START_ARCHIVE_THROUGH_2026-10-19.md).
+- Read [DATASET_TO_PHOENIX_HANDOFF_AUDIT.md](DATASET_TO_PHOENIX_HANDOFF_AUDIT.md) for dataset handoff context.
+- Earlier data commit 20b5df6 includes card094 with two finite convex independent quads and matching YOLO enclosing boxes; numeric serialization evidence only, not pixel-level accuracy. Its proposal image hash was not independently rechecked in the four-card regression. Proposal records remain segmentation_ground_truth=false until verified conversion and review.
 
 ## Rules
 Current source and verified runtime behavior govern implementation claims. Read relevant project_brain documents and inspect current and historical code before changes. Checkplz is archaeology only. Preserve user data, existing working behavior and prior runs. No destructive operations or fabricated results. Execute authorized tasks and report actual blockers. Update continuity records after substantial work.
