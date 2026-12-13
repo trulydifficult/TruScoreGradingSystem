@@ -91,6 +91,8 @@ jobs:
             tests/phoenix/test_real_coco_fixture.py \
             tests/phoenix/test_run_artifacts.py \
             tests/phoenix/test_queue_monitor.py \
+            tests/phoenix/test_monitoring_integration.py \
+            tests/phoenix/test_amd_telemetry.py \
             tests/phoenix/test_operator_io.py
 
       - name: Smoke launch Phoenix Trainer
