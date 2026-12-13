@@ -286,6 +286,16 @@ class PhoenixTrainer:
 
         
             with dpg.tab(label="Hardware Monitor"):
+                dpg.add_text("System RAM and swap", color=self.theme_colors["accent"])
+                dpg.add_progress_bar(tag="system_ram_bar", width=-1, overlay="RAM waiting")
+                dpg.add_progress_bar(tag="system_swap_bar", width=-1, overlay="Swap waiting")
+                with dpg.plot(label="System memory history", height=160, width=-1):
+                    dpg.add_plot_legend()
+                    dpg.add_plot_axis(dpg.mvXAxis, label="Seconds", tag="system_memory_x")
+                    dpg.add_plot_axis(dpg.mvYAxis, label="Used (%)", tag="system_memory_y")
+                    dpg.set_axis_limits("system_memory_y", 0, 100)
+                    dpg.add_line_series([], [], label="RAM", parent="system_memory_y", tag="system_ram_series")
+                    dpg.add_line_series([], [], label="Swap", parent="system_memory_y", tag="system_swap_series")
                 dpg.add_text("AMD GPU Telemetry", color=self.theme_colors["accent"])
                 dpg.add_text("GPU utilization", color=self.theme_colors["text_dim"])
                 dpg.add_progress_bar(tag="gpu_util_bar", width=-1, height=32, overlay="Waiting")
@@ -1801,6 +1811,36 @@ class PhoenixTrainer:
             self._append_log_to_ui(message, normalized_level)
         else:
             self._ui_events.put(("log", message, normalized_level))
+    def _sample_system_memory(self):
+        """Sample host memory independently of accelerator telemetry."""
+        import time
+        try:
+            import psutil
+            ram, swap = psutil.virtual_memory(), psutil.swap_memory()
+            if not hasattr(self, "_system_memory_history"):
+                self._system_memory_history = deque(maxlen=300)
+                self._system_memory_start = time.monotonic()
+            ram_pct = 100 * (ram.total - ram.available) / ram.total if ram.total else 0
+            swap_pct = 100 * swap.used / swap.total if swap.total else 0
+            self._system_memory_history.append((time.monotonic() - self._system_memory_start, ram_pct, swap_pct))
+            for tag, pct, overlay in (("system_ram_bar", ram_pct, f"RAM available: {ram.available / 1024**3:.2f} / {ram.total / 1024**3:.2f} GiB"), ("system_swap_bar", swap_pct, f"Swap used: {swap.used / 1024**3:.2f} / {swap.total / 1024**3:.2f} GiB" if swap.total else "No swap configured")):
+                dpg.set_value(tag, pct / 100)
+                dpg.configure_item(tag, overlay=overlay)
+            for index, tag in ((1, "system_ram_series"), (2, "system_swap_series")):
+                dpg.set_value(tag, [[row[0] for row in self._system_memory_history], [row[index] for row in self._system_memory_history]])
+            dpg.fit_axis_data("system_memory_x")
+            recorder = getattr(self, "_active_run_recorder", None)
+            if recorder is not None:
+                from datetime import timezone
+                record = {"sampled_at": datetime.now(timezone.utc).isoformat(), "ram_total_bytes": ram.total, "ram_available_bytes": ram.available, "swap_total_bytes": swap.total, "swap_used_bytes": swap.used}
+                with (recorder.run_dir / "system_memory_telemetry.jsonl").open("a", encoding="utf-8") as stream:
+                    stream.write(json.dumps(record, allow_nan=False) + "\n")
+        except Exception:
+            logger.exception("System memory telemetry sample failed")
+            for tag in ("system_ram_bar", "system_swap_bar"):
+                dpg.set_value(tag, 0.0)
+                dpg.configure_item(tag, overlay="Unavailable")
+
     def _sample_amd_hardware(self):
         """Read driver sensors without touching the training GPU context."""
         from modules.phoenix_trainer.amd_telemetry import sample_single_amd_gpu
@@ -1870,6 +1910,8 @@ class PhoenixTrainer:
             now = time.monotonic()
             if now >= next_sample:
                 next_sample = now + 2.0
+                if dpg.does_item_exist("system_ram_bar"):
+                    self._sample_system_memory()
                 if dpg.does_item_exist("amd_telemetry_text"):
                     dpg.set_value("amd_telemetry_text", self._sample_amd_hardware())
             dpg.render_dearpygui_frame()
