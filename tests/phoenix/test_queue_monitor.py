@@ -67,3 +67,18 @@ def test_queue_monitor_persists_jsonl_records(tmp_path):
     assert payload["dataset"] == "dataset-A"
     assert payload["run_id"] == "run-1"
     assert payload["details"]["progress"] == 0.4
+
+
+def test_current_session_starts_fresh_without_deleting_history(tmp_path):
+    path = tmp_path / "queue_events.jsonl"
+    first = QueueMonitorStore(path, "first")
+    first.append("dataset_failed", "Historical error")
+    original = path.read_bytes()
+    second = QueueMonitorStore(path, "second")
+    assert second.current_session() == []
+    assert path.read_bytes() == original
+    second.append("queue_opened", "New session")
+    assert [e["message"] for e in second.current_session()] == ["New session"]
+    assert [e["message"] for e in second.recent()] == ["Historical error", "New session"]
+    assert path.read_bytes().startswith(original)
+    assert QueueMonitorStore(path, "third").current_session() == []

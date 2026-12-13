@@ -40,6 +40,29 @@ def _default_border_model_path() -> Path:
     return Path(__file__).resolve().parents[3] / "models" / "revolutionary_border_detector.pt"
 
 
+def _border_diagnostics_logger():
+    """Return a file-only logger for Border Detection interaction diagnostics."""
+    diagnostic_logger = logging.getLogger("TruScore.BorderDetectionDiagnostics")
+    diagnostic_logger.setLevel(logging.DEBUG)
+    diagnostic_logger.propagate = False
+    log_path = Path(__file__).resolve().parents[3] / "Logs" / "border_detection_debug.log"
+    resolved_path = str(log_path.resolve())
+    if not any(
+        isinstance(handler, logging.FileHandler)
+        and getattr(handler, "baseFilename", None) == resolved_path
+        for handler in diagnostic_logger.handlers
+    ):
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        handler = logging.FileHandler(log_path, mode="a", encoding="utf-8")
+        handler.setFormatter(logging.Formatter(
+            "%(asctime)s.%(msecs)03d %(levelname)s %(name)s "
+            "[%(threadName)s] %(message)s",
+            datefmt="%Y-%m-%d %H:%M:%S",
+        ))
+        diagnostic_logger.addHandler(handler)
+    return diagnostic_logger
+
+
 from typing import Optional, List, Dict, Any, Tuple, Union
 from dataclasses import dataclass, asdict, field
 from datetime import datetime
@@ -48,6 +71,11 @@ from shared.dataset_tools.border_quad import (
     validate_quad, rect_to_quad, quad_bounds, side_midpoint, CORNER_NAMES,
     nearest_corner, nearest_side_handle, quad_contains,
     moved_corner, moved_side, moved_quad, quad_inside_image,
+)
+from shared.dataset_tools.dual_contour_editor import EditableContourPath
+from shared.dataset_tools.physical_card_identity import parse_physical_card_filename
+from shared.dataset_tools.dual_contour_ground_truth import (
+    validate_dual_contour_record, DualContourError,
 )
 
 # Import base plugin interface
@@ -324,14 +352,21 @@ class BorderDetectionSettingsWidget(QWidget):
         super().__init__(parent)
 
         # Setup logging with the same system as the studio
-        self.logger = logging.getLogger("ModularAnnotationStudio.BorderDetectionSettings")
-        self.logger.setLevel(logging.DEBUG)
+        self.diagnostics_logger = _border_diagnostics_logger()
+        # Every Border Detection message goes to the dedicated file-only logger.
+        self.logger = self.diagnostics_logger
+        getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info("SETTINGS_WIDGET_INITIALIZED widget_id=%s", hex(id(self)))
 
         # Core state management
         self.plugin_instance = None  # Will be set by plugin
         self.current_image = None
         self.current_image_path = None
         self.annotations = []  # List of BorderAnnotation objects
+        self.dense_paths: Dict[int, EditableContourPath] = {}
+        self.dense_edit_mode = "off"
+        # Quad snapshots let dense mode detect edits made while Original Quad is active.
+        self._dense_path_source_quads: Dict[int, tuple] = {}
+        self._dense_paths_dirty = False
         self.selected_annotation = None
         self.rotation_angle = 0.0
         self.zoom_level = 1.0
@@ -340,6 +375,7 @@ class BorderDetectionSettingsWidget(QWidget):
         self.dragging_corner = None
         self.dragging_side = None
         self.dragging_border = False
+        self.dragging_dense_vertex = None
         self.last_mouse_x = 0
         self.last_mouse_y = 0
         self.mouse_pressed = False
@@ -543,7 +579,25 @@ class BorderDetectionSettingsWidget(QWidget):
             # Real inference results/errors are logged by run_detection().
             if not self.annotations:
                 return image
-            
+
+            diagnostic_signature = (
+                getattr(self, "dense_edit_mode", "off"),
+                getattr(self.selected_annotation, "class_id", None),
+                tuple(sorted(
+                    (class_id, len(path.vertices))
+                    for class_id, path in getattr(self, "dense_paths", {}).items()
+                )),
+                getattr(self, "annotation_version", 0),
+            )
+            if diagnostic_signature != getattr(self, "_last_dense_overlay_signature", None):
+                getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
+                    "OVERLAY_STATE mode=%s selected_class=%s annotation_version=%s "
+                    "dense_paths=%s annotations=%d",
+                    diagnostic_signature[0], diagnostic_signature[1],
+                    diagnostic_signature[3], diagnostic_signature[2], len(self.annotations),
+                )
+                self._last_dense_overlay_signature = diagnostic_signature
+
             import cv2
             annotated_image = image.copy()
             
@@ -572,13 +626,18 @@ class BorderDetectionSettingsWidget(QWidget):
                 is_selected = (self.selected_annotation == annotation)
                 
                 thickness = 3 if is_selected else 2
-                if getattr(annotation, 'vertices', None):
+                dense_path = getattr(self, "dense_paths", {}).get(annotation.class_id)
+                dense_active = getattr(self, "dense_edit_mode", "off") != "off" and dense_path is not None
+                visible_vertices = dense_path.vertices if dense_active else getattr(annotation, "vertices", None)
+                if visible_vertices:
                     cv2.polylines(
                         annotated_image,
-                        [np.rint(np.asarray(annotation.vertices)).astype(np.int32)],
+                        [np.rint(np.asarray(visible_vertices)).astype(np.int32)],
                         True, color_bgr, thickness,
                     )
-                    if is_selected:
+                    if is_selected and dense_active:
+                        self.draw_dense_vertex_handles(annotated_image, dense_path, color_bgr, True)
+                    elif is_selected:
                         self.draw_quad_corner_handles(annotated_image, annotation.vertices, color_bgr)
                         self.draw_quad_side_handles(annotated_image, annotation.vertices, color_bgr)
                 else:
@@ -613,37 +672,59 @@ class BorderDetectionSettingsWidget(QWidget):
             return annotated_image
             
         except Exception as e:
+            getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.exception("OVERLAY_RENDER_FAILED")
             self.logger.error(f"draw_overlay failed: {e}")
             return image
 
-    def update_visualization(self):
-        """Update visualization - 165fps smooth updates for handle dragging"""
+    def update_visualization(self, force_redraw: bool = False):
+        """Refresh the border overlay, optionally bypassing the Studio image cache."""
         try:
             # Prevent infinite loops - CRITICAL
             if hasattr(self, '_updating_visualization') and self._updating_visualization:
+                if force_redraw:
+                    getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.warning(
+                        "REDRAW_SKIPPED reason=reentrant_update force_redraw=True"
+                    )
                 return
-            
+
             self._updating_visualization = True
 
             if not self.annotations:
+                getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.warning(
+                    "REDRAW_SKIPPED reason=no_annotations force_redraw=%s", force_redraw
+                )
                 self._updating_visualization = False
                 return
 
-            # Use LIGHTWEIGHT quick_redraw for 165fps smoothness during drag
+            if force_redraw:
+                getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
+                    "REDRAW_DISPATCH force_redraw=True mode=%s selected_class=%s "
+                    "annotation_version=%s",
+                    self.dense_edit_mode,
+                    getattr(self.selected_annotation, "class_id", None),
+                    self.annotation_version,
+                )
+
+            # Mode changes alter plugin-owned overlay state without changing
+            # geometry. Explicitly bypass the generic Studio's geometry cache
+            # so dense handles appear immediately when an edit mode is chosen.
             if hasattr(self, 'studio') and self.studio:
                 if hasattr(self.studio, 'quick_redraw_with_rotation'):
-                    # Fast path - only rotate + draw overlay
-                    self.studio.quick_redraw_with_rotation()
+                    self.studio.quick_redraw_with_rotation(force_redraw=force_redraw)
+                    if force_redraw:
+                        getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info("REDRAW_DISPATCH_COMPLETE via=quick_redraw_with_rotation")
                 else:
-                    # Fallback to full redraw
                     self.studio.update_image_with_annotations(self.annotations)
+                    if force_redraw:
+                        getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info("REDRAW_DISPATCH_COMPLETE via=update_image_with_annotations")
             else:
-                self.logger.error(f"❌ No studio reference! Was set_studio_canvas called?")
-            
+                self.logger.error("No studio reference; cannot refresh border overlay")
+
             self._updating_visualization = False
 
         except Exception as e:
-            self.logger.error(f"Visualization update failed: {e}")
+            self.logger.error("Visualization update failed: %s", e)
+            getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.exception("REDRAW_FAILED force_redraw=%s", force_redraw)
             self._updating_visualization = False
 
     def update_statistics(self):
@@ -716,8 +797,14 @@ class BorderDetectionSettingsWidget(QWidget):
             # Draw the same actual quad as the Studio canvas when available.
             is_selected = (self.selected_annotation == annotation)
             thickness = 3 if is_selected else 2
-            if getattr(annotation, 'vertices', None):
-                poly = np.rint(np.asarray(annotation.vertices) * zoom_factor).astype(np.int32)
+            dense_path = self.dense_paths.get(annotation.class_id)
+            visible_vertices = (
+                dense_path.vertices
+                if getattr(self, "dense_edit_mode", "off") != "off" and dense_path is not None
+                else getattr(annotation, "vertices", None)
+            )
+            if visible_vertices:
+                poly = np.rint(np.asarray(visible_vertices) * zoom_factor).astype(np.int32)
                 cv2.polylines(image, [poly], True, color, thickness)
             else:
                 cv2.rectangle(image, (x1, y1), (x2, y2), color, thickness)
@@ -948,6 +1035,7 @@ class BorderDetectionSettingsWidget(QWidget):
         self.create_plugin_header(sections)
         self.create_model_section(sections)
         self.create_detection_section(sections)
+        self.create_dense_contour_section(sections)
         self.create_export_section(sections)
         self.create_action_buttons(sections)
         self.create_status_section(sections)
@@ -1109,6 +1197,182 @@ class BorderDetectionSettingsWidget(QWidget):
         detection_layout.addLayout(controls)
         layout.addWidget(detection_group)
 
+    def create_dense_contour_section(self, layout):
+        """Explicit editing controls for the independent dense source contours."""
+        group = QGroupBox("Dense Contour Editing")
+        group.setStyleSheet(f"""
+            QGroupBox {{ color: {TruScoreTheme.NEON_CYAN}; font-weight: bold;
+                border: 1px solid {TruScoreTheme.NEON_CYAN}; border-radius: 5px;
+                margin: 2px; padding-top: 10px; font-size: 10px; }}
+        """)
+        controls = QVBoxLayout(group)
+        mode_row = QHBoxLayout()
+        mode_row.addWidget(QLabel("Edit mode:"))
+        self.dense_edit_mode_combo = QComboBox()
+        self.dense_edit_mode_combo.addItems([
+            "Off — Original Quad", "Insert Vertex", "Move Vertex", "Remove Vertex",
+        ])
+        self.dense_edit_mode_combo.currentTextChanged.connect(self.set_dense_edit_mode)
+        mode_row.addWidget(self.dense_edit_mode_combo, 1)
+        controls.addLayout(mode_row)
+
+        face_row = QHBoxLayout()
+        face_row.addWidget(QLabel("Card face:"))
+        self.dense_face_combo = QComboBox()
+        self.dense_face_combo.addItem("Front", "front")
+        self.dense_face_combo.addItem("Back", "back")
+        self.dense_face_combo.addItem("Unknown", "unknown")
+        self.dense_face_combo.setCurrentIndex(0)
+        face_row.addWidget(self.dense_face_combo, 1)
+        controls.addLayout(face_row)
+
+        self.dense_contour_status = QLabel(
+            "Dense paths are separate from the original quad proposals."
+        )
+        self.dense_contour_status.setWordWrap(True)
+        self.dense_contour_status.setStyleSheet(
+            f"color: {TruScoreTheme.GHOST_WHITE}; background: transparent;"
+        )
+        controls.addWidget(self.dense_contour_status)
+
+        self.save_dense_contours_btn = TruScoreButton(
+            "Save Dense Contours", style_type="secondary"
+        )
+        self.save_dense_contours_btn.setFixedHeight(27)
+        self.save_dense_contours_btn.clicked.connect(self.save_dense_contours)
+        controls.addWidget(self.save_dense_contours_btn)
+        layout.addWidget(group)
+
+    def set_dense_edit_mode(self, text: str):
+        modes = {
+            "Off — Original Quad": "off",
+            "Insert Vertex": "insert",
+            "Move Vertex": "move",
+            "Remove Vertex": "remove",
+        }
+        next_mode = modes.get(text, "off")
+        previous_mode = getattr(self, "dense_edit_mode", "off")
+        # Original Quad edits live on BorderAnnotation. Bring only those newer
+        # quad edits into dense paths when entering dense mode; switching among
+        # Insert/Move/Remove must retain the user's dense contour work.
+        if previous_mode == "off" and next_mode != "off":
+            self._sync_dense_paths_from_quad_edits()
+        self.dense_edit_mode = next_mode
+        getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
+            "DENSE_MODE_CHANGED text=%r mode=%s selected_class=%s annotations=%d "
+            "dense_path_classes=%s image_loaded=%s",
+            text, self.dense_edit_mode,
+            getattr(self.selected_annotation, "class_id", None),
+            len(self.annotations), sorted(self.dense_paths),
+            self.current_image is not None,
+        )
+        if self.dense_edit_mode == "off":
+            message = "Original quad editing is active; dense paths are preserved separately."
+        else:
+            message = (
+                "Dense contour mode: the selected border's vertices are shown as handles. "
+                "Click an edge to insert, drag a point to move, or click an intermediate "
+                "point to remove. Semantic corners are protected."
+            )
+        if hasattr(self, "dense_contour_status"):
+            self.dense_contour_status.setText(message)
+        # The edit mode changes which overlay/handles are drawn, even though
+        # no contour geometry changed. Force a cache-bypassing redraw now.
+        getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
+            "DENSE_MODE_REDRAW_REQUEST mode=%s force_redraw=True",
+            self.dense_edit_mode,
+        )
+        self.update_visualization(force_redraw=True)
+
+    def _sync_dense_paths_from_quad_edits(self):
+        """Refresh dense proposals only when their source quad changed in Original Quad mode."""
+        if self.current_image is None:
+            return
+        height, width = self.current_image.shape[:2]
+        source_quads = getattr(self, "_dense_path_source_quads", {})
+        for annotation in self.annotations:
+            class_id = annotation.class_id
+            path = self.dense_paths.get(class_id)
+            if path is None or not getattr(annotation, "vertices", None):
+                continue
+            current_quad = tuple(
+                tuple(float(value) for value in point)
+                for point in annotation.vertices
+            )
+            previous_quad = source_quads.get(class_id)
+            if previous_quad is None:
+                source_quads[class_id] = current_quad
+                continue
+            if current_quad == previous_quad:
+                continue
+            name = "outer_border" if class_id == 0 else "graphic_border"
+            self.dense_paths[class_id] = EditableContourPath.from_quad(
+                annotation.vertices, width, height, name, class_id
+            )
+            source_quads[class_id] = current_quad
+            self._dense_paths_dirty = True
+            getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
+                "DENSE_PATH_SYNCED_FROM_QUAD class=%s vertex_count=%d",
+                class_id, len(self.dense_paths[class_id].vertices),
+            )
+
+    def initialize_dense_paths(self):
+        """Create independent editable paths from current quad proposals."""
+        self.dense_paths = {}
+        self._dense_path_source_quads = {}
+        self._dense_paths_dirty = False
+        if self.current_image is None:
+            getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.warning(
+                "DENSE_PATH_INIT_SKIPPED reason=no_current_image annotations=%d",
+                len(self.annotations),
+            )
+            return
+        height, width = self.current_image.shape[:2]
+        getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
+            "DENSE_PATH_INIT_BEGIN image_size=%sx%s annotations=%d",
+            width, height, len(self.annotations),
+        )
+        for annotation in self.annotations:
+            if annotation.class_id not in (0, 1) or not getattr(annotation, "vertices", None):
+                getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.warning(
+                    "DENSE_PATH_INIT_SKIPPED_ANNOTATION class=%s has_vertices=%s",
+                    annotation.class_id, bool(getattr(annotation, "vertices", None)),
+                )
+                continue
+            name = "outer_border" if annotation.class_id == 0 else "graphic_border"
+            self.dense_paths[annotation.class_id] = EditableContourPath.from_quad(
+                annotation.vertices, width, height, name, annotation.class_id
+            )
+            self._dense_path_source_quads[annotation.class_id] = tuple(
+                tuple(float(value) for value in point)
+                for point in annotation.vertices
+            )
+            getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
+                "DENSE_PATH_INITIALIZED class=%s vertex_count=%d",
+                annotation.class_id, len(self.dense_paths[annotation.class_id].vertices),
+            )
+        if hasattr(self, "dense_contour_status"):
+            self.dense_contour_status.setText(
+                f"Initialized {len(self.dense_paths)} independent dense contour paths from quad proposals. "
+                "They remain unreviewed."
+            )
+        getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
+            "DENSE_PATH_INIT_COMPLETE classes=%s vertex_counts=%s",
+            sorted(self.dense_paths),
+            {key: len(path.vertices) for key, path in self.dense_paths.items()},
+        )
+
+    def draw_dense_vertex_handles(self, image, path: EditableContourPath, color, selected: bool):
+        """Draw high-contrast handles for every vertex on the selected dense path."""
+        for index, (x, y) in enumerate(path.vertices):
+            is_corner = index in path.corners.values()
+            radius = 10 if is_corner else 7
+            center = (round(x), round(y))
+            # A dark halo keeps small handles visible over light card stock and art.
+            cv2.circle(image, center, radius + 3, (0, 0, 0), 2)
+            cv2.circle(image, center, radius, (255, 255, 255), -1)
+            cv2.circle(image, center, radius, color, 2)
+
     def create_export_section(self, layout):
         """Export and batch processing controls"""
         export_group = QGroupBox("Export & Batch")
@@ -1218,6 +1482,8 @@ class BorderDetectionSettingsWidget(QWidget):
 
                 # Clear previous annotations and reset state for new image
                 self.annotations = []
+                self.dense_paths = {}
+                self._dense_paths_dirty = False
                 self.selected_annotation = None
                 self._detecting = False
                 self.rotation_angle = 0.0
@@ -1392,6 +1658,7 @@ class BorderDetectionSettingsWidget(QWidget):
             self.logger.info(f"🚀 Starting detection (flag was {self._detecting})")
             self._detecting = True
             self.annotations = []
+            self.dense_paths = {}
             self._bump_annotation_version()
 
             self.logger.info(f"Running YOLO detection at {w}×{h} (model's preferred resolution)...")
@@ -1443,6 +1710,8 @@ class BorderDetectionSettingsWidget(QWidget):
             elif detection_mode == 'graphic_only':
                 self.annotations = [ann for ann in self.annotations if ann.class_id == 1]
 
+            # Seed the separate dense paths from the detected quad proposals.
+            self.initialize_dense_paths()
             # Mark annotation geometry as updated so the studio redraw cache invalidates
             self._bump_annotation_version()
 
@@ -1478,6 +1747,7 @@ class BorderDetectionSettingsWidget(QWidget):
 
         h, w = self.current_image.shape[:2]
         self.annotations = []
+        self.dense_paths = {}
 
         # Mock outside border
         margin = min(w, h) * 0.05
@@ -1497,6 +1767,7 @@ class BorderDetectionSettingsWidget(QWidget):
 
         if self.annotations:
             self.selected_annotation = self.annotations[0]
+            self.initialize_dense_paths()
             self._bump_annotation_version()
 
     # =============================================================================
@@ -1520,6 +1791,28 @@ class BorderDetectionSettingsWidget(QWidget):
         if image_x < 0 or image_y < 0:
             return False
         grab_dx, grab_dy = getattr(self, "_drag_grab_offset", (0.0, 0.0))
+        if getattr(self, "dragging_dense_vertex", None) is not None:
+            path = getattr(self, "dense_paths", {}).get(self.selected_annotation.class_id)
+            if path is None:
+                return False
+            try:
+                path.move_vertex(
+                    self.dragging_dense_vertex, (image_x - grab_dx, image_y - grab_dy)
+                )
+            except DualContourError:
+                return False
+            self._bump_annotation_version()
+            self._dense_paths_dirty = True
+            if not hasattr(self, '_drag_update_timer') or not self._drag_update_timer.isActive():
+                self._drag_update_timer = QTimer()
+                self._drag_update_timer.timeout.connect(self.update_display_after_drag)
+                self._drag_update_timer.setSingleShot(True)
+                self._drag_update_timer.start(6)
+            if hasattr(self, 'magnifier_center_x'):
+                self.magnifier_center_x, self.magnifier_center_y = image_x, image_y
+                if hasattr(self, 'update_magnifier_view'):
+                    self.update_magnifier_view()
+            return True
         if self.dragging_corner:
             if not self.selected_annotation.move_corner(
                     self.dragging_corner, image_x - grab_dx, image_y - grab_dy):
@@ -1584,9 +1877,10 @@ class BorderDetectionSettingsWidget(QWidget):
         Returns:
             True if release was handled
         """
-        was_dragging = (self.dragging_corner is not None or 
-                       self.dragging_side is not None or 
-                       self.dragging_border)
+        was_dragging = (self.dragging_corner is not None or
+                       self.dragging_side is not None or
+                       self.dragging_border or
+                       getattr(self, "dragging_dense_vertex", None) is not None)
         
         # Commit the last drag position and clear state regardless of
         # whether release occurred inside the image bounds.
@@ -1594,6 +1888,7 @@ class BorderDetectionSettingsWidget(QWidget):
         self.dragging_corner = None
         self.dragging_side = None
         self.dragging_border = False
+        self.dragging_dense_vertex = None
         self._drag_grab_offset = (0.0, 0.0)
         self._dragging = False
         self._drag_update_counter = 0
@@ -1610,6 +1905,13 @@ class BorderDetectionSettingsWidget(QWidget):
         if not target:
             return None
         ann, kind, name = target
+        if kind == "dense_vertex":
+            path = ann
+            if not any(path is item for item in self.dense_paths.values()):
+                return None
+            if not 0 <= name < len(path.vertices):
+                return None
+            return tuple(path.vertices[name])
         if not any(item is ann for item in self.annotations):
             return None
         if kind == "corner":
@@ -1633,7 +1935,19 @@ class BorderDetectionSettingsWidget(QWidget):
         """Handle canvas click events with proper coordinate conversion - FIXED: accepts coordinates from studio"""
         try:
             if self.current_image is None:
+                getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.warning(
+                    "CANVAS_CLICK_REJECTED reason=no_current_image x=%.2f y=%.2f",
+                    canvas_x, canvas_y,
+                )
                 return False
+
+            getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
+                "CANVAS_CLICK_RECEIVED x=%.2f y=%.2f mode=%s selected_class=%s "
+                "annotations=%d dense_path_classes=%s",
+                canvas_x, canvas_y, self.dense_edit_mode,
+                getattr(self.selected_annotation, "class_id", None),
+                len(self.annotations), sorted(self.dense_paths),
+            )
 
             # Studio will pass image coordinates directly (already transformed)
             # TODO Phase 6: Rename params to image_x, image_y when refactoring to handle_click
@@ -1645,6 +1959,80 @@ class BorderDetectionSettingsWidget(QWidget):
                 return False
 
             # Click at canvas({canvas_x}, {canvas_y}) -> image({img_x}, {img_y})
+
+            # Dense contour operations are opt-in and never mutate the source quad.
+            if getattr(self, "dense_edit_mode", "off") != "off" and self.selected_annotation:
+                path = self.dense_paths.get(self.selected_annotation.class_id)
+                if path is None:
+                    getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.error(
+                        "DENSE_CLICK_REJECTED reason=missing_path selected_class=%s available=%s",
+                        self.selected_annotation.class_id, sorted(self.dense_paths),
+                    )
+                    return False
+                point = (img_x, img_y)
+                if self.dense_edit_mode == "insert":
+                    segment, distance, projection = path.nearest_segment(point)
+                    getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
+                        "INSERT_NEAREST_SEGMENT segment=%s distance_px=%.3f "
+                        "projection=(%.3f,%.3f) vertex_count=%d",
+                        segment, distance, projection[0], projection[1], len(path.vertices),
+                    )
+                    if distance > 18.0:
+                        getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.warning(
+                            "INSERT_REJECTED reason=outside_hit_tolerance distance_px=%.3f tolerance_px=18.0",
+                            distance,
+                        )
+                        self.dense_contour_status.setText(
+                            "Click closer to the selected contour edge to insert a vertex."
+                        )
+                        return True
+                    try:
+                        # Use the exact nearest point on the contour segment,
+                        # not the slightly offset mouse position.
+                        path.insert_vertex(segment, projection, max_distance=1.0)
+                    except DualContourError as exc:
+                        self.dense_contour_status.setText(str(exc))
+                        return True
+                    self._bump_annotation_version()
+                    self._dense_paths_dirty = True
+                    getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
+                        "INSERT_SUCCEEDED segment=%s new_vertex_count=%d annotation_version=%d",
+                        segment, len(path.vertices), self.annotation_version,
+                    )
+                    self.dense_contour_status.setText(
+                        f"Inserted vertex; {len(path.vertices)} points. Save Dense Contours to create a sidecar."
+                    )
+                    self.update_visualization()
+                    return True
+                vertex, distance = path.nearest_vertex(point)
+                if distance > 24.0:
+                    self.dense_contour_status.setText("Click closer to a contour vertex.")
+                    return True
+                if self.dense_edit_mode == "remove":
+                    try:
+                        path.remove_vertex(vertex)
+                    except DualContourError as exc:
+                        self.dense_contour_status.setText(str(exc))
+                        return True
+                    self._bump_annotation_version()
+                    self._dense_paths_dirty = True
+                    self.dense_contour_status.setText(
+                        f"Removed intermediate vertex; {len(path.vertices)} points remain."
+                    )
+                    self.update_visualization()
+                    return True
+                if self.dense_edit_mode == "move":
+                    self.dragging_dense_vertex = vertex
+                    hx, hy = path.vertices[vertex]
+                    self._drag_grab_offset = (img_x - hx, img_y - hy)
+                    self._precision_target = (path, "dense_vertex", vertex)
+                    self.dragging_corner = None
+                    self.dragging_side = None
+                    self.dragging_border = False
+                    self.mouse_pressed = True
+                    self.last_mouse_x, self.last_mouse_y = img_x, img_y
+                    self._dragging = True
+                    return True
 
             # Check for handle interactions first
             if self.selected_annotation:
@@ -1695,13 +2083,20 @@ class BorderDetectionSettingsWidget(QWidget):
 
         except Exception as e:
             import traceback
+            getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.exception("CANVAS_CLICK_FAILED")
             self.logger.error(f"Canvas click error: {e}")
             self.logger.error(f"Traceback: {traceback.format_exc()}")
             return False
     
     def handle_click(self, image_x: float, image_y: float) -> bool:
         """Interface contract method - delegates to on_canvas_click for now"""
-        return self.on_canvas_click(image_x, image_y)
+        getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
+            "WIDGET_HANDLE_CLICK image=(%.2f,%.2f) mode=%s",
+            image_x, image_y, self.dense_edit_mode,
+        )
+        handled = self.on_canvas_click(image_x, image_y)
+        getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info("WIDGET_HANDLE_CLICK_RESULT handled=%s", handled)
+        return handled
 
     def on_confidence_changed(self, value):
         """Handle confidence threshold changes"""
@@ -1725,6 +2120,7 @@ class BorderDetectionSettingsWidget(QWidget):
         """Clear all annotations - pattern from border_calibration.py clear_session"""
         try:
             self.annotations = []
+            self.dense_paths = {}
             self.selected_annotation = None
             self._bump_annotation_version()
 
@@ -1732,6 +2128,7 @@ class BorderDetectionSettingsWidget(QWidget):
             self.dragging_corner = None
             self.dragging_side = None
             self.dragging_border = False
+            self.dragging_dense_vertex = None
             self.mouse_pressed = False
             self._drag_grab_offset = (0.0, 0.0)
             self._precision_target = None
@@ -1745,13 +2142,14 @@ class BorderDetectionSettingsWidget(QWidget):
         except Exception as e:
             self.logger.error(f"Error clearing annotations: {e}")
 
-    def auto_create_training_labels(self):
+    def auto_create_training_labels(self, *, save_dense: bool = True):
         """
         Export annotations in 3 formats to /src/shared/ for Space bar workflow
         Creates: outer_border_model/, graphic_border_model/, combined_dual_class/
         Each with rotated images and YOLO labels
         """
         try:
+            self._sync_dense_paths_from_quad_edits()
             self.logger.info(f"🚀 auto_create_training_labels() called - {len(self.annotations) if hasattr(self, 'annotations') else 0} annotations")
             
             if not self.annotations:
@@ -1770,6 +2168,12 @@ class BorderDetectionSettingsWidget(QWidget):
             studio = None
             if hasattr(self, 'studio') and self.studio:
                 studio = self.studio
+            if (studio is not None
+                    and abs(getattr(studio, "rotation_angle", 0.0)) > 0.001
+                    and hasattr(studio, "save_rotated_image")
+                    and not studio.save_rotated_image()):
+                self.logger.error("Cannot export annotations because the rotated source image was not saved")
+                return False
             
             # Get image path from studio
             image_path = None
@@ -1899,6 +2303,10 @@ class BorderDetectionSettingsWidget(QWidget):
                         os.replace(temp, output)
                     finally:
                         temp.unlink(missing_ok=True)
+                if save_dense and self._dense_paths_dirty:
+                    if not self._write_dense_contour_sidecar(notify=False):
+                        self.logger.error("Dense contour persistence failed; keeping the card open")
+                        return False
                 self.logger.info("Exported one shared image and %d YOLO label datasets to %s",
                                  exported_count, base_dir)
                 return True
@@ -2047,6 +2455,11 @@ class BorderDetectionSettingsWidget(QWidget):
 
     def run_detection(self, source="manual"):
         """Run real YOLO once; expose request origin and busy state."""
+        # Real widgets always install the dedicated file-only logger in __init__.
+        # The self.logger fallback keeps isolated method-level test harnesses usable.
+        diagnostics_logger = (getattr(self, "diagnostics_logger", None)
+                              or getattr(self, "logger", None)
+                              or logging.getLogger("TruScore.BorderDetectionDiagnostics"))
         if source not in ("manual", "auto"):
             source = "manual"
         if getattr(self, "external_label_mode", False):
@@ -2054,7 +2467,7 @@ class BorderDetectionSettingsWidget(QWidget):
                 self.status_label.setText("Existing-label mode: YOLO inference disabled")
             return False
         if getattr(self, "_detecting", False):
-            self.logger.info("Skipped overlapping %s detection: %s",
+            diagnostics_logger.info("Skipped overlapping %s detection: %s",
                              source, getattr(self, "current_image_path", None))
             return False
         self._detecting = True
@@ -2065,7 +2478,7 @@ class BorderDetectionSettingsWidget(QWidget):
             self.status_label.setText(f"Detecting... ({source})")
         if hasattr(self, "run_detection_btn"):
             self.run_detection_btn.setEnabled(False)
-        self.logger.info("YOLO %s detection starting: %s", source, request_path)
+        diagnostics_logger.info("YOLO %s detection starting: %s", source, request_path)
         try:
             if QApplication.instance() is not None:
                 QApplication.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
@@ -2075,31 +2488,31 @@ class BorderDetectionSettingsWidget(QWidget):
             # Method 1: Check if settings widget has model directly
             if hasattr(self, 'model') and self.model:
                 yolo_model = self.model
-                self.logger.debug("Using model from settings widget")
+                diagnostics_logger.debug("Using model from settings widget")
             # Method 2: Check main plugin
             elif hasattr(self, 'main_plugin') and self.main_plugin:
                 if hasattr(self.main_plugin, 'model') and self.main_plugin.model:
                     yolo_model = self.main_plugin.model
-                    self.logger.debug("Using model from main plugin")
+                    diagnostics_logger.debug("Using model from main plugin")
 
             if not yolo_model or not hasattr(yolo_model, 'predict'):
                 # The user may click Run Detection before the initialization
                 # timer has loaded the real checkpoint. Never use a dummy model.
                 if not self.load_model():
-                    self.logger.error("Cannot detect borders: no real YOLO model loaded")
+                    diagnostics_logger.error("Cannot detect borders: no real YOLO model loaded")
                     if hasattr(self, 'status_label'):
                         self.status_label.setText("Detection unavailable: model failed to load")
                     return False
                 yolo_model = self.model
             
             if self.current_image is None:
-                self.logger.warning("No current image for detection")
+                diagnostics_logger.warning("No current image for detection")
                 if hasattr(self, 'status_label'):
                     self.status_label.setText("Detection unavailable: no card loaded")
                 return False
 
             image_h, image_w = self.current_image.shape[:2]
-            self.logger.info(
+            diagnostics_logger.info(
                 "YOLO %s source image size %dx%d; model controls its own preprocessing",
                 source, image_w, image_h
             )
@@ -2110,10 +2523,11 @@ class BorderDetectionSettingsWidget(QWidget):
             # Run YOLO model inference using main plugin's model
             results = yolo_model(self.current_image, conf=confidence_value)
 
-            self.logger.info("YOLO inference returned %d result batches for %s",
+            diagnostics_logger.info("YOLO inference returned %d result batches for %s",
                              len(results), self.current_image_path)
             # Clear previous annotations
             self.annotations = []
+            self.dense_paths = {}
             self.selected_annotation = None
             self._bump_annotation_version()
 
@@ -2140,7 +2554,23 @@ class BorderDetectionSettingsWidget(QWidget):
                         )
                         self.annotations.append(annotation)
 
-                        print(f"Detection: {class_names.get(cls)} at ({x1:.0f},{y1:.0f})-({x2:.0f},{y2:.0f}) conf={conf:.3f}")
+                        diagnostics_logger.info(
+                            "YOLO_DETECTION class=%s bounds=(%.0f,%.0f)-(%.0f,%.0f) confidence=%.3f",
+                            cls, x1, y1, x2, y2, conf,
+                        )
+
+            # Dense paths are independent editable proposals derived from the
+            # detected quads. Keep the original BorderAnnotation objects intact.
+            if callable(getattr(self, "initialize_dense_paths", None)):
+                self.initialize_dense_paths()
+            else:
+                # Method-extraction tests use lightweight widget stubs; the
+                # production widget always has initialize_dense_paths().
+                self.dense_paths = {}
+            diagnostics_logger.info(
+                "YOLO_DENSE_PATHS_READY annotation_count=%d classes=%s",
+                len(self.annotations), sorted(self.dense_paths),
+            )
 
             outer_count = sum(ann.class_id == 0 for ann in self.annotations)
             graphic_count = sum(ann.class_id == 1 for ann in self.annotations)
@@ -2149,9 +2579,8 @@ class BorderDetectionSettingsWidget(QWidget):
                     f"Detection: {outer_count} outer / {graphic_count} graphic"
                     if self.annotations else "Detection: 0 boxes — check model/confidence"
                 )
-            self.logger.info("Two-class YOLO prediction count: outer=%d, graphic=%d; image=%s",
+            diagnostics_logger.info("Two-class YOLO prediction count: outer=%d, graphic=%d; image=%s",
                              outer_count, graphic_count, self.current_image_path)
-            print(f"✅ Detection found {len(self.annotations)} borders")
 
             # AUTO-SELECT OUTER BORDER (class 0) by default like original
             for annotation in self.annotations:
@@ -2170,29 +2599,130 @@ class BorderDetectionSettingsWidget(QWidget):
             self.detection_completed.emit(self.annotations)
 
             self._completed_detection_token = request_token
-            self.logger.info("YOLO %s detection returned %d boxes: %s",
+            diagnostics_logger.info("YOLO %s detection returned %d boxes: %s",
                              source, len(self.annotations), request_path)
             return True
 
         except Exception as e:
-            self.logger.error(f"YOLO detection failed: {e}", exc_info=True)
-            # The Studio is launched as a subprocess with stderr piped.
-            # The widget's differently named logger does not necessarily
-            # reach AnnotationStudio's log file. Persist the full traceback
-            # through the existing file-backed application logger as well.
-            logging.getLogger("AnnotationStudio").exception(
-                "Border YOLO detection failed for %s", self.current_image_path
+            diagnostics_logger.error(f"YOLO detection failed: {e}", exc_info=True)
+            diagnostics_logger.exception(
+                "YOLO_DETECTION_FAILED image=%s", self.current_image_path
             )
             if hasattr(self, 'status_label'):
                 self.status_label.setText(f"Detection error: {type(e).__name__} (see log)")
-            print(f"❌ Detection failed: {e}")
             return False
         finally:
             self._detecting = False
             if hasattr(self, "run_detection_btn"):
                 self.run_detection_btn.setEnabled(True)
-            self.logger.info("YOLO %s request duration %.3fs: %s",
+            diagnostics_logger.info("YOLO %s request duration %.3fs: %s",
                              source, time.monotonic() - started_at, request_path)
+
+    def save_dense_contours(self):
+        """Save current quad exports and dense contours without advancing the card."""
+        self._sync_dense_paths_from_quad_edits()
+        if not self.auto_create_training_labels(save_dense=False):
+            return False
+        return self._write_dense_contour_sidecar(notify=True)
+
+    def _write_dense_contour_sidecar(self, *, notify: bool = True):
+        """Write a new immutable dual_contour_v1 sidecar beside shared annotations."""
+        import hashlib
+        import json
+        import os
+        import tempfile
+        from pathlib import Path
+        from PIL import Image
+
+        try:
+            if set(self.dense_paths) != {0, 1}:
+                raise ValueError("Both physical-card and graphic-border contours are required")
+            if self.main_plugin is None:
+                raise ValueError("Annotation Studio plugin is not connected")
+            candidate = self.main_plugin.get_review_candidate()
+            exported = Path(candidate["image_path"])
+            proposal_path = Path(candidate["annotation_path"])
+            proposal = json.loads(proposal_path.read_text(encoding="utf-8"))
+            image_bytes = exported.read_bytes()
+            image_sha = hashlib.sha256(image_bytes).hexdigest()
+            with Image.open(exported) as opened:
+                width, height = opened.size
+                opened.verify()
+
+            identity = parse_physical_card_filename(exported.name)
+            selected_face = self.dense_face_combo.currentData() or "unknown"
+            if identity is not None and selected_face != identity["face"]:
+                raise ValueError(
+                    f"Filename {exported.name!r} identifies the {identity['face']} "
+                    f"side, but Card face is set to {selected_face!r}. "
+                    "Correct the Card face selection before saving."
+                )
+
+            record = {
+                "schema": "dual_contour_v1",
+                "image_file": exported.name,
+                "image_width": width,
+                "image_height": height,
+                "image_sha256": image_sha,
+                "source_image_sha256": proposal.get("source_image_sha256"),
+                "coordinate_frame": "exported_rotated_image_pixels",
+                "rotation_degrees": float(proposal.get("rotation_degrees", self.rotation_angle)),
+                "face": identity["face"] if identity is not None else selected_face,
+                "physical_card_id": (
+                    identity["physical_card_id"] if identity is not None else None
+                ),
+                "contours": [
+                    self.dense_paths[class_id].to_component_record()
+                    for class_id in (0, 1)
+                ],
+                "segmentation_ground_truth": False,
+                "training_ready": False,
+            }
+            validate_dual_contour_record(record, exported)
+            payload = json.dumps(record, indent=2, sort_keys=True) + "\n"
+            payload_bytes = payload.encode("utf-8")
+            revision = hashlib.sha256(payload_bytes).hexdigest()[:16]
+            output_dir = Path(__file__).resolve().parents[3] / "shared" / "annotations" / "dual_contour_ground_truth"
+            output_dir.mkdir(parents=True, exist_ok=True)
+            output_path = output_dir / f"{exported.stem}.{revision}.json"
+            temporary_path = None
+            try:
+                with tempfile.NamedTemporaryFile(
+                    mode="w", encoding="utf-8", dir=output_dir,
+                    prefix=".dense-contour-", suffix=".tmp", delete=False,
+                ) as handle:
+                    temporary_path = Path(handle.name)
+                    handle.write(payload)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                # Atomic create-if-absent: never replace an earlier revision.
+                os.link(temporary_path, output_path)
+            except FileExistsError:
+                self._dense_paths_dirty = False
+                self.dense_contour_status.setText(
+                    f"This exact immutable contour revision already exists: {output_path.name}"
+                )
+                return True
+            finally:
+                if temporary_path is not None:
+                    temporary_path.unlink(missing_ok=True)
+
+            self._dense_paths_dirty = False
+            self.dense_contour_status.setText(
+                f"Saved unreviewed dual_contour_v1 source: {output_path.name}. "
+                "No mask or training-ready label was created."
+            )
+            if notify:
+                QMessageBox.information(
+                    self, "Dense Contours Saved",
+                    "A new immutable dual_contour_v1 sidecar was saved.\n"
+                    "It remains unreviewed and is not segmentation ground truth."
+                )
+            return True
+        except Exception as exc:
+            self.logger.error("Dense contour save failed: %s", exc, exc_info=True)
+            QMessageBox.warning(self, "Dense Contour Save Failed", str(exc))
+            return False
 
     def batch_process_dataset(self):
         """Batch process multiple images"""
@@ -2252,8 +2782,10 @@ class BorderDetectionPlugin(BaseAnnotationPlugin):
         super().__init__()
 
         # Setup logging - use same naming convention as studio
-        self.logger = logging.getLogger("ModularAnnotationStudio.BorderDetectionPlugin")
-        self.logger.setLevel(logging.DEBUG)
+        self.diagnostics_logger = _border_diagnostics_logger()
+        # Every Border Detection message goes to the dedicated file-only logger.
+        self.logger = self.diagnostics_logger
+        getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info("PLUGIN_INITIALIZED plugin_id=%s", hex(id(self)))
 
         # Core state
         self.current_image = None
@@ -2290,8 +2822,15 @@ class BorderDetectionPlugin(BaseAnnotationPlugin):
     
     def handle_click(self, image_x: float, image_y: float) -> bool:
         """Delegate to settings widget - Interface contract method"""
+        getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info(
+            "PLUGIN_HANDLE_CLICK image=(%.2f,%.2f) widget_present=%s",
+            image_x, image_y, self.settings_widget is not None,
+        )
         if self.settings_widget:
-            return self.settings_widget.handle_click(image_x, image_y)
+            handled = self.settings_widget.handle_click(image_x, image_y)
+            getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.info("PLUGIN_HANDLE_CLICK_RESULT handled=%s", handled)
+            return handled
+        getattr(self, "diagnostics_logger", None) and self.diagnostics_logger.error("PLUGIN_HANDLE_CLICK_FAILED reason=no_settings_widget")
         return False
     
     def handle_drag(self, image_x: float, image_y: float) -> bool:
@@ -2344,6 +2883,98 @@ class BorderDetectionPlugin(BaseAnnotationPlugin):
             return self.settings_widget.has_annotations()
         return False
     
+    def _restore_saved_card_annotations(self, image_path: str, image_data: np.ndarray) -> bool:
+        """Restore this card's saved quad and dense contours before considering YOLO."""
+        source = Path(image_path)
+        root = Path(__file__).resolve().parents[3] / "shared" / "annotations"
+        proposal_path = root / "dual_contour_proposals" / f"{source.stem}.json"
+        if not proposal_path.is_file():
+            return False
+
+        import hashlib
+        proposal = json.loads(proposal_path.read_text(encoding="utf-8"))
+        source_sha = hashlib.sha256(source.read_bytes()).hexdigest()
+        expected_source_sha = proposal.get("source_image_sha256") or proposal.get("image_sha256")
+        if source_sha != expected_source_sha:
+            raise ValueError("Saved proposal belongs to a different source image; automatic YOLO replacement was paused")
+
+        from shared.dataset_tools.annotation_export_paths import resolve_exported_image_path
+        exported = resolve_exported_image_path(root, source.name)
+        combined_label = root / "combined_dual_class" / "labels" / f"{source.stem}.txt"
+        if not exported.is_file() or not combined_label.is_file():
+            raise ValueError("Saved proposal exists, but its matching exported image or combined labels are missing")
+
+        self.load_existing_labels(
+            exported, image_data, combined_label,
+            proposal_path=proposal_path, external_label_mode=False,
+        )
+        widget = self.settings_widget
+        widget.current_image_path = str(source)
+        widget.external_label_mode = False
+        if hasattr(widget, "run_detection_btn"):
+            widget.run_detection_btn.setEnabled(True)
+
+        # Dense contours are immutable revisions. Select the newest revision
+        # matching both the exact source scan and exact exported JPEG.
+        sidecar_dir = root / "dual_contour_ground_truth"
+        candidates = sorted(
+            sidecar_dir.glob(f"{source.stem}.*.json") if sidecar_dir.is_dir() else (),
+            key=lambda item: item.stat().st_mtime_ns,
+            reverse=True,
+        )
+        expected_image_sha = proposal.get("image_sha256")
+        restored_sidecar = None
+        for candidate in candidates:
+            try:
+                raw = json.loads(candidate.read_text(encoding="utf-8"))
+                if (raw.get("source_image_sha256") != expected_source_sha
+                        or raw.get("image_sha256") != expected_image_sha):
+                    continue
+                from shared.dataset_tools.dual_contour_ground_truth import load_dual_contour_record
+                load_dual_contour_record(candidate, exported)
+                paths = {}
+                height, width = image_data.shape[:2]
+                for contour in raw["contours"]:
+                    class_id = contour["class_id"]
+                    paths[class_id] = EditableContourPath(
+                        width=width,
+                        height=height,
+                        vertices=[tuple(point) for point in contour["vertices"]],
+                        corners=contour["corners"],
+                        name=contour["name"],
+                        class_id=class_id,
+                        initialization_source=contour["initialization_source"],
+                        human_reviewed=contour["human_reviewed"],
+                    )
+                if set(paths) != {0, 1}:
+                    raise ValueError("Saved dense contour sidecar does not contain both border classes")
+                widget.dense_paths = paths
+                widget._dense_path_source_quads = {
+                    ann.class_id: tuple(
+                        tuple(float(value) for value in point)
+                        for point in ann.vertices
+                    )
+                    for ann in widget.annotations
+                }
+                widget._dense_paths_dirty = False
+                widget._bump_annotation_version()
+                widget.update_visualization(force_redraw=True)
+                restored_sidecar = candidate
+                break
+            except Exception as exc:
+                self.logger.warning("Skipped unusable dense contour revision %s: %s", candidate, exc)
+
+        self.logger.info(
+            "Restored saved annotation card %s; dense_sidecar=%s",
+            source.name, restored_sidecar.name if restored_sidecar else "none",
+        )
+        if hasattr(widget, "status_label"):
+            widget.status_label.setText(
+                "Saved borders and dense contours restored"
+                if restored_sidecar else "Saved borders restored; no dense contour revision yet"
+            )
+        return True
+
     def on_image_changed(self, image_path: str, image_data: np.ndarray):
         """Queue inference only for fresh-detection batches, not imported labels."""
         self.logger.info(f"on_image_changed called with image: {image_path}")
@@ -2362,6 +2993,16 @@ class BorderDetectionPlugin(BaseAnnotationPlugin):
             if hasattr(widget, "run_detection_btn"):
                 widget.run_detection_btn.setEnabled(False)
             return
+        restore_saved_card = getattr(self, "_restore_saved_card_annotations", None)
+        if callable(restore_saved_card):
+            try:
+                if restore_saved_card(image_path, image_data):
+                    return
+            except Exception as exc:
+                self.logger.error("Saved annotations could not be restored for %s: %s", image_path, exc)
+                if hasattr(widget, "status_label"):
+                    widget.status_label.setText("Saved annotation restore failed; automatic YOLO replacement paused")
+                return
         widget.external_label_mode = False
         if hasattr(widget, "run_detection_btn"):
             widget.run_detection_btn.setEnabled(True)
@@ -2439,13 +3080,67 @@ class BorderDetectionPlugin(BaseAnnotationPlugin):
                 raise ValueError(
                     "Unsaved border changes: export the current card before review"
                 )
+        # When the operator explicitly enters a dense edit mode, review the
+        # immutable dense sidecar currently displayed—not the underlying quad
+        # proposal. Off mode retains the established quad-review behavior.
+        if getattr(widget, "dense_edit_mode", "off") != "off":
+            if getattr(widget, "_dense_paths_dirty", False):
+                raise ValueError(
+                    "Unsaved dense contour edits: save the current dense sidecar before review"
+                )
+            from shared.dataset_tools.dual_contour_ground_truth import (
+                load_dual_contour_record, DualContourError,
+            )
+            sidecar_dir = base / "dual_contour_ground_truth"
+            matching = []
+            sidecars = sorted(sidecar_dir.glob("*.json")) if sidecar_dir.is_dir() else ()
+            for sidecar in sidecars:
+                try:
+                    dense = load_dual_contour_record(sidecar, exported)
+                except (DualContourError, OSError, ValueError):
+                    continue
+                if not dense["geometry_complete"]:
+                    continue
+                if set(getattr(widget, "dense_paths", {})) != {0, 1}:
+                    continue
+                geometry_matches = True
+                for class_id, contour in enumerate(dense["contours"]):
+                    live_path = widget.dense_paths[class_id]
+                    live_vertices = getattr(live_path, "vertices", ())
+                    saved_vertices = contour["vertices"]
+                    if len(live_vertices) != len(saved_vertices) or any(
+                        abs(float(live[axis]) - float(saved[axis])) > 1e-5
+                        for live, saved in zip(live_vertices, saved_vertices)
+                        for axis in (0, 1)
+                    ):
+                        geometry_matches = False
+                        break
+                if geometry_matches:
+                    matching.append(sidecar)
+
+            if len(matching) != 1:
+                if len(matching) > 1:
+                    raise ValueError(
+                        "Multiple dense sidecar revisions match the visible geometry; "
+                        "resolve the revision before review"
+                    )
+                raise ValueError(
+                    "No saved dense sidecar matches the visible contours and current image. "
+                    "Save Dense Contours before reviewing."
+                )
+            return {
+                "kind": "dual_contour_v1",
+                "annotation_path": matching[0],
+                "image_path": exported,
+            }
+
         return {
             "kind": "dual_contour_proposal_v1",
             "annotation_path": proposal,
             "image_path": exported,
         }
 
-    def load_existing_labels(self, image_path, image_data, label_path, proposal_path=None):
+    def load_existing_labels(self, image_path, image_data, label_path, proposal_path=None, *, external_label_mode: bool = True):
         """Populate two REAL editable quads from existing YOLO labels, without AI."""
         from modules.annotation_studio.existing_label_sessions import parse_combined_yolo
         import hashlib
@@ -2481,21 +3176,26 @@ class BorderDetectionPlugin(BaseAnnotationPlugin):
 
         widget._auto_request_token = getattr(widget, "_auto_request_token", 0) + 1
         widget._completed_detection_token = widget._auto_request_token
-        widget.external_label_mode = True
+        widget.external_label_mode = external_label_mode
         self.current_image = image_data
         widget.current_image = image_data
         widget.current_image_path = str(image_path)
         widget.annotations = selected
+        if hasattr(widget, "initialize_dense_paths"):
+            widget.initialize_dense_paths()
         widget._precision_target = None
         widget.selected_annotation = selected[0]  # Always outer first.
         widget.dragging_corner = None
         widget.dragging_side = None
         widget.dragging_border = False
+        widget.dragging_dense_vertex = None
         if hasattr(widget, "run_detection_btn"):
-            widget.run_detection_btn.setEnabled(False)
+            widget.run_detection_btn.setEnabled(not external_label_mode)
         if hasattr(widget, "status_label"):
             widget.status_label.setText(
                 "Existing labels loaded: outer + graphic (YOLO disabled)"
+                if external_label_mode else
+                "Saved border annotations restored"
             )
         widget._bump_annotation_version()
         widget.update_visualization()
@@ -3056,7 +3756,7 @@ def create_border_annotation_from_detection(detection_result, class_names: List[
             metadata={}
         )
     except Exception as e:
-        print(f"Error creating border annotation: {e}")
+        _border_diagnostics_logger().exception("BORDER_ANNOTATION_CREATION_FAILED")
         return None
 
 def validate_border_annotation(annotation: BorderAnnotation, image_width: int, image_height: int) -> bool:
@@ -3093,7 +3793,7 @@ def export_annotations_to_yolo(annotations: List[BorderAnnotation], image_width:
                 f.write(yolo_line + '\n')
         return True
     except Exception as e:
-        print(f"Error exporting to YOLO: {e}")
+        _border_diagnostics_logger().exception("YOLO_ANNOTATION_EXPORT_FAILED")
         return False
 
 def load_annotations_from_yolo(yolo_path: str, image_width: int, image_height: int,
@@ -3108,7 +3808,7 @@ def load_annotations_from_yolo(yolo_path: str, image_width: int, image_height: i
                     ann = BorderAnnotation.from_yolo(line, image_width, image_height, class_names)
                     annotations.append(ann)
     except Exception as e:
-        print(f"Error loading YOLO annotations: {e}")
+        _border_diagnostics_logger().exception("YOLO_ANNOTATION_LOAD_FAILED")
 
     return annotations
 

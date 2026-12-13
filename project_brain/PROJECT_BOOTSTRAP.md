@@ -102,6 +102,9 @@ do not treat the October 15 Phoenix queue continuation, or the
 oldest HANDOFF "NEW SESSION START HERE" marker, as the current task
 when newer evidence is recorded in SESSION_START.md.
 
+## Worktree safety gate
+Verify active operator worktree path, HEAD, ancestry and tracked/untracked status separately from remote PR. Read SESSION_START.md first. Preserve generated data and checkpoints; obtain operator approval before workstation synchronization. Never use destructive cleanup or forced branch changes as session recovery.
+
 ## Required Session Startup
 
 Before substantial development work:
@@ -162,3 +165,15 @@ has also been reached from `run_truscore.py`.
 
 This rule exists to catch integration defects in startup, navigation, environment,
 subprocess launching, and inter-module wiring that isolated tests can miss.
+
+
+## Active PR branch and recovery-specific startup note
+
+The default branch remains `main`, but feature work may be performed on an
+explicit stacked pull-request branch. Before reading or changing code, fetch
+the active PR head and perform all source/memory updates on that same branch;
+do not assume the default branch contains the latest implementation.
+For current PR #6 continuity, follow SESSION_START.md and the current
+[ADR 0027](decisions/0027-phoenix-interrupted-run-recovery.md). The
+checkpoint-recovery requirement is tracked as PHX-REC-01 in
+PROJECT_REQUIREMENTS.md. Never treat a fresh-run clone as resume.

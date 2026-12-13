@@ -80,6 +80,8 @@ def test_three_spacebar_targets_have_correct_image_and_yolo_class_ids(tmp_path):
         current_image=_Image("unrotated-pixels"),
         studio=studio,
         logger=_Logger(),
+        _sync_dense_paths_from_quad_edits=lambda: None,
+        _dense_paths_dirty=False,
     )
     assert export(instance) is True
 

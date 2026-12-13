@@ -1,120 +1,33 @@
 # NEW SESSION START HERE — TruScore active project state
+Reviewed 2026-12-12. Repository trulydifficult/TruScoreGradingSystem.
+Active [PR #6](https://github.com/trulydifficult/TruScoreGradingSystem/pull/6), draft/open.
+This is the sole live continuation snapshot; [prior snapshot](history/SESSION_START_2026-12-12_PRE_CONTINUITY.md) is historical.
+## 2026-12-12 — Active worktree and native acceptance checkpoint
+- Active runtime: /home/dewster/Vanguard-pr6, intentional detached HEAD ec3ce2cb6b85bfcee53eacc28dfc85fc2f19cfdd. Original Vanguard is not the runtime target.
+- Remote PR #6 feature/annotation-dense-contour-canvas at audit: 57e1507762785aec9c9a66f659640178e8b8e1c5, 99 commits ahead, zero behind (GitHub compare). refactor/phoenix-foundation is historical. Refresh actual refs/CI each session.
+- Operator native run test5_Recovered__20261212_171358_535426 at ec3ce2c completed five FP16 epochs. Screenshot metrics: mean Dice 92.96%, IoU 86.93%; outer/graphic Dice 95.32%/90.60%, IoU 91.06%/82.81%; best validation Dice 92.14% epoch 4. Overview and hardware telemetry work; live Analytics empty at epoch 3, completed Results history populated.
+- CLI: TensorBoard Protobuf gencode 6.33.6/runtime 6.33.2 monitoring initialization failure; training completed. Link to empty Analytics unproven. Available RAM reported 0.71 GB. No dependency changes authorized by this documentation update.
+- Protected untracked paths: src/modules/dataset_studio/exports/dual-contour/, src/shared/annotations/annotation_reviews/, src/shared/annotations/dual_contour_ground_truth/, src/shared/annotations/dual_contour_mask_previews/. Also preserve all datasets, scans, logs and checkpoints.
+- Before workstation update verify path, HEAD, ancestry, tracked/untracked status, backups and collision risk; obtain operator approval. Never clean/reset/delete/rename/overwrite operator data or automatically stage generated artifacts. No forced branch updates.
+- Operator-set priority (2026-12-12): repair and native-verify live Analytics and Protobuf/TensorBoard monitoring first, then investigate the 0.71 GB system-memory report; only afterward review/adopt newer Phoenix interruption/recovery work incrementally. No automatic bulk worktree synchronization. Delivery milestone remains first meaningful 524-front-card training.
 
-**Snapshot: 2026-12-10.** Always fetch the latest remote HEAD and CI before work; historical SHAs below identify evidence, not permanent HEAD. PR #1 targets `main` and is not merged. This is the sole current session snapshot; older details live in [history/SESSION_START_ARCHIVE_THROUGH_2026-10-19.md](history/SESSION_START_ARCHIVE_THROUGH_2026-10-19.md) and [HANDOFF.md](HANDOFF.md). Follow this page over older next-step notes.
-
-## 2026-12-10 — Annotation Studio shared-image export
-
-Active branch: `feature/annotation-shared-image-export`, based on `refactor/phoenix-foundation` at `5541cf7bd47e6af8dee11dfcd455be70caf31cae`. See [ADR 0019](decisions/0019-annotation-shared-image-export.md).
-
-Implemented:
-- Space-bar exporter writes one rotated JPEG to `src/shared/annotations/images/`.
-- Three model-specific YOLO label outputs remain in `outer_border_model/labels/`, `graphic_border_model/labels/`, and `combined_dual_class/labels/`; class IDs and normalized geometry are unchanged.
-- `dual_contour_proposals/` JSON records hash the shared JPEG bytes.
-- Shared-image resolver prefers canonical `images/`; legacy image copies are accepted only when byte-identical.
-- Restore, review-candidate lookup and read-only quad audit use the resolver. Legacy layouts and committed fixtures remain supported.
-- No migration, deletion, rename, or checkpoint rewrite occurs.
-
-This is a data-layout improvement only: it does not create dense segmentation ground truth or a trainer-ready dataset. The operator reported five new GUI exports; local focused tests passed (30), and the auditor accepted those five pairs. Historical proposal failures were not individually inspected. Operator GUI acceptance of the full workflow remains separate from CI.
-
-The PR's first CI attempt exposed two workflow defects now being repaired: Annotation Integrity omitted the shared resolver from sparse checkout; Project Memory Integrity enforces a 185-line active snapshot limit.
-
-## Product mission and non-negotiable requirements
-
-TruScore is a high-precision sports-card grading/model factory, not a bounding-box detector. See [PROJECT_MISSION.md](PROJECT_MISSION.md) and [PROJECT_REQUIREMENTS.md](PROJECT_REQUIREMENTS.md). Annotation Studio → Dataset Studio → Phoenix must produce truthful, task-compatible supervision and objective held-out acceptance metrics. Preserve working architecture and user data; prioritize tangible incremental progress and safeguards against irreversible loss.
-
-**Required border output:** two independent native-resolution contours—physical card edge and printed graphic border—with ordered geometry. The 24 centering stations are 5 top, 5 bottom, 7 left, 7 right. Centering/skew must derive from measured contours, not boxes. YOLO AABBs are coarse detection only. Never fabricate masks from boxes or count proposal JSON as segmentation ground truth. High-resolution dual-contour segmentation is the required model direction; do not substitute a bbox baseline.
-
-## Accepted evidence and existing behavior
-
-The earlier data commit `20b5df6` includes card094 (1571×2174, 0°) with two finite convex independent quads and matching YOLO enclosing boxes; this is numeric serialization evidence, not pixel-level ground-truth accuracy. Its proposal image hash was not independently rechecked in the fixed four-card regression test.
-
-- Operator GUI previously accepted independent 4-vertex quad editing with accurate magnifier overlays at 2×/4×; preserve the post-release free cursor behavior and other accepted annotation UX.
-- Label-first existing-YOLO import was used for batches; class 0 is physical outer, Tab switches to class 1 printed graphic, Space saves/advances. Imported batches disable detector inference; fresh Load Cards retains inference.
-- Approximately 550 earlier manually corrected YOLO boxes were operator-reported as coarse seeds; current paths and integrity are unaudited.
-- Existing random trial exports are not the canonical full corpus. Operator plans an eventual bulk naming convention of eight decimal digits plus face A/B; exact syntax, uniqueness, linkage and safe migration remain undecided (see [ADR 0017](decisions/0017-card-identity-and-safe-corpus-reset.md)). Never rename/delete scans, labels, checkpoints or fixtures without explicit scope and backup.
-- Cards 065–067 are committed real export regression fixtures used by `tests/annotation/test_real_three_quad_exports.py`. Do not bulk-delete `src/shared/annotations/`; it is not blanket-ignored.
-- Dataset Studio GUI was accepted (2026-10-20) for both 2-class border research pipelines: six image/quad pairs imported and both saved outlines displayed. This was import/preview acceptance, not mask or pixel-ground-truth acceptance.
-- Annotation review implementation (2026-10-21) creates immutable SHA-bound `annotation_review_v1` receipts and rejects unsaved geometry. It was CI-tested (120 pass at commit `def63a5`); operator GUI acceptance was pending at that time.
-
-## Explicitly not implemented or verified
-
-- Current `dual_contour_proposal_v1` records remain proposals: `human_reviewed=false` and `segmentation_ground_truth=false`, even when `human_corrected=true`. Four vertices may be insufficient for irregular/curved boundaries. No approved `dual_contour_v1` dense contour contract or production instance-mask exporter exists yet.
-- Dataset Studio currently imports/previews proposals but its existing conversion route is bbox/COCO detection (`bbox_only=True`), not true segmentation masks. Its two contour pipeline choices currently refuse conversion rather than falsely claiming support.
-- The intended Dataset Studio → Phoenix high-resolution segmentation route, real RX 7900 XTX ROCm training, held-out boundary/station measurements and approved model acceptance are open.
-- `src/shared/truscore_system/twentyfour_centering.py` needs independent audit: reported 48-perimeter sampling may select short side segments for 5/5/7/7 stations; ray failure may return zero/false 50:50. Inspect current code and historical/Checkplz implementations before changes; invalid geometry must fail explicitly.
-
-## Source ownership map
-
-- Annotation Studio UI, Qt layout, transforms and magnifier: `src/modules/annotation_studio/modular_annotation_studio.py`, `magnifier_geometry.py`.
-- Border editor/export/proposals: `src/modules/annotation_studio/plugins/border_detection_plugin.py`.
-- Batch pairing/resume: `src/modules/annotation_studio/existing_label_sessions.py` (local state at `$XDG_STATE_HOME/TruScore/annotation_batch_v1.json`, fallback `~/.local/state/TruScore/annotation_batch_v1.json`; unsaved drags are not checkpointed).
-- Shared geometry/proposals/review: `src/shared/dataset_tools/{border_quad,dual_quad_dataset,annotation_review,annotation_export_paths}.py`.
-- Dataset Studio: `src/modules/dataset_studio/dataset_studio.py`, `components/{professional_dataset_selector,pipeline_compatibility_engine}.py`.
-- Phoenix handoff/trainer: `src/shared/dataset_tools/{phoenix_contract,phoenix_handoff}.py`, `src/modules/phoenix_trainer/trainer_registry.py`.
-- 24-station geometry: `src/shared/truscore_system/twentyfour_centering.py`.
-
-## NEXT tasks, in order
-
-1. Dataset Studio Verification is now **operator-GUI accepted**: 25/25 labels recognized with original image basenames; source contours display in grid and detail preview; final screenshot accepted compact cells, thumbnail fit, cyan/magenta line weight and side-by-side preview. Visual source/test head `0ef6f9860e7401ad2f28a40250f907aa75c6679a` passed Dataset Integrity 48686525879, Phoenix Dataset Handoff 48686525888 and Project Memory Integrity 48686525870. See ADR 0020.
-2. Gate 1 of the dense contour contract is implemented on `feature/dual-contour-ground-truth-contract`: read-only `dual_contour_v1` schema validator and deterministic tests for native-pixel provenance, ordered dense paths, semantic corners/side arcs, partial/unavailable/ambiguous states, self-intersection, nesting and non-self-certified training state. See ADR 0021. PR #4 is open draft; head `391c0dad3a3eda51f7c5e1deabd7f93cdf896f97` passed Dataset Integrity 48688001419 (70 tests) and Project Memory Integrity 48688001625.
-3. Gate 2a is implemented on `feature/annotation-dense-contour-editor`: Qt-independent `EditableContourPath` supports safe insertion, movement and removal of intermediate vertices while preserving semantic corners and side arcs; invalid edits roll back and any successful edit clears human review. See ADR 0022. PR #5 is open draft; latest head `e299ac589a82755cc78706965f1a0c11bc7ea0c8` passed Dataset Integrity 48688776939 (78 tests) and Project Memory Integrity 48688776999.
-4. Gate 2b: wire these operations into the existing Annotation Studio canvas with explicit dense-contour edit mode and overlays; preserve quad editing, magnifier, YOLO exports and immutable `dual_contour_proposal_v1` records. Save dense contours as separate `dual_contour_v1` sidecars.
-5. Extend SHA-bound review receipts for complete dense contours, then build Dataset Studio adapters for two true independent masks/COCO instances. No box-to-mask approximation.
-6. Only after verified mask conversion, add explicit Phoenix model contracts/training and held-out boundary/station benchmarks. Audit/fix 24-station geometry after source and historical review.
-
-Operator may continue annotating during development. Future splits must group physical-card identity to prevent front/back leakage. Report eligible/excluded/train/validation/test counts by physical card; never assume a fixed 550-card dataset.
-
-## Required startup references
-
-Read [PROJECT_MEMORY_INDEX.md](PROJECT_MEMORY_INDEX.md), [PROJECT_BOOTSTRAP.md](PROJECT_BOOTSTRAP.md), [PROJECT_MISSION.md](PROJECT_MISSION.md), [PROJECT_REQUIREMENTS.md](PROJECT_REQUIREMENTS.md), [CURRENT_STATE.md](CURRENT_STATE.md), [REFACTOR_STATUS.md](REFACTOR_STATUS.md), relevant ADRs 0012–0022, and [DATASET_TO_PHOENIX_HANDOFF_AUDIT.md](DATASET_TO_PHOENIX_HANDOFF_AUDIT.md). Use [HANDOFF.md](HANDOFF.md) and [CODE_ARCHAEOLOGY.md](CODE_ARCHAEOLOGY.md) for history. Inspect current source/tests and historical/Checkplz implementations before substantial replacements. A passing CI task does not verify an entire module.
-
-
-## 2026-12-10 — Dataset Studio Verification workspace (feature branch)
-
-Branch: `feature/dataset-studio-verification-views`, based on repaired
-PR #2 head `af9c3e2ea4694e3dbf3c64d74271cf2264b6803d`. See
-[ADR 0020](decisions/0020-dataset-studio-verification-workspace.md).
-
-The existing Verification tab now has one global thumbnail selector
-(Original Annotations / Mask 1 physical / Mask 2 graphic); original mode
-renders the two saved source quads. Mask grid choices are disabled until
-real approved masks exist. The widened detail preview is side-by-side:
-source annotations and a generated-mask pane with an independent Mask 1/2
-selector. The latter truthfully says NOT GENERATED; no synthetic masks,
-bbox conversion, trainer or Phoenix changes were introduced. Source
-regression test added. Native Qt GUI acceptance has now been confirmed by the operator; see ADR 0020. Masks remain NOT GENERATED.
-
-
-### Latest operator visual feedback — 2026-12-10
-
-Latest screenshot: remove gaps between verification cards, use the available
-cell width rather than leaving extra internal padding, and reduce contour
-weight further. Latest patch sets Verification FlowLayout spacing to zero,
-fills the 57px usable width of each 65px cell, restores image height to 81px,
-and reduces cyan/magenta strokes to 1.0px grid / 1.25px preview with a subtle
-dark under-stroke. Native Qt visual acceptance confirmed by operator. See ADR 0020.
-
-
-## 2026-12-10 — Dense dual-contour source contract (Gate 1)
-
-Branch: `feature/dual-contour-ground-truth-contract`, based on the
-operator-accepted Verification branch head
-`0ef6f9860e7401ad2f28a40250f907aa75c6679a`. See ADR 0021.
-
-Archaeology compared the active four-vertex BorderAnnotation editor with
-legacy rectangle/bbox implementations; no reusable dense contour editor
-was found. Added read-only `dual_contour_v1` validation in
-`src/shared/dataset_tools/dual_contour_ground_truth.py` and deterministic
-synthetic tests. This is structural validation only: no writer/UI, review
-receipt integration, masks, conversion or Phoenix training. Existing
-proposals and data remain untouched. Head `391c0dad3a3eda51f7c5e1deabd7f93cdf896f97` passed Dataset Integrity 48688001419 (70 tests) and Project Memory Integrity 48688001625.
-
-
-## 2026-12-10 — Dense contour editing model (Gate 2a)
-
-Branch: `feature/annotation-dense-contour-editor`, stacked on PR #4.
-Added Qt-independent `EditableContourPath` operations for safe intermediate
-vertex insertion, movement and removal; semantic corners and side-arc
-ranges are retained, invalid edits roll back, and any successful edit
-invalidates the human-reviewed flag. See ADR 0022. This does not yet wire
-Qt canvas controls or write sidecars. PR #5 is open draft; head `6e3d5192907a83ff93de79f8ea3dfa163b1be70f` passed Dataset Integrity 48688655794 (78 tests) and Project Memory Integrity 48688655817.
+## Current implementation and evidence
+Latest documented fully verified source checkpoint dc963cca25f36df194be74d9ecfdb893eabd7290: five CI families green (Annotation 721, Dataset 566, Handoff 438, Phoenix 806, Memory 600). Refresh CI; documentation commits do not establish native acceptance.
+Queue owns configuration, approval, scheduling and lifecycle; isolated trainer owns execution. Preserve immutable runs, sparse CLI, dedicated logs and atomic IPC.
+native RX 7900 XTX / ROCm acceptance of recovery remains pending. Native ROCm interruption/restart/resume remains a separate operator gate. Source implements Resume Interrupted Run distinct from fresh clone; immutable UUID staging, parent manifest/config/dataset/checkpoint digest validation, locked settings, child lineage, best checkpoint carry-forward. checkpoint schema version 2 restores optimizer, scheduler, scaler, RNG, history, early stopping and DataLoader generator. Legacy schemas explicitly rejected.
+Owners: phoenix_training_queue_standalone.py, phoenix_trainer_dpg.py, resume_run.py, run_artifacts.py, training_runtime.py, trainers/base_trainer.py, trainers/dual_contour_unet_trainer.py.
+See [ADR 0027](decisions/0027-phoenix-interrupted-run-recovery.md) for invariants.
+## NEXT tasks — operator-directed, 2026-12-12
+1. Native graph acceptance on tested ec3ce2c baseline: commit 4d227fda510fda1a8e04bf48530510e687d50803 is the next ONE-commit candidate (only phoenix_trainer_dpg.py; main-thread loss-axis auto-fit). All five GitHub CI families passed at that commit, but native Qt graph acceptance is pending. Do not advance to e3e6cd1 or later recovery commits automatically.
+2. Resolve TensorBoard/Protobuf incompatibility in the operator's active Python environment: observed gencode 6.33.6 versus runtime 6.33.2. Verify environment and package constraints before targeted protobuf 6.33.6 upgrade; do not change PyTorch/ROCm or claim runtime fixed until SummaryWriter import and a native job verify it. TensorBoard optional integration is distinct from native live analytics.
+3. Investigate RAM report (16 GB physical, 0.71 GB reported): current phoenix_trainer_dpg.py uses SC_AVPHYS_PAGES (free pages), not Linux MemAvailable inclusive of reclaimable cache. Compare free -h, MemAvailable, swap, cgroups and process RSS/PSS while training before changing reporting or model batch/worker settings. GPU VRAM is separate.
+4. Then audit newer PR #6 commits incrementally by behavior and risk. Prior chat accepted safe interruption and config compatibility to ce17a1e/36f6851; later queue continuation work is source/CI-implemented remotely but has not been native accepted at operator-tested ec3ce2c. Preserve original interrupted run, prior best checkpoint, locked compatibility and provenance; only stage reviewed changes with tests, not a bulk pull.
+5. Verify full ROCm interruption/restart/resume on a deliberately isolated schema-v2 test job, keeping native data and original checkpoints intact. Continue 524-card front-only trainability milestone afterward; later sequential queue and geometry benchmarks.
+## Model strategy
+[ADR 0028](decisions/0028-bootstrap-rgb-dual-contour-model-and-staged-strategy.md) is operator-approved: existing high-resolution RGB dual_contour_unet, three RGB channels, two independent binary mask outputs, native data/512px patches, validation selection and held-out Dice/IoU. Initial foundation model to establish training and later improve Annotation Studio proposals after validated integration. 524 fronts is target, not verified readiness. Detectron2/PointRend later controlled comparison, not current blocker. Separate 24-station measurement component (5 top, 5 bottom, 7 left, 7 right); segmentation overlap is not centering accuracy. Modular replaceable specialists; Guru multi-model orchestration, R-Zero inspiration only. Photometric stereo separate modality. Do not expand current milestone.
+## Dataset and annotation workflow
+Original Quad default, four corners per border, Tab/Space, magnifier, saved-card revisit and final-card retention; dense editing opt-in. One canonical JPEG and three YOLO labels plus proposal JSON; preserve legacy fixtures. Border diagnostics file-only.
+Labels explicit conversion to immutable dual_contour_v1 preserving vertices, then separate native mask previews (not approval). Verification explicit two-contour SHA-bound review receipts. Export/Analysis reviewed native binary masks, COCO polygons, provenance and grouped train/validation/test splits; stage separate Phoenix copy only when training-ready. Six-digit NNNNNN_a front / NNNNNN_b back; group faces; ambiguous identity or fewer than three physical cards blocks split. No rename/delete authorized.
+Recovered 50-card dataset has native training evidence; separate 524-card corpus readiness unverified. See [DATASET_TO_PHOENIX_HANDOFF_AUDIT.md](DATASET_TO_PHOENIX_HANDOFF_AUDIT.md). Historical card094 (20b5df6) serialization evidence only; segmentation_ground_truth=false proposals are not GT. See [October archive](history/SESSION_START_ARCHIVE_THROUGH_2026-10-19.md).
+## Startup protocol
+Read [PROJECT_MEMORY_INDEX.md](PROJECT_MEMORY_INDEX.md), [PROJECT_BOOTSTRAP.md](PROJECT_BOOTSTRAP.md), [PROJECT_MISSION.md](PROJECT_MISSION.md), [PROJECT_REQUIREMENTS.md](PROJECT_REQUIREMENTS.md), [CURRENT_STATE.md](CURRENT_STATE.md), [REFACTOR_STATUS.md](REFACTOR_STATUS.md), relevant ADRs and owner audits. [HANDOFF.md](HANDOFF.md) is append-only history. [CODE_ARCHAEOLOGY.md](CODE_ARCHAEOLOGY.md), current source, tests, duplicate/legacy/Checkplz and Git history before changes. Current source and verified behavior outrank stale docs. Distinguish CI, native Qt, native ROCm and model quality. Update project brain after substantive work. Never fabricate metrics or silently substitute models.

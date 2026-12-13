@@ -70,7 +70,7 @@ def test_preload_canvas_clicks_and_release_do_not_reach_plugin():
     assert studio._mouse_pressed is False
 
 
-def test_inference_runtimeerror_is_written_through_file_backed_studio_logger():
+def test_inference_runtimeerror_uses_dedicated_border_diagnostics_logger():
     class FakeYOLO:
         def predict(self, *args, **kwargs):
             raise RuntimeError("not ready")
@@ -87,7 +87,9 @@ def test_inference_runtimeerror_is_written_through_file_backed_studio_logger():
         def __init__(self):
             self.calls = []
         def error(self, *args, **kwargs):
-            self.calls.append((args, kwargs))
+            self.calls.append(("error", args, kwargs))
+        def exception(self, *args, **kwargs):
+            self.calls.append(("exception", args, kwargs))
         def debug(self, *args, **kwargs):
             pass
         def info(self, *args, **kwargs):
@@ -117,6 +119,8 @@ def test_inference_runtimeerror_is_written_through_file_backed_studio_logger():
                              logger=DiagnosticLogger(), status_label=UIStatus())
     assert run(widget) is False
     assert "RuntimeError" in widget.status_label.text
-    assert application_log.tracebacks == [
-        ("Border YOLO detection failed for %s", "Card001.jpg")
-    ]
+    assert any(
+        level == "exception" and args == ("YOLO_DETECTION_FAILED image=%s", "Card001.jpg")
+        for level, args, _kwargs in widget.logger.calls
+    )
+    assert application_log.tracebacks == []

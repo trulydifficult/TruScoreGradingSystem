@@ -125,6 +125,28 @@ def _backward_probe(torch_module: Any, device: Any) -> None:
     torch_module.cuda.synchronize(device)
 
 
+def _mixed_precision_training_probe(torch_module: Any, device: Any, dtype: Any) -> None:
+    """Exercise convolution, autocast, backward and optimizer for training."""
+    model = torch_module.nn.Conv2d(3, 8, 3, padding=1).to(device)
+    optimizer = torch_module.optim.AdamW(model.parameters(), lr=1e-3)
+    inputs = torch_module.randn((2, 3, 32, 32), device=device)
+    optimizer.zero_grad(set_to_none=True)
+    with torch_module.autocast(device_type="cuda", dtype=dtype):
+        output = model(inputs)
+        loss = output.float().square().mean()
+    if output.dtype != dtype:
+        raise RuntimeError("Convolution did not use requested autocast precision")
+    scaler = torch_module.amp.GradScaler("cuda", enabled=dtype == torch_module.float16)
+    scaler.scale(loss).backward()
+    scaler.unscale_(optimizer)
+    for parameter in model.parameters():
+        if parameter.grad is None or not bool(torch_module.isfinite(parameter.grad).all().item()):
+            raise RuntimeError("Mixed precision produced missing or non-finite gradients")
+    scaler.step(optimizer)
+    scaler.update()
+    torch_module.cuda.synchronize(device)
+
+
 def probe_torch_accelerator(device_index: int = 0) -> AcceleratorProbe:
     """Probe a real PyTorch GPU path rather than trusting is_available() alone."""
 
@@ -183,6 +205,7 @@ def probe_torch_accelerator(device_index: int = 0) -> AcceleratorProbe:
         for label, dtype in (("fp16", torch.float16), ("bf16", torch.bfloat16)):
             try:
                 _compute_probe(torch, device, dtype)
+                _mixed_precision_training_probe(torch, device, dtype)
                 setattr(probe, f"{label}_compute", True)
             except Exception as exc:
                 probe.precision_errors[label] = str(exc)

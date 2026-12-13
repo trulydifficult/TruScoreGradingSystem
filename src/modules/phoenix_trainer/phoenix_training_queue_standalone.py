@@ -138,6 +138,8 @@ class PhoenixTrainingQueueApp:
         self.trainer_process = None
         self.active_dataset_id = None
         self._ui_events = thread_queue.Queue()
+        self.accelerator_capabilities = None
+        self._recovery_in_progress = set()
         
         # Paths
         self.project_root = Path(__file__).parents[3]
@@ -146,6 +148,7 @@ class PhoenixTrainingQueueApp:
         self.active_dir = self.queue_dir / "active"
         self.completed_dir = self.queue_dir / "completed"
         self.failed_dir = self.queue_dir / "failed"
+        self.interrupted_dir = self.queue_dir / "interrupted"
         self.state_file = self.queue_dir / "queue_state.json"
         self.monitor_dir = self.queue_dir / "monitor"
         self.monitor_event_file = self.monitor_dir / "queue_events.jsonl"
@@ -160,6 +163,7 @@ class PhoenixTrainingQueueApp:
         self.run_log_tailer = RunLogTailer()
         self._last_status_signature = None
         self._monitor_text_cache = ""
+        self._show_monitor_history = False
         
         # Ensure directories exist
         for dir_path in [
@@ -167,6 +171,7 @@ class PhoenixTrainingQueueApp:
             self.active_dir,
             self.completed_dir,
             self.failed_dir,
+            self.interrupted_dir,
             self.monitor_dir,
         ]:
             dir_path.mkdir(parents=True, exist_ok=True)
@@ -222,13 +227,11 @@ class PhoenixTrainingQueueApp:
                     self.create_queue_panel()
 
                 with dpg.child_window(width=-1, height=-1, tag="right_panel"):
-                    with dpg.child_window(height=395, tag="details_panel"):
-                        self.create_details_panel()
-
-                    dpg.add_separator()
-
-                    with dpg.child_window(height=-1, tag="monitor_panel"):
-                        self.create_monitor_panel()
+                    with dpg.tab_bar():
+                        with dpg.tab(label="Dataset Configuration"):
+                            self.create_details_panel()
+                        with dpg.tab(label="Queue Diagnostics"):
+                            self.create_monitor_panel()
         
         # Load saved queue state
         self.load_queue_state()
@@ -246,7 +249,30 @@ class PhoenixTrainingQueueApp:
         dpg.setup_dearpygui()
         dpg.show_viewport()
         dpg.set_primary_window("primary_window", True)
+        threading.Thread(target=self._probe_accelerator, daemon=True, name="phoenix-gpu-probe").start()
     
+    def _probe_accelerator(self):
+        """Probe in an isolated process; never allocate a GPU context in the queue."""
+        try:
+            result = subprocess.run(
+                [sys.executable, "-c", "import json; from modules.phoenix_trainer.hardware_backend import probe_torch_accelerator; print(json.dumps(probe_torch_accelerator().to_dict()))"],
+                cwd=str(SRC_PATH), env=build_torch_runtime_environment(),
+                capture_output=True, text=True, timeout=120, check=True,
+            )
+            capabilities = json.loads(result.stdout.strip().splitlines()[-1])
+        except Exception as exc:
+            logger.exception("Accelerator capability probe failed")
+            capabilities = {"ready": False, "error": str(exc)}
+        self._ui_events.put(("accelerator_capabilities", capabilities))
+
+    def _supported_precisions(self, dataset):
+        if str(dataset.get("hardware_hint", "gpu")).lower() == "cpu":
+            return ["fp32"]
+        caps = getattr(self, "accelerator_capabilities", None) or {}
+        if not caps.get("ready"):
+            return []
+        return [mode for mode in ("fp32", "fp16", "bf16") if caps.get(mode + "_compute")]
+
     def apply_theme(self):
         """Apply TruScore theme"""
         with dpg.theme() as global_theme:
@@ -317,7 +343,7 @@ class PhoenixTrainingQueueApp:
         dpg.add_text("Dataset Details", color=self.colors['success'])
         dpg.add_separator()
         
-        with dpg.child_window(height=-100, tag="details_container"):
+        with dpg.child_window(height=-65, tag="details_container", border=False):
             dpg.add_text("Select a dataset to view details", tag="no_selection_message",
                         color=self.colors['text_dim'])
         
@@ -327,12 +353,13 @@ class PhoenixTrainingQueueApp:
         with dpg.group(horizontal=True):
             dpg.add_button(label="🚀 Train Now", callback=self.train_selected, width=150, height=40)
             dpg.add_button(label="📊 View Dataset", callback=self.view_dataset, width=150, height=40)
+            dpg.add_button(label="Copy Dataset Details", callback=self._copy_selected_details, width=180, height=40)
     
     def create_monitor_panel(self):
         """Create the persistent queue operations monitor."""
         dpg.add_text("Operations Monitor", color=self.colors["success"])
         dpg.add_text(
-            "Persistent lifecycle, progress, metrics, and worker events.",
+            "Current session by default. Previous sessions are retained on disk.",
             color=self.colors["text_dim"],
         )
         dpg.add_separator()
@@ -377,6 +404,7 @@ class PhoenixTrainingQueueApp:
                 callback=lambda: self._refresh_monitor_view(),
             )
 
+        dpg.add_checkbox(label="Show recent session history", default_value=False, callback=self._toggle_monitor_history)
         dpg.add_input_text(
             tag="operations_monitor_text",
             default_value="",
@@ -445,11 +473,15 @@ class PhoenixTrainingQueueApp:
             self._refresh_monitor_view()
         return event
 
+    def _toggle_monitor_history(self, sender, app_data):
+        self._show_monitor_history = bool(app_data)
+        self._refresh_monitor_view()
+
     def _refresh_monitor_view(self):
         """Render the recent durable event timeline into the Queue UI."""
         lines = [
             self.monitor_store.format_event(event)
-            for event in self.monitor_store.recent(350)
+            for event in (self.monitor_store.recent(350) if self._show_monitor_history else self.monitor_store.current_session(350))
         ]
         self._monitor_text_cache = "\n".join(lines)
 
@@ -612,18 +644,13 @@ class PhoenixTrainingQueueApp:
         self._refresh_monitor_view()
 
     def refresh_queue(self):
-        """Refresh the queue by scanning pending directory"""
-        self.datasets.clear()
-        
-        # Scan pending directory for datasets
-        for dataset_dir in self.pending_dir.iterdir():
-            if dataset_dir.is_dir():
-                self.load_dataset_info(dataset_dir)
-        
-        self.update_queue_display()
-    
+        """Reconcile pending jobs without discarding historical records."""
+        self._reconcile_pending_directory()
+
     def load_dataset_info(self, dataset_path: Path):
         """Load dataset configuration from directory"""
+        if dataset_path.name.startswith(".") or not dataset_path.is_dir():
+            return
         config_file = dataset_path / "dataset_config.json"
         
         if config_file.exists():
@@ -633,7 +660,7 @@ class PhoenixTrainingQueueApp:
                 
                 # 🚨 FIX: Use 'pipeline' field (not 'model_type')
                 dataset_info = {
-                    'id': len(self.datasets) + 1,
+                    'id': max((d['id'] for d in self.datasets), default=0) + 1,
                     'name': config.get('dataset_name', dataset_path.name),
                     'path': str(dataset_path),
                     'model_type': config.get('pipeline', config.get('model_type', 'Unknown')),  # Try 'pipeline' first
@@ -653,7 +680,7 @@ class PhoenixTrainingQueueApp:
         else:
             # No config file, create basic info
             dataset_info = {
-                'id': len(self.datasets) + 1,
+                'id': max((d['id'] for d in self.datasets), default=0) + 1,
                 'name': dataset_path.name,
                 'path': str(dataset_path),
                 'model_type': 'Unknown',
@@ -664,6 +691,11 @@ class PhoenixTrainingQueueApp:
             }
             self.datasets.append(dataset_info)
     
+    def _display_job_status(self, dataset):
+        if dataset.get("status") in {"pending", "queued"}:
+            return "ready" if self._configuration_ready(dataset) else "unconfigured"
+        return dataset.get("status", "unknown")
+
     def update_queue_display(self):
         """Update the queue list display"""
         # Clear existing list
@@ -677,10 +709,10 @@ class PhoenixTrainingQueueApp:
             for dataset in self.datasets:
                 with dpg.group(horizontal=False, parent="queue_list_container"):
                     # Dataset card
-                    with dpg.child_window(height=80, border=True):
+                    with dpg.child_window(height=110, border=True):
                         dpg.add_text(f"📦 {dataset['name']}", color=self.colors['accent'])
                         dpg.add_text(f"Model: {dataset['model_type']} | Priority: {dataset.get('priority',1)} | HW: {dataset.get('hardware_hint','cpu')}", color=self.colors['text_dim'])
-                        dpg.add_text(f"Images: {dataset.get('image_count',0)} | Status: {dataset['status']}", 
+                        dpg.add_text(f"Images: {dataset.get('image_count',0)} | Status: {self._display_job_status(dataset)}", 
                                    color=self.colors['text_dim'])
                         
                         # Selection button
@@ -720,6 +752,18 @@ class PhoenixTrainingQueueApp:
 
         if dpg.does_item_exist("queue_status_text"):
             dpg.set_value("queue_status_text", status)
+    def _copy_selected_details(self, sender=None, app_data=None, user_data=None):
+        """Copy current dataset metadata, draft settings and hardware capabilities."""
+        dataset = next((d for d in self.datasets if d["id"] == self.selected_dataset_id), None)
+        if dataset is None:
+            return
+        payload = {
+            "dataset": dataset,
+            "accelerator": getattr(self, "accelerator_capabilities", None),
+            "supported_precisions": self._supported_precisions(dataset),
+        }
+        dpg.set_clipboard_text(json.dumps(payload, indent=2, sort_keys=True, default=str))
+
     def _copy_text_to_clipboard(self, sender=None, app_data=None, user_data=None):
         """Copy queue/run details as plain text for diagnostics and reporting."""
         del sender, app_data
@@ -756,6 +800,8 @@ class PhoenixTrainingQueueApp:
         config = dataset.get("config", {})
         dataset_path = Path(dataset["path"])
         requested_training = config.get("training_config", {})
+        draft = config.get("training_configuration_draft", {})
+        editor_training = dict(requested_training, **draft)
         requested_json = json.dumps(
             requested_training,
             indent=2,
@@ -801,6 +847,35 @@ class PhoenixTrainingQueueApp:
             dpg.add_text(f"Pipeline: {dataset['model_type']}")
             dpg.add_text(f"Images: {dataset['image_count']}")
             dpg.add_text(f"Status: {dataset['status']}")
+            if dataset.get("status") in {"completed", "failed", "interrupted"}:
+                if config.get("model_key") == "dual_contour_unet":
+                    dpg.add_button(label="Create New Training Run", callback=self._clone_completed_job, user_data=dataset_id)
+                if dataset.get("status") == "interrupted" and config.get("model_key") == "dual_contour_unet":
+                    try:
+                        from modules.phoenix_trainer.resume_run import inspect_interrupted_run
+                        recovery_info = inspect_interrupted_run(dataset_path, validate_payload=False)
+                        status_info = self._read_json_file(dataset_path / "training_status.json") or {}
+                        completed = int(status_info.get("current_epoch", 0))
+                        total = int(status_info.get("total_epochs", recovery_info["resolved_config"].get("epochs", 0)))
+                        dpg.add_text(
+                            f"Safe continuation available — completed epoch {completed}/{total}. "
+                            "The interrupted run and its checkpoints will remain unchanged.",
+                            color=self.colors["success"],
+                            wrap=420,
+                        )
+                        dpg.add_button(
+                            label="Resume Interrupted Run",
+                            callback=self._resume_interrupted_job,
+                            user_data=dataset_id,
+                        )
+                    except Exception as exc:
+                        dpg.add_text(
+                            f"Resume unavailable: {exc}",
+                            color=self.colors["warning"],
+                            wrap=420,
+                        )
+                if run_reference and run_reference.get("run_dir"):
+                    dpg.add_button(label="Open Training Results", callback=self._open_run_results, user_data=run_reference["run_dir"])
             dpg.add_text(
                 f"Priority: {dataset.get('priority', 1)} | "
                 f"HW: {dataset.get('hardware_hint', 'cpu')}"
@@ -825,7 +900,83 @@ class PhoenixTrainingQueueApp:
                 "Requested Training Config:",
                 color=self.colors["accent"],
             )
-            if requested_training:
+            if (
+                config.get("model_key") == "dual_contour_unet"
+                and dataset.get("status") in {"pending", "queued"}
+                and config.get("recovery_schema") == "truscore_phoenix_recovery_request_v1"
+            ):
+                inherited_json = json.dumps(requested_training, indent=2, sort_keys=True)
+                dpg.add_text(
+                    "Checkpoint continuation: inherited settings are locked to the parent run. "
+                    "Changing them would invalidate optimizer/scheduler compatibility.",
+                    color=self.colors["warning"],
+                    wrap=420,
+                )
+                dpg.add_input_text(
+                    default_value=inherited_json,
+                    multiline=True,
+                    readonly=True,
+                    width=-1,
+                    height=220,
+                )
+                dpg.add_button(
+                    label="Copy Inherited Continuation Config",
+                    callback=self._copy_text_to_clipboard,
+                    user_data=inherited_json,
+                )
+                dpg.add_text(
+                    "Configuration inherited and approved from the interrupted run.",
+                    color=self.colors["success"],
+                )
+            elif config.get("model_key") == "dual_contour_unet" and dataset.get("status") in {"pending", "queued"}:
+                dpg.add_text("Edit settings, then save and approve before dispatch.")
+                fields = {}
+                with dpg.tab_bar():
+                    with dpg.tab(label="Training & Optimizer"):
+                        for key, label, default in (
+                            ("epochs", "Epochs", 50),
+                            ("batch_size", "Batch size", 1),
+                            ("image_size", "Patch size (px)", 512),
+                            ("checkpoint_interval", "Checkpoint interval", 5),
+                        ):
+                            fields[key] = dpg.add_input_int(label=label, default_value=int(editor_training.get(key, default)), width=140, callback=self._invalidate_configuration_edit, user_data=(dataset_id, key))
+                        for key, label, default in (
+                            ("learning_rate", "Learning rate", 0.0001),
+                            ("weight_decay", "Weight decay (AdamW)", 0.01),
+                        ):
+                            fields[key] = dpg.add_input_double(label=label, default_value=float(editor_training.get(key, default)), format="%.8f", width=140, callback=self._invalidate_configuration_edit, user_data=(dataset_id, key))
+                        fields["optimizer"] = dpg.add_combo(["adamw", "adam"], label="Optimizer", default_value=editor_training.get("optimizer", "adamw"), width=140, callback=self._invalidate_configuration_edit, user_data=(dataset_id, "optimizer"))
+                        supported = self._supported_precisions(dataset)
+                        caps = getattr(self, "accelerator_capabilities", None) or {}
+                        dpg.add_text(f"GPU: {caps.get('name', 'Checking accelerator...')} | {caps.get('backend', 'pending')}")
+                        for mode in ("fp32", "fp16", "bf16"):
+                            if mode not in supported:
+                                dpg.add_text(f"{mode.upper()} unavailable: {caps.get('precision_errors', {}).get(mode, caps.get('error', 'Not verified for this device'))}", wrap=350)
+                        fields["precision"] = dpg.add_combo(supported, label="Precision", default_value=editor_training.get("precision", "fp16" if dataset.get("hardware_hint") != "cpu" else "fp32"), width=140, callback=self._invalidate_configuration_edit, user_data=(dataset_id, "precision"))
+                    with dpg.tab(label="Stability & Reproducibility"):
+                        for key, label, default in (
+                            ("early_stopping", "Early stopping", True),
+                            ("grad_accumulation", "Gradient accumulation", False),
+                            ("gradient_clipping", "Gradient clipping", True),
+                            ("deterministic", "Deterministic training", True),
+                        ):
+                            fields[key] = dpg.add_checkbox(label=label, default_value=bool(editor_training.get(key, default)), callback=self._invalidate_configuration_edit, user_data=(dataset_id, key))
+                        for key, label, default in (
+                            ("early_stopping_patience", "Early stopping patience", 10),
+                            ("accumulation_steps", "Accumulation steps", 1),
+                            ("seed", "Random seed", 42),
+                            ("num_workers", "Data loader workers", 2),
+                        ):
+                            fields[key] = dpg.add_input_int(label=label, default_value=int(editor_training.get(key, default)), width=140, callback=self._invalidate_configuration_edit, user_data=(dataset_id, key))
+                        for key, label, default in (
+                            ("grad_clip_norm", "Gradient clip norm", 1.0),
+                            ("early_stopping_min_delta", "Early stopping minimum improvement", 0.001),
+                        ):
+                            fields[key] = dpg.add_input_double(label=label, default_value=float(editor_training.get(key, default)), format="%.8f", width=140, callback=self._invalidate_configuration_edit, user_data=(dataset_id, key))
+                        dpg.add_text("FP16/BF16 require GPU support. Scheduler: cosine annealing (backend fixed)", wrap=350)
+                status_item = dpg.add_text("Ready" if self._configuration_ready(dataset) else "Configuration approval required", tag="configuration_status")
+                dpg.add_button(label="Save and Approve Configuration", callback=self._save_dual_contour_configuration, user_data=(dataset_id, fields, status_item))
+            elif requested_training:
                 dpg.add_input_text(
                     default_value=requested_json,
                     multiline=True,
@@ -847,8 +998,8 @@ class PhoenixTrainingQueueApp:
             if run_reference:
                 dpg.add_separator()
                 dpg.add_text(
-                    "Completed Training Run:",
-                    color=self.colors["success"],
+                    "Interrupted Training Run:" if dataset.get("status") == "interrupted" else "Training Run:",
+                    color=self.colors["warning"] if dataset.get("status") == "interrupted" else self.colors["success"],
                 )
                 dpg.add_text(
                     f"Run ID: {run_reference.get('run_id', 'Unknown')}"
@@ -966,6 +1117,83 @@ class PhoenixTrainingQueueApp:
             dpg.add_text("Select a dataset to view details", tag="no_selection_message",
                         color=self.colors['text_dim'], parent="details_container")
     
+    @staticmethod
+    def _configuration_ready(dataset):
+        config = dataset.get("config", {})
+        return config.get("model_key") != "dual_contour_unet" or (config.get("training_configuration_approved") is True and not config.get("training_configuration_draft") and config.get("approved_training_config") == config.get("training_config"))
+
+    def _invalidate_configuration_edit(self, sender=None, app_data=None, user_data=None):
+        dataset_id, key = user_data
+        dataset = next((d for d in self.datasets if d["id"] == dataset_id), None)
+        if not dataset or dataset.get("status") not in {"pending", "queued"}:
+            return
+        config = dict(dataset.get("config", {}))
+        config["training_configuration_approved"] = False
+        config["training_configuration_draft"] = dict(config.get("training_configuration_draft", {}), **{key: app_data})
+        dataset["config"] = config
+        try:
+            atomic_write_json(Path(dataset["path"]) / "dataset_config.json", config)
+            self.save_queue_state()
+        except Exception:
+            logger.exception("Could not persist configuration invalidation")
+        if dpg.does_item_exist("configuration_status"):
+            dpg.set_value("configuration_status", "Unsaved edits — save and approve before training.")
+
+    def _save_dual_contour_configuration(self, sender=None, app_data=None, user_data=None):
+        import math
+        import tempfile
+
+        dataset_id, fields, status_item = user_data
+        dataset = next((d for d in self.datasets if d["id"] == dataset_id), None)
+        if not dataset or dataset.get("status") not in {"pending", "queued"}:
+            return
+        path = Path(dataset["path"]) / "dataset_config.json"
+        temporary = None
+        try:
+            config = json.loads(path.read_text(encoding="utf-8"))
+            if config.get("model_key") != "dual_contour_unet":
+                raise ValueError("Unexpected model key")
+            values = {key: dpg.get_value(item) for key, item in fields.items()}
+            for key in ("epochs", "batch_size", "image_size", "checkpoint_interval", "early_stopping_patience", "accumulation_steps"):
+                if type(values[key]) is not int or values[key] < 1:
+                    raise ValueError(f"{key} must be a positive integer")
+            if values["image_size"] < 32 or values["image_size"] % 16:
+                raise ValueError("Patch size must be at least 32 and divisible by 16")
+            for key in ("learning_rate", "weight_decay", "grad_clip_norm", "early_stopping_min_delta"):
+                if not math.isfinite(values[key]) or values[key] < 0:
+                    raise ValueError(f"Invalid {key}")
+            if values["learning_rate"] <= 0 or values["optimizer"] not in {"adam", "adamw"}:
+                raise ValueError("Invalid learning rate or optimizer")
+            if not 0 <= values["seed"] < 2**32 or values["num_workers"] < 0:
+                raise ValueError("Seed must be unsigned 32-bit; workers must be nonnegative")
+            if values["gradient_clipping"] and values["grad_clip_norm"] <= 0:
+                raise ValueError("Gradient clip norm must be positive")
+            if values["precision"] not in self._supported_precisions(dataset):
+                raise ValueError("Unsupported precision")
+            if config.get("hardware_hint", "cpu").lower() == "cpu" and values["precision"] != "fp32":
+                raise ValueError("CPU training requires FP32")
+            values["mixed_precision"] = values["precision"] != "fp32"
+            config["training_config"] = dict(config.get("training_config", {}), **values)
+            config.pop("training_configuration_draft", None)
+            config["training_configuration_approved"] = True
+            config["approved_training_config"] = dict(config["training_config"])
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as handle:
+                temporary = Path(handle.name)
+                json.dump(config, handle, indent=2, sort_keys=True)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary, path)
+            dataset["config"] = config
+            self.save_queue_state()
+            dpg.set_value(status_item, "Configuration saved and approved. Ready to train.")
+            self.update_queue_display()
+        except Exception as exc:
+            logger.exception("Could not save training configuration")
+            dpg.set_value(status_item, f"Configuration blocked: {exc}")
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
+
     def train_selected(self):
         """Start the selected dataset immediately in a separate trainer process."""
         if not self.selected_dataset_id:
@@ -1043,6 +1271,10 @@ class PhoenixTrainingQueueApp:
 
     def _start_dataset(self, dataset: Dict):
         """Move one pending dataset to active and launch its trainer worker."""
+        if not self._configuration_ready(dataset):
+            logger.warning("Configure and approve the dataset before training")
+            self._record_monitor_event("configuration_required", "Configure and approve the dataset before training.", dataset=dataset.get("name"), status="pending")
+            return
         if dataset.get("status") not in {"pending", "queued"}:
             logger.warning(
                 "Dataset %s is not pending (status=%s)",
@@ -1051,8 +1283,24 @@ class PhoenixTrainingQueueApp:
             )
             return
 
+        if dataset.get("config", {}).get("model_key") == "dual_contour_unet":
+            precision = dataset["config"].get("training_config", {}).get("precision", "fp16")
+            if precision not in self._supported_precisions(dataset):
+                self._record_monitor_event("accelerator_blocked", f"Precision {precision} is not verified for the selected accelerator.", dataset=dataset.get("name"), status="pending")
+                self.queue_running = False
+                return
         dataset_path = Path(dataset["path"])
+        if dataset_path.name.startswith(".") or not dataset_path.is_dir():
+            self._record_monitor_event("invalid_job_path", "Temporary or missing dataset cannot be dispatched.", dataset=dataset.get("name"), status="pending")
+            self.queue_running = False
+            return
         active_path = self.active_dir / dataset_path.name
+        # Legacy jobs may reuse a basename; never let an old terminal directory
+        # masquerade as the result of a new worker.
+        if any((root / dataset_path.name).exists() for root in (self.completed_dir, self.failed_dir, self.interrupted_dir)):
+            self._record_monitor_event("job_identity_collision", "Existing terminal job directory; submit a new uniquely identified job.", dataset=dataset.get("name"), status="pending")
+            self.queue_running = False
+            return
 
         if dataset_path.parent == self.pending_dir:
             import shutil
@@ -1120,7 +1368,7 @@ class PhoenixTrainingQueueApp:
             return
 
         next_dataset = next(
-            (d for d in self.datasets if d.get("status") == "pending"),
+            (d for d in self.datasets if d.get("status") == "pending" and self._configuration_ready(d)),
             None,
         )
         if next_dataset is None:
@@ -1160,7 +1408,22 @@ class PhoenixTrainingQueueApp:
             completed_path = self.completed_dir / name
             failed_path = self.failed_dir / name
 
-            if completed_path.exists():
+            interrupted_path = self.interrupted_dir / name
+            if interrupted_path.exists():
+                dataset["status"] = "interrupted"
+                dataset["path"] = str(interrupted_path)
+                dataset["completed_at"] = datetime.now().isoformat()
+                run_reference = self._read_json_file(interrupted_path / "training_run.json") or {}
+                self._record_monitor_event(
+                    "dataset_interrupted",
+                    f"Training interrupted on dataset {dataset.get('name')}; artifacts preserved.",
+                    dataset=dataset.get("name"),
+                    run_id=run_reference.get("run_id"),
+                    status="interrupted",
+                    details={"return_code": return_code, "run_dir": run_reference.get("run_dir")},
+                )
+                self._set_monitor_runtime_display(state="interrupted", dataset_name=dataset.get("name"))
+            elif completed_path.exists():
                 dataset["status"] = "completed"
                 dataset["path"] = str(completed_path)
                 dataset["completed_at"] = datetime.now().isoformat()
@@ -1278,14 +1541,93 @@ class PhoenixTrainingQueueApp:
                 break
 
             kind = event[0]
-            if kind == "new_dataset":
+            if kind == "accelerator_capabilities":
+                self.accelerator_capabilities = event[1]
+                self.update_queue_display()
+            elif kind == "repeat_status":
+                _, state, name, detail = event
+                self._record_monitor_event("repeat_" + state, detail, dataset=name, status=state)
+            elif kind == "new_dataset":
                 dataset_path = Path(event[1])
-                if dataset_path.exists() and not any(
+                if not dataset_path.name.startswith(".") and dataset_path.is_dir() and not any(
                     Path(d["path"]) == dataset_path for d in self.datasets
                 ):
                     self.load_dataset_info(dataset_path)
                     self.save_queue_state()
                     self.update_queue_display()
+
+    def _open_run_results(self, sender, app_data, user_data):
+        try:
+            subprocess.Popen([sys.executable, str(Path(__file__).with_name("run_results_viewer.py")), str(user_data)],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        except Exception:
+            logger.exception("Could not open historical results")
+
+    def _resume_interrupted_job(self, sender, app_data, user_data):
+        """Stage a safe continuation without modifying the interrupted parent."""
+        dataset = next((d for d in self.datasets if d["id"] == user_data), None)
+        if not dataset or dataset.get("status") != "interrupted":
+            return
+        if dataset.get("id") in self._recovery_in_progress:
+            return
+        self._recovery_in_progress.add(dataset["id"])
+        source = Path(dataset["path"])
+        name = dataset["name"]
+        self._record_monitor_event(
+            "resume_preparing",
+            "Validating interrupted checkpoint and staging an immutable continuation.",
+            dataset=name,
+            status="preparing",
+        )
+
+        def prepare_resume():
+            try:
+                from modules.phoenix_trainer.resume_run import create_resume_job
+                destination = create_resume_job(source, self.pending_dir)
+                logger.info("Created Phoenix continuation job: %s", destination)
+                self._ui_events.put(("new_dataset", str(destination)))
+                self._ui_events.put((
+                    "repeat_status",
+                    "ready",
+                    name,
+                    "Continuation staged with inherited approved settings. The original interrupted run is unchanged.",
+                ))
+            except Exception as exc:
+                logger.exception("Could not prepare Phoenix continuation")
+                self._ui_events.put((
+                    "repeat_status",
+                    "failed",
+                    name,
+                    f"Continuation preparation failed: {exc}",
+                ))
+            finally:
+                self._recovery_in_progress.discard(dataset["id"])
+
+        threading.Thread(
+            target=prepare_resume,
+            name="phoenix-resume-prepare",
+            daemon=False,
+        ).start()
+
+    def _clone_completed_job(self, sender, app_data, user_data):
+        dataset = next((d for d in self.datasets if d["id"] == user_data), None)
+        if not dataset or dataset.get("status") not in {"completed", "failed", "interrupted"}:
+            return
+        source = Path(dataset["path"])
+        pending = self.pending_dir
+        name = dataset["name"]
+        self._record_monitor_event("repeat_copying", "Copying and validating reviewed dataset for a new run.", dataset=name, status="copying")
+        def copy_job():
+            try:
+                from modules.phoenix_trainer.repeat_run import clone_reviewed_job
+                destination = clone_reviewed_job(source, pending)
+                logger.info("Created new pending training job: %s", destination)
+                self._ui_events.put(("new_dataset", str(destination)))
+                self._ui_events.put(("repeat_status", "ready", name, "New training job ready for configuration and approval."))
+            except Exception as exc:
+                logger.exception("Could not create repeat training job")
+                self._ui_events.put(("repeat_status", "failed", name, f"Repeat job preparation failed: {exc}"))
+        threading.Thread(target=copy_job, name="phoenix-repeat-run", daemon=False).start()
 
     def view_dataset(self):
         """View dataset in file manager"""
@@ -1326,10 +1668,29 @@ class PhoenixTrainingQueueApp:
     def _reconcile_pending_directory(self):
         """Reconcile saved queue state with the authoritative pending directory."""
         pending_dirs = sorted(
-            (path for path in self.pending_dir.iterdir() if path.is_dir()),
+            (path for path in self.pending_dir.iterdir() if path.is_dir() and not path.name.startswith(".")),
             key=lambda path: path.name,
         )
         pending_paths = {str(path.resolve()) for path in pending_dirs}
+
+        # Recover terminal interruption even if the queue exited before polling.
+        interrupted_root = getattr(self, "interrupted_dir", self.pending_dir.parent / "interrupted")
+        interrupted_dirs = sorted(interrupted_root.iterdir()) if interrupted_root.is_dir() else []
+        for terminal in interrupted_dirs:
+            if not terminal.is_dir() or terminal.name.startswith("."):
+                continue
+            if not (terminal / "training_run.json").is_file():
+                continue
+            existing = next((d for d in self.datasets
+                             if Path(d.get("path", "")).name == terminal.name), None)
+            if existing is None:
+                count = len(self.datasets)
+                self.load_dataset_info(terminal)
+                if len(self.datasets) == count:
+                    continue
+                existing = self.datasets[-1]
+            existing["path"] = str(terminal)
+            existing["status"] = "interrupted"
 
         # Remove stale pending/queued records whose directories no longer exist.
         reconciled = []
@@ -1349,6 +1710,10 @@ class PhoenixTrainingQueueApp:
                         dataset.get("name", dataset_path.name),
                     )
                     continue
+            if status in {"pending", "queued"} and path_value:
+                config = self._read_json_file(Path(path_value) / "dataset_config.json")
+                if config is not None:
+                    dataset["config"] = config
             reconciled.append(dataset)
 
         self.datasets = reconciled
@@ -1401,7 +1766,8 @@ class PhoenixTrainingQueueApp:
     
     def on_new_dataset(self, dataset_path: Path):
         """Queue a filesystem event for the Dear PyGui main thread."""
-        self._ui_events.put(("new_dataset", str(dataset_path)))
+        if not dataset_path.name.startswith("."):
+            self._ui_events.put(("new_dataset", str(dataset_path)))
     def on_viewport_resize(self):
         """Handle viewport resize events"""
         pass  # Placeholder for future resize logic

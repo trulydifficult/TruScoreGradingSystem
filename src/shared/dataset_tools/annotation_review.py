@@ -39,9 +39,30 @@ def _dual_quad_components(annotation_path: Path, image_path: Path) -> tuple[str,
     return ("outer_border", "graphic_border")
 
 
+def _dual_contour_components(annotation_path: Path, image_path: Path) -> tuple[str, ...]:
+    """Preflight a saved dense sidecar; review only complete independent paths."""
+    from .dual_contour_ground_truth import load_dual_contour_record, DualContourError
+    try:
+        result = load_dual_contour_record(annotation_path, image_path)
+    except (DualContourError, OSError, ValueError) as exc:
+        raise AnnotationReviewError(f"Dense contour review preflight failed: {exc}") from exc
+    if not result["geometry_complete"]:
+        raise AnnotationReviewError(
+            "Dense contour review requires complete outer and graphic contours"
+        )
+    if tuple(item["name"] for item in result["contours"]) != (
+        "outer_border", "graphic_border"
+    ):
+        raise AnnotationReviewError("Dense contour review requires both semantic components")
+    return ("outer_border", "graphic_border")
+
+
 # One registry for all supported review formats. No Studio-specific or
 # border-plugin-specific branching; register future validators here.
-REVIEW_FORMATS = {"dual_contour_proposal_v1": _dual_quad_components}
+REVIEW_FORMATS = {
+    "dual_contour_proposal_v1": _dual_quad_components,
+    "dual_contour_v1": _dual_contour_components,
+}
 
 
 def inspect_candidate(candidate: dict) -> dict:

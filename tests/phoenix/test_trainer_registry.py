@@ -68,3 +68,23 @@ def test_unimplemented_models_fail_explicitly(model_type, config):
 def test_unknown_model_fails_instead_of_defaulting_to_detectron2():
     with pytest.raises(UnsupportedTrainingConfiguration):
         resolve_trainer_kind("MysteryNet", {"dataset_type": "unknown"})
+
+
+
+def test_dual_contour_contract_resolves_to_dedicated_rgb_trainer():
+    config = {
+        "dataset_type": "dual_contour_segmentation",
+        "model_key": "dual_contour_unet",
+        "input_channels": 3,
+        "target_channels": 2,
+    }
+    assert resolve_trainer_kind("Dual-Contour U-Net", config) is TrainerKind.DUAL_CONTOUR_UNET
+
+
+def test_dual_contour_contract_rejects_generic_unet_substitution():
+    config = {
+        "dataset_type": "dual_contour_segmentation",
+        "model_key": "unet",
+    }
+    with pytest.raises(UnsupportedTrainingConfiguration):
+        resolve_trainer_kind("U-Net", config)

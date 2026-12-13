@@ -17,6 +17,7 @@ class TrainerKind(str, Enum):
     VIT = "vit"
     UNET = "unet"
     YOLO11S = "yolo11s"
+    DUAL_CONTOUR_UNET = "dual_contour_unet"
 
 
 class UnsupportedTrainingConfiguration(RuntimeError):
@@ -88,6 +89,15 @@ def resolve_trainer_kind(model_type: str, config: Dict[str, Any]) -> TrainerKind
 
     dataset_type = _text(config.get("dataset_type"))
     descriptor = _descriptor(model_type, config)
+
+    # Dedicated RGB dual-contour task: never route this contract through the
+    # photometric six-channel surface-defect trainer or generic detection.
+    if dataset_type == "dual_contour_segmentation":
+        if model_type != "Dual-Contour U-Net" or config.get("model_key") != "dual_contour_unet":
+            raise UnsupportedTrainingConfiguration(
+                "dual_contour_segmentation requires the registered Dual-Contour U-Net model."
+            )
+        return TrainerKind.DUAL_CONTOUR_UNET
 
     # Exact explicit detection option, never a generic YOLO fallback.
     if config.get("pipeline") == "YOLO11s Optimized" and model_type == "YOLO11s Optimized":
@@ -188,6 +198,10 @@ def create_trainer(model_type: str, config: Dict[str, Any]):
 
         trainer_config.setdefault("num_classes", 2)
         return UNetTrainer(trainer_config)
+
+    if kind is TrainerKind.DUAL_CONTOUR_UNET:
+        from .trainers.dual_contour_unet_trainer import DualContourUNetTrainer
+        return DualContourUNetTrainer(trainer_config)
 
     # Defensive guard if TrainerKind grows without factory support.
     raise UnsupportedTrainingConfiguration(f"No factory is registered for trainer kind '{kind}'.")

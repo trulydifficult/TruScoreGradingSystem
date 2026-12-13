@@ -75,6 +75,37 @@ tested change. See [ADR 0010](decisions/0010-authoritative-memory-and-session-re
 for the verification hierarchy. Current implementation states are maintained
 in SESSION_START, REFACTOR_STATUS, owner audits and the source itself.
 
+## Operator-confirmed staged model strategy — 2026-12-11 (ADR 0028)
+
+The first full-corpus model is the existing high-resolution RGB
+`dual_contour_unet`: 3-channel RGB input and two independent outer-card /
+printed-graphic masks. The operator-confirmed first full training target is
+524 sports-card images, fronts only. This target is not evidence that all
+samples have been reviewed/exported or are Phoenix-ready.
+
+This model is an intentional foundation and is expected to provide improved
+initial border proposals in Annotation Studio after inference integration.
+It is not the final architecture decision. Detectron2/PointRend and other
+candidate families may be compared later against the same reviewed held-out
+corpus. Do not delay this milestone to implement candidates.
+
+The 24-station centering measurement function is a separate second model or
+component consuming the two contours: top 5, bottom 5, left 7, right 7.
+Segmentation and measurement must retain separate contracts and acceptance.
+The pipeline is modular and each specialized model must have explicit
+versioned I/O, provenance, dataset contract and trainer support.
+
+Guru is intended as a multi-model orchestration/reasoning layer, not one
+monolithic model. R-Zero is an operator-provided inspiration/reference only,
+not an implementation requirement.
+
+**Current milestone:** verify and prepare the 524 front-only samples through
+the existing reviewed dual-contour workflow, publish a training-ready
+Phoenix job, and complete the first meaningful RGB dual-contour training.
+Back-side/year expansion, candidate architecture implementation,
+measurement-model implementation, photometric trainers and Guru orchestration
+are outside this milestone. See ADR 0028 and SESSION_START.md.
+
 ## Immediate accepted direction (not completed implementation)
 
 ADR 0012 corrects the YOLO11s-as-primary mistake: YOLO boxes can be a
@@ -85,3 +116,25 @@ then benchmark Detectron2/PointRend and other candidate masks/contours
 against **held-out human-reviewed physical boundary and station error**.
 Choose architecture and accuracy thresholds based on evidence, not the
 existence of a training pipeline.
+
+
+## Phoenix operational recovery requirement — 2026-12-11
+
+| ID | Origin | Capability / required output | How to verify acceptance |
+|---|---|---|---|
+| PHX-REC-01 | ENGINEERING + ADR 0027 | An interrupted supported training run can be continued into a new immutable run with complete optimizer/scheduler/precision/RNG/epoch/history state, preserved original best model, checkpoint integrity and parent-child provenance. The original run and dataset remain unchanged. | Compatibility rejection tests; restore-order tests; parent artifact hash preservation; unique child identity; state/epoch continuity; queue restart/recovery test; real native ROCm interruption → application restart → continuation. CI and a checkpoint load smoke test alone are insufficient. |
+
+This requirement is **IN PROGRESS / NOT RESUME-READY** until all ADR 0027
+source, CI and native ROCm acceptance gates pass. A fresh training run is not
+checkpoint recovery.
+
+
+### PHX-REC-01 implementation status — 2026-12-12
+
+Source implementation now includes queue-owned immutable continuation
+staging, checkpoint schema v2, pre-restore state validation, DataLoader
+generator state, best-checkpoint carry-forward and parent/child run lineage.
+All five PR #6 CI workflow families pass on source head `dc963cc`.
+Requirement remains **IN PROGRESS** because native ROCm interruption,
+application restart, queue continuation, parent hash preservation and
+successful held-out completion have not yet been verified.

@@ -737,3 +737,31 @@ positive exported count; failed/cancelled exports emit nothing. The test
 exercises the live AST entrypoint through cancel/success/writer failure.
 Latest Dataset Integrity run 38998658381 **PASSED 19 tests**.
 This is headless source-code evidence, NOT workstation GUI acceptance.
+
+## 2026-12-11 — PR #6 dual-contour workflow current-state addendum
+
+The historical audit above records earlier bbox/COCO defects and prior
+training blockers. Current PR #6 source has advanced beyond those dated
+findings. Reviewed branch head: `36f6851e60864e36300fa521d65e8ef98012fcbc`.
+
+Current source path:
+- Dense `dual_contour_v1` sidecars are separate from original quad proposals
+  and remain unreviewed until explicit review.
+- Dataset Studio import prepares missing sidecars without inventing
+  intermediate curvature.
+- Native-resolution mask previews are a separate explicit visual aid and
+  do not create receipts or training-ready labels.
+- Verification review binds both contours to exact sidecar and image hashes.
+- Final reviewed export requires valid receipts and produces two independent
+  native-resolution masks and COCO polygon instances with provenance.
+- Physical-card identity grouping prevents front/back leakage; strict
+  identity and minimum-card preconditions block invalid three-way splits.
+- A dedicated RGB/two-mask `DualContourUNetTrainer` is registered and
+  Dataset Studio has a staged publication route into Phoenix pending.
+
+All five PR #6 CI workflow families passed at head `36f6851`. Prior native
+five-epoch ROCm dual-contour training runs are recorded in HANDOFF.md.
+These do not establish full real-corpus acceptance, pixel-level annotation
+quality, approved 24-station measurement precision or final production model
+quality. The operator's actual corpus must be processed through the explicit
+conversion, preview, review and final export steps, with counts/logs inspected.

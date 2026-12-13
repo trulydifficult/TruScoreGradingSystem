@@ -91,6 +91,7 @@ def harness(*, total=3, index=2, rotation=-0.15, success=True):
         update_image_counter=lambda: events.append("counter"),
         events=events,
     )
+    editor.update_status = lambda message: setattr(editor, "status_message", message)
     for name in ("save_and_next_image", "_show_annotation_complete",
                  "_advance_to_next_image", "update_navigation_buttons"):
         setattr(editor, name, MethodType(studio_method(name), editor))
@@ -107,14 +108,17 @@ def test_final_space_saves_rotated_pixels_then_shows_three_of_three_completion()
     ]
     assert editor._successfully_saved_indices == {0, 1, 2}
     assert editor._annotation_complete
-    assert editor.image_label.message == "Annotation complete!\n3/3 successfully annotated"
-    assert editor.image_label.clear_calls == 1
+    assert editor.status_message == (
+        "Annotation complete! 3/3 successfully annotated — use Previous to review saved cards"
+    )
+    assert editor.image_label.clear_calls == 0
     assert editor.card_counter.message == "3/3 saved"
-    assert editor.original_image is None and editor.current_image is None
-    assert editor.current_image_path is None
-    assert editor.current_plugin_widget.current_image_path is None
-    assert editor.magnifier_display.clear_calls == 1
-    assert editor.prev_btn.enabled is False and editor.next_btn.enabled is False
+    assert editor.original_image == "original_pixels"
+    assert editor.current_image == "rotated_pixels"
+    assert editor.current_image_path == Path("/cards/card3.jpg")
+    assert editor.current_plugin_widget.current_image_path == "/cards/card3.jpg"
+    assert editor.magnifier_display.clear_calls == 0
+    assert editor.prev_btn.enabled is True and editor.next_btn.enabled is False
     assert editor.rotation_angle == -0.15, "Final card must not be straightened"
     assert editor.save_and_next_image() is False
     assert events == ["save_pixels", "save_labels"], "No repeated final Space export"
@@ -155,7 +159,9 @@ def test_partial_session_never_claims_all_cards_were_successfully_annotated():
     editor, _, _ = harness()
     editor._successfully_saved_indices = {0}
     assert editor.save_and_next_image() is True
-    assert editor.image_label.message == "Annotation session finished\n2/3 successfully saved"
+    assert editor.status_message == (
+        "Annotation session finished: 2/3 successfully saved — use Previous to review saved cards"
+    )
     assert editor.card_counter.message == "2/3 saved"
 
 
