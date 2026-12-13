@@ -180,17 +180,8 @@ class PhoenixTrainingQueueApp:
         self.window_visible = True
         
         # Theme colors matching TruScore
-        self.colors = {
-            'background': (30, 30, 35),
-            'panel': (40, 40, 45),
-            'header': (45, 45, 50),
-            'accent': (0, 191, 255),  # Cyan
-            'success': (76, 175, 80),
-            'warning': (255, 152, 0),
-            'error': (244, 67, 54),
-            'text': (240, 240, 240),
-            'text_dim': (160, 160, 160)
-        }
+        from modules.phoenix_trainer.phoenix_ui_theme import PHOENIX_COLORS, apply_phoenix_theme
+        self.colors = dict(PHOENIX_COLORS, panel=PHOENIX_COLORS["panel_bg"])
     
     def setup_dpg(self):
         """Initialize DearPyGUI and create main window"""
@@ -271,20 +262,9 @@ class PhoenixTrainingQueueApp:
         return [mode for mode in ("fp32", "fp16", "bf16") if caps.get(mode + "_compute")]
 
     def apply_theme(self):
-        """Apply TruScore theme"""
-        with dpg.theme() as global_theme:
-            with dpg.theme_component(dpg.mvAll):
-                dpg.add_theme_color(dpg.mvThemeCol_WindowBg, self.colors['background'])
-                dpg.add_theme_color(dpg.mvThemeCol_ChildBg, self.colors['panel'])
-                dpg.add_theme_color(dpg.mvThemeCol_Button, self.colors['accent'])
-                dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, (0, 150, 200))
-                dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, (0, 120, 170))
-                dpg.add_theme_color(dpg.mvThemeCol_Text, self.colors['text'])
-                dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, 5)
-                dpg.add_theme_style(dpg.mvStyleVar_WindowRounding, 7)
-        
-        dpg.bind_theme(global_theme)
-    
+        from modules.phoenix_trainer.phoenix_ui_theme import PHOENIX_COLORS, apply_phoenix_theme
+        apply_phoenix_theme(dpg, self.colors)
+
     def create_header(self):
         """Create queue controls and runtime status."""
         with dpg.group(horizontal=False):
@@ -877,6 +857,8 @@ class PhoenixTrainingQueueApp:
                 dpg.add_text("Edit settings, then save and approve before dispatch.")
                 fields = {}
                 dpg.add_text("Advanced Training Configuration", color=self.colors["success"])
+                dpg.add_text("Dual-contour training settings", color=self.colors["text_dim"])
+                dpg.add_separator()
                 dpg.add_text("Basic Settings", color=self.colors["accent"])
                 for key, label, default in (
                     ("epochs", "Epochs", 50),
@@ -929,7 +911,9 @@ class PhoenixTrainingQueueApp:
                 ):
                     dpg.add_text(label + ":")
                     fields[key] = dpg.add_input_double( default_value=float(editor_training.get(key, default)), format="%.8f", width=-1, callback=self._invalidate_configuration_edit, user_data=(dataset_id, key))
-                dpg.add_text("FP16/BF16 require GPU support. Scheduler: cosine annealing (backend fixed)", wrap=350)
+                dpg.add_separator()
+                dpg.add_text("LR Scheduler", color=self.colors["accent"])
+                dpg.add_text("Cosine annealing (fixed by backend)")
                 status_item = dpg.add_text("Ready" if self._configuration_ready(dataset) else "Configuration approval required", tag="configuration_status")
                 dpg.add_button(label="Save and Approve Configuration", callback=self._save_dual_contour_configuration, user_data=(dataset_id, fields, status_item))
             elif requested_training:
