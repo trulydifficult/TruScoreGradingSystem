@@ -685,20 +685,26 @@ class PhoenixTrainingQueueApp:
         else:
             for dataset in self.datasets:
                 with dpg.group(horizontal=False, parent="queue_list_container"):
-                    # Dataset card
-                    with dpg.child_window(height=110, border=True):
-                        dpg.add_text(f"📦 {dataset['name']}", color=self.colors['accent'])
-                        dpg.add_text(f"Model: {dataset['model_type']} | Priority: {dataset.get('priority',1)} | HW: {dataset.get('hardware_hint','cpu')}", color=self.colors['text_dim'])
-                        dpg.add_text(f"Images: {dataset.get('image_count',0)} | Status: {self._display_job_status(dataset)}", 
-                                   color=self.colors['text_dim'])
-                        
-                        # Selection button
-                        dpg.add_button(label="Select", 
-                                     callback=lambda s, a, u: self.select_dataset(u),
-                                     user_data=dataset['id'],
-                                     width=-1)
-                    
-                    dpg.add_spacer(height=5)
+                    # Keep selection visible regardless of global theme padding.
+                    # The former fixed 110px child gained its own scrollbar
+                    # after the shared Phoenix theme increased item spacing.
+                    with dpg.child_window(height=144, border=True, no_scrollbar=True):
+                        with dpg.group():
+                            dpg.add_text(f"📦 {dataset['name']}", color=self.colors['accent'])
+                            dpg.add_text(
+                                f"Model: {dataset['model_type']} | Priority: {dataset.get('priority',1)} | HW: {dataset.get('hardware_hint','cpu')}",
+                                color=self.colors['text_dim'],
+                            )
+                            dpg.add_text(
+                                f"Images: {dataset.get('image_count',0)} | Status: {self._display_job_status(dataset)}",
+                                color=self.colors['text_dim'],
+                            )
+                            dpg.add_button(
+                                label="Select",
+                                callback=lambda s, a, u: self.select_dataset(u),
+                                user_data=dataset['id'],
+                                width=-1,
+                            )
         
         # Update status text
         self.update_status_text()
