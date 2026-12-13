@@ -22,6 +22,7 @@ Enhancements:
 import dearpygui.dearpygui as dpg
 import threading
 import queue
+from collections import deque
 import json
 import sys
 import argparse
@@ -258,7 +259,14 @@ class PhoenixTrainer:
                 dpg.add_text("Run state: waiting", tag="run_state")
                 dpg.add_text("Best validation Dice: -- | Epoch duration: --", tag="analytics_summary")
             
-                # Loss plot placeholder
+                with dpg.plot(label="Live batch loss", height=200, width=-1):
+                    dpg.add_plot_legend()
+                    dpg.add_plot_axis(dpg.mvXAxis, label="Training epoch progress", tag="batch_loss_x")
+                    dpg.add_plot_axis(dpg.mvYAxis, label="Loss", tag="batch_loss_y")
+                    dpg.add_line_series([], [], label="Batch loss", parent="batch_loss_y", tag="batch_loss_series")
+                    dpg.add_line_series([], [], label="Epoch running loss", parent="batch_loss_y", tag="running_loss_series")
+
+                # Completed epoch loss
                 dpg.add_separator()
                 dpg.add_text("Loss Curve:", color=self.theme_colors['text_dim'])
                 with dpg.plot(label="Training Loss", height=200, width=-1):
@@ -1282,7 +1290,13 @@ class PhoenixTrainer:
             import time
             training_started = time.monotonic()
 
+            batch_history = deque(maxlen=600)
+
             def live_batch_callback(epoch, batch, total, loss, mean_loss, throughput):
+                batch_history.append(((epoch - 1) + batch / max(total, 1), float(loss), float(mean_loss)))
+                xs = [row[0] for row in batch_history]
+                self._queue_ui_value("batch_loss_series", [xs, [row[1] for row in batch_history]])
+                self._queue_ui_value("running_loss_series", [xs, [row[2] for row in batch_history]])
                 epochs = max(1, int(job["config"]["epochs"]))
                 fraction = min(1.0, ((epoch - 1) + batch / max(total, 1)) / epochs)
                 elapsed = time.monotonic() - training_started
@@ -1730,6 +1744,9 @@ class PhoenixTrainer:
                     if tag in ("loss_series", "val_loss_series"):
                         dpg.fit_axis_data("loss_x_axis")
                         dpg.fit_axis_data("loss_y_axis")
+                    elif tag in ("batch_loss_series", "running_loss_series"):
+                        dpg.fit_axis_data("batch_loss_x")
+                        dpg.fit_axis_data("batch_loss_y")
                     elif tag.endswith("_dice_series"):
                         dpg.fit_axis_data("dice_x_axis")
                     elif tag.endswith("_iou_series"):
