@@ -2355,3 +2355,17 @@ f4f598d/481086c/1856264 connect actual base trainer and held-out test execution 
 
 ### Dashboard integration gate
 f388793 adds AMD sensor tiles; 4f23ff5 groups queue settings into Training & Optimizer and Stability & Reproducibility with shared approval; 7f61fdb records per-run hardware_telemetry.jsonl; b63bd86 displays historical utilization, temperatures and power in independent results viewer; b77cf0c adds missing/interrupted sample regression. All five CI workflows passed at b77cf0c. Next native gate: existing reviewed 50-card dataset, repeat job, approve config, dispatch, inspect all trainer tabs and phase progress, complete held-out evaluation, inspect independent results and hardware history, verify next queued job dispatch while viewer remains open. No native GUI verification yet; historical telemetry is unavailable for old runs. Preserve all existing datasets and artifacts.
+
+
+## 2026-12-13 — Isolated Phoenix monitoring integration
+
+Branch: `integration/phoenix-monitoring`, based on `e3e6cd184a8751aed657943d816cb3a90a84c915`.
+Native-tested workstation baseline remains `4d227fd` (last reported; reverify before switching).
+- 05bf80e: psutil available RAM preflight.
+- 4b862e8: live batch and epoch-running loss, bounded 600 samples.
+- f054ff8: independent RAM/swap sampling, bounded 300 samples, system_memory_telemetry.jsonl.
+- c62d04d: optional TensorBoard initialization failure logging.
+- 98b7901: headless regression coverage for host telemetry and TensorBoard initialization.
+- Prior native environment evidence: protobuf 6.33.2 failed SummaryWriter import against generated 6.33.6; installing protobuf==6.33.6 resolved import and pip check. This is a verified workstation compatibility fix, not a universal dependency pin. Event file generation remains unverified.
+
+Tests committed but not yet executed. Live batch plot coverage and native UI acceptance remain pending. No later recovery commits adopted. Do not bulk pull, modify the original Vanguard worktree, or stage generated datasets/annotations/checkpoints. Verify local worktree, HEAD, status and collisions before any transition. Next: execute regression suite, inspect failures, verify native ROCm training and telemetry, then establish Codex startup safeguards.
