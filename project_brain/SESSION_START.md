@@ -1,11 +1,10 @@
 # NEW SESSION START HERE — TruScore active project state
 
-Snapshot: 2026-12-13. Always fetch the latest remote HEAD and CI before work.
+Snapshot: 2026-12-14. Always fetch the latest remote HEAD and CI before work.
 This is the sole current session snapshot. Historical instructions are preserved in [archive](history/SESSION_START_ARCHIVE_2026-12-13.md) and HANDOFF.md, not active backlog.
 
 ## Immediate objective
-Transition to Codex locally from the isolated monitoring worktree; complete remaining Phoenix UI and queue acceptance before multi-model expansion. Read [CODEX_LOCAL_HANDOFF.md](CODEX_LOCAL_HANDOFF.md) for startup checks and acceptance gates.
-Active integration branch: integration/phoenix-monitoring, base e3e6cd1. Last reported monitoring-test HEAD aff4e83; reverify. Protected Vanguard-pr6 baseline 4d227fd. PR #6 feature/annotation-dense-contour-canvas remains separate. Do not bulk pull or adopt later recovery changes yet.
+Preserve completed 524-card baseline; reconcile local Codex changes and exact training revision before integration. See [PHOENIX_524_BASELINE_2026-12-14.md](PHOENIX_524_BASELINE_2026-12-14.md). Prepare two coordinated development tracks: Phoenix model-by-model expansion and Card Manager-first application refactor/evaluation. Separate branches/workspaces require safe setup; no bulk PR6 adoption. Remote last verified 71bd1ed before this documentation update; local HEAD unknown. Original Vanguard and Vanguard-pr6 protected.
 
 ## Product mission
 Read PROJECT_MISSION.md, PROJECT_REQUIREMENTS.md and AGENTS.md. Precision sports-card grading/model factory; modular specialized models and explainable, truthful grading advice. Two independent native-resolution contours, physical outer and printed graphic. 24 centering stations: 5 top, 5 bottom, 7 left, 7 right. YOLO boxes are coarse proposals only. Current bootstrap model is RGB dual_contour_unet, independent binary masks, native 512 patches; see ADR 0028 on PR #6. Photometric stereo is separate modality. Never equate overlap with centering accuracy.
@@ -13,11 +12,11 @@ Read PROJECT_MISSION.md, PROJECT_REQUIREMENTS.md and AGENTS.md. Precision sports
 ## Evidence and open gates
 - Operator accepted basic quad workflow: adjust four points per border, Space saves and advances; dense editing optional. Preserve magnifier and revisit behavior.
 - Annotation proposals are not reviewed ground truth. Explicit dense conversion and mask previews precede SHA-bound review and final export. Physical-card grouped splits, no automatic rename/delete.
-- Recovered 50-card dataset has native training evidence. Full 524-card corpus readiness unverified.
+- Recovered 50-card dataset has native training evidence. Full 524-card run completed on operator evidence; see baseline record.
 - Native five-epoch run at ec3ce2c reported held-out mean Dice 92.96%, IoU 86.93%; not production acceptance. Native epoch graph fix at 4d227fd verified. Protobuf 6.33.6 resolved SummaryWriter import failure and pip check locally; event files unverified.
 - Integration commits 05bf80e, 4b862e8, f054ff8, c62d04d implement available RAM, live loss, host memory telemetry and optional TensorBoard initialization isolation. Operator verified at 4f9c9e1 (2026-12-13): 7/7 project-memory tests and 85/85 Phoenix tests passed in isolated /home/dewster/Vanguard-monitoring-test using shared ROCm venv; one torch.jit.interface deprecation warning. Earlier 5/5 monitoring/AMD telemetry passed at ce0cdc3. GitHub push/PR CI workflows at 4f9c9e1 had no runs because branch filters require PR or designated branches. Native acceptance subsequently passed as described below. No pull into Vanguard-pr6. Handoff 5c0c8c1 and Codex procedure 6685b09 committed.
 - Later checkpoint recovery implementation on PR #6 is not adopted or native accepted here. Review separately after monitoring acceptance.
-- No production model accuracy, full corpus acceptance, photometric stereo training or complete grading pipeline claimed.
+- No production model accuracy, photometric stereo training or complete grading pipeline claimed. Full-corpus training acceptance is operator-reported; geometric evaluation remains open.
 
 ## Operator-approved Phoenix interface direction (2026-12-13)
 Native standalone GUI smoke at 4f9c9e1 passed: ROCm detection, RAM/swap and GPU/VRAM live histories, AMD sensor tiles and analytics plot initialization. Native five-epoch FP16 ROCm acceptance at 4f9c9e1 completed in isolated worktree, run test5_Recovered__20261213_103147_316956. Operator screenshots verify live batch/running loss, epoch loss/Dice/IoU, full-width queue-managed view, RAM/swap/GPU histories, best/final and five epoch checkpoints, nonempty TensorBoard event file and both telemetry JSONL files in artifact inventory. Held-out five images mean Dice 0.9295736081935302, mean IoU approximately 0.8693, matching prior baseline to displayed precision. Artifact contents not independently parsed; full queue scheduling and recovery not tested. UI regressions: restore copy-to-clipboard controls for Training Console, Resolved Configuration and Results & Artifacts by recovering earlier implementation; make results text area resize with available window. Epoch plots need visible single-point markers. Preserve queue design requirements. RAM bar represents used memory while overlay reports available; clarify labeling.
@@ -44,3 +43,6 @@ The operator prefers the trainer's deep navy/rounded blue DearPyGUI styling over
 
 ## Rules
 Current source and verified runtime behavior govern implementation claims. Read relevant project_brain documents and inspect current and historical code before changes. Checkplz is archaeology only. Preserve user data, existing working behavior and prior runs. No destructive operations or fabricated results. Execute authorized tasks and report actual blockers. Update continuity records after substantial work.
+
+## 2026-12-14 superseding continuation
+> **Current integration authority (2026-12-14):** Read [SESSION_START.md](SESSION_START.md), [CODEX_LOCAL_HANDOFF.md](CODEX_LOCAL_HANDOFF.md) and [PHOENIX_524_BASELINE_2026-12-14.md](PHOENIX_524_BASELINE_2026-12-14.md). Operator-reported 524-card, 50-epoch ROCm run completed; held-out 53 images mean Dice 0.9942433330615006, IoU 0.9885937936022262. Exact local training source revision and unpushed Codex changes require reconciliation. Full-image geometry and recovery remain unverified. Protect all workspaces and artifacts. Older conflicting status is historical.

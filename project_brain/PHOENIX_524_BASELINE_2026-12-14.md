@@ -1,0 +1,50 @@
+# Phoenix full-corpus reference baseline — 2026-12-14
+
+Evidence: operator supplied run.json, test_metrics.json, resolved training configuration, full 50-epoch history and GUI screenshots. Not independent execution or CI. Remote integration/phoenix-monitoring was 71bd1ed620d1bd407376a43226bfad3167ac632d when documented; exact local source revision used for training is not established. Local Codex changes are not included in this documentation commit.
+
+## Run and results
+
+- Run ID: First_DualContour_20261214_100816_identity_20261214_105640__20261214_111128_927676
+- Run directory: /home/dewster/Vanguard-monitoring-test/models/trained/First_DualContour_20261214_100816_identity_20261214_105640__20261214_111128_927676
+- Queue job suffix: 475703119662423ea3e7f095ad4639ce. Dataset path at start was under exports/training_queue/active; locate actual completed path before use.
+- Dataset: 524 images reported; 53 held-out test images. Fingerprint kind structure-size-mtime-sha256, SHA256 b24cc85a6e96ab81b4bddaf97f3b878bac76b6e6a0f52df84bfa63c4ae8fe3a3, 1578 files, 652364450 bytes. This is not a cryptographic content hash of every image.
+- Started 2026-12-14T17:11:28.927830+00:00; ended 2026-12-14T22:00:20.131473+00:00; duration 4h48m51s; status completed, error null.
+- Best validation mean Dice 0.9945512605403035 at epoch 40; final validation mean Dice 0.9943581106501956, mean IoU 0.9888165516157715.
+- Held-out checkpoint: best_model.pth.
+
+| Held-out metric | Value |
+|---|---:|
+| Outer Dice | 0.9988228342074565 |
+| Graphic Dice | 0.9896638319155445 |
+| Mean Dice | 0.9942433330615006 |
+| Outer IoU | 0.9976484365949126 |
+| Graphic IoU | 0.9795391506095397 |
+| Mean IoU | 0.9885937936022262 |
+
+Train loss 0.21893789020404752 to 0.009436682402962032; validation loss 0.11885339131650444 to 0.034359316770470424; minimum validation loss 0.031616946421057106 at epoch 26. Validation overlap plateaued with modest later improvements. No production grading accuracy established. Prior 50-card run mean test Dice 0.9295736081935302, IoU 0.8693247734743295 is a different dataset/duration, not controlled comparison.
+
+## Resolved configuration (declared, not proof every control is consumed)
+
+Dual-Contour U-Net, dual_contour_unet, RGB 3 inputs, 2 independent binary targets, native 512px patches, 50 epochs, batch 4, FP16 mixed precision, cuda device via ROCm, AdamW LR 0.0001, weight decay 0.01, cosine annealing, deterministic seed 42, workers 2, clipping 1.0 enabled, accumulation disabled/1, early stopping disabled (patience 10, delta 0.001), checkpoint interval 1, save_best_only true, mean_dice max, advanced monitoring true. Declared dropout and label smoothing 0.10000000149011612, warmup 5, color/flip/rotation true, crop/noise false; active learning and uncertainty disabled, entropy threshold 0.2, no extra modalities, fusion null, output format empty, resume_from null.
+
+## Artifacts and acceptance
+
+Inventory reports best/final weights, all 50 epoch checkpoints (~19.38 GB combined), dataset_manifest.json, environment.json, model_config.json, run.json, run.log, metrics.jsonl, training_config.json, training_history.json, test_metrics.json, TensorBoard event file (26668 bytes), hardware_telemetry.jsonl (1636734 bytes), system_memory_telemetry.jsonl (837018 bytes), trainer history log. Preserve entire run and dataset/split, do not delete or overwrite. Verify hashes and backup locally; no weights or card data in Git. Candidate reference baseline, not production promotion.
+
+Operator screenshots at epoch 26: 99% GPU utilization, 5.99/23.98 GiB VRAM, 7.62 GiB available RAM, 4.51 GiB swap, edge 68 C, junction 88 C, memory 86 C, 27.8 patches/s. Epoch times mostly 336–347s after first 493s. Sustained training acceptance achieved on operator evidence; no independent leak or thermal certification.
+
+## Open issues
+
+- Hardware results history shows 4599 samples / ~153 minutes vs ~289-minute run; investigate recorder lifetime, timestamp and display truncation.
+- Declared warmup 5 but LR history decreases from first epoch (0.00009990133642141359) to zero; audit actual control wiring including dropout, label smoothing, augmentation.
+- save_best_only true alongside all 50 checkpoints; clarify best-model selection vs recovery retention. Do not delete checkpoints. Verify final_model provenance (size alone is not proof).
+- Verify exact local Git revision/diff, dataset split membership and physical identity provenance, per-image metrics and metric aggregation; no independent leakage audit yet.
+- Native full-image inference, contour geometry, interrupted-run recovery, other model types remain unaccepted.
+- Legacy TestNNN.jpg reviewed export initially blocked by missing six-digit physical_card_id and split_manifest. Operator subsequently trained identity-suffixed export. Local migration implementation not inspected; preserve originals and review receipts. Verification tab should support fronts, backs, paired/mixed collections, explicit mapping approval, duplicate/repeat scan grouping, specific split errors.
+- Codex 0.177.4 linked-worktree hook discovery resolves primary checkout .codex; operator reported live zero hooks and standalone control success, seven hook tests passed. No primary checkout modification authorized. Local hook implementation not on verified remote; reconcile separately.
+
+## Operator direction after baseline
+
+Two coordinated development sessions, isolated branches/workspaces after preserving baseline and reconciling local changes. A: Phoenix, enable each offered dataset/model type with actual trainer, validation, real training and tests; complete advanced config and recovery. B: application, audit Card Manager first and then one menu/window at a time; recover existing code, separate coherent responsibilities, proper error handling and calls, preserve workflows/theme/layout/usability while improving enterprise polish. No wholesale rewrite. Shared contracts and integration review; coordinate GPU/RAM use; no concurrent heavy training by default. Earlier broad PySide migration gate remains until multi-model support; targeted Card Manager evaluation/refactoring can proceed in parallel. No branches created by this record.
+
+Card Manager should be model-testing laboratory: checkpoint selection, native-resolution inference and overlays, ground truth comparisons, per-card boundary displacement (mean, percentile, max), 1/2/5px tolerance, corner errors, 24-point centering (5 top/bottom, 7 left/right), repeat scans, compare old annotation model. Audit all current and historical pipelines before implementing. Modular replaceable/versioned grading plugins with explicit dependencies, evidence, errors, promotion/rollback; corner and edge models, photometric stereo and surface tests, scoring separated. Market API data retained only as permitted with provenance and historical observations; Guru R-Zero-inspired agents retrieve/verify/reconcile, not fabricate knowledge. Operator reports ~500GB local archives: future read-only code inventory, no bulk upload or deletion. Commercial objective is reliable repeatable grading, not overlap claims.

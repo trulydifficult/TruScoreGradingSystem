@@ -1,6 +1,6 @@
 ## 2026-12-11 — Completed-batch review navigation (PR #6)
 
-> **Current integration authority (2026-12-13):** Read [SESSION_START.md](SESSION_START.md) and [CODEX_LOCAL_HANDOFF.md](CODEX_LOCAL_HANDOFF.md). Active branch integration/phoenix-monitoring; Codex workspace /home/dewster/Vanguard-monitoring-test, last reported HEAD aff4e83. Native five-epoch ROCm acceptance at 4f9c9e1, 92 tests at a7c9169, queue Select visibility at aff4e83. Remaining configuration/dispatch/clipboard/markers/recovery and multi-model gates are open. Older conflicting status below is historical. Protect original Vanguard and Vanguard-pr6; no bulk PR6 adoption or PySide migration before multi-dataset training gate.
+> **Current integration authority (2026-12-14):** Read [SESSION_START.md](SESSION_START.md), [CODEX_LOCAL_HANDOFF.md](CODEX_LOCAL_HANDOFF.md) and [PHOENIX_524_BASELINE_2026-12-14.md](PHOENIX_524_BASELINE_2026-12-14.md). Operator-reported 524-card, 50-epoch ROCm run completed; held-out 53 images mean Dice 0.9942433330615006, IoU 0.9885937936022262. Exact local training source revision and unpushed Codex changes require reconciliation. Full-image geometry and recovery remain unverified. Protect all workspaces and artifacts. Older conflicting status is historical.
 
 
 - Completion no longer clears the final loaded image/plugin/magnifier state.

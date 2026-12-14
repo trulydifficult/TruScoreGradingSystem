@@ -1,6 +1,6 @@
 # TruScoreGradingSystem — Project Bootstrap
 
-> **Current integration authority (2026-12-13):** Read [SESSION_START.md](SESSION_START.md) and [CODEX_LOCAL_HANDOFF.md](CODEX_LOCAL_HANDOFF.md) before interpreting this document. Active monitoring branch: integration/phoenix-monitoring. Last reported native HEAD: 4d227fd; reverify. Monitoring changes and initial regression tests are committed, not acceptance-tested. Older branch/status/next-task statements below are historical evidence where they conflict with the active snapshot. No later recovery changes adopted. Protect both worktrees and operator data.
+> **Current integration authority (2026-12-14):** Read [SESSION_START.md](SESSION_START.md), [CODEX_LOCAL_HANDOFF.md](CODEX_LOCAL_HANDOFF.md) and [PHOENIX_524_BASELINE_2026-12-14.md](PHOENIX_524_BASELINE_2026-12-14.md). Operator-reported 524-card, 50-epoch ROCm run completed; held-out 53 images mean Dice 0.9942433330615006, IoU 0.9885937936022262. Exact local training source revision and unpushed Codex changes require reconciliation. Full-image geometry and recovery remain unverified. Protect all workspaces and artifacts. Older conflicting status is historical.
 
 
 ## Purpose

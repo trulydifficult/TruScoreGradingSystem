@@ -25,3 +25,10 @@ Record exact accepted SHA, environment, evidence and unresolved issues in SESSIO
 
 ## Codex operating contract
 Open the active worktree as project, use shared interpreter explicitly, require approval for destructive or external environment changes. Keep logs in dedicated files. Execute authorized work rather than repeatedly asking permission; report blockers precisely. Use repository archaeology before replacing functionality. Keep one active session snapshot and chronological handoff. No background execution claims. This is a proposed local startup procedure, not a tested automated startup script.
+
+
+## 2026-12-14 — Full 524-card Phoenix training milestone
+
+> **Current integration authority (2026-12-14):** Read [SESSION_START.md](SESSION_START.md), [CODEX_LOCAL_HANDOFF.md](CODEX_LOCAL_HANDOFF.md) and [PHOENIX_524_BASELINE_2026-12-14.md](PHOENIX_524_BASELINE_2026-12-14.md). Operator-reported 524-card, 50-epoch ROCm run completed; held-out 53 images mean Dice 0.9942433330615006, IoU 0.9885937936022262. Exact local training source revision and unpushed Codex changes require reconciliation. Full-image geometry and recovery remain unverified. Protect all workspaces and artifacts. Older conflicting status is historical.
+
+Preserve reference candidate and all artifacts. Parallel development direction and outstanding verification are recorded in the baseline report. Documentation only; local source changes not synchronized.

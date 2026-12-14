@@ -2373,3 +2373,10 @@ Tests committed but not yet executed. Live batch plot coverage and native UI acc
 
 ## 2026-12-13 — Codex transition checkpoint
 Native ROCm monitoring acceptance at 4f9c9e1; 7 memory + 85 Phoenix tests at a7c9169; operator verified shared trainer-style queue theme and aff4e83 Select visibility. New card regression result not reported. Queue save/dispatch, complete supported advanced settings, clipboard, first-epoch markers and recovery remain open. Operator requires real multi-dataset training before wider PySide migration. Use isolated Vanguard-monitoring-test and shared venv; preserve original and pr6. torch.jit.interface warning in installed torch during artifact test requires local traceback before any fix. See SESSION_START and CODEX_LOCAL_HANDOFF for next steps. No claim of completed migration or production model quality.
+
+
+## 2026-12-14 — Full 524-card Phoenix training milestone
+
+> **Current integration authority (2026-12-14):** Read [SESSION_START.md](SESSION_START.md), [CODEX_LOCAL_HANDOFF.md](CODEX_LOCAL_HANDOFF.md) and [PHOENIX_524_BASELINE_2026-12-14.md](PHOENIX_524_BASELINE_2026-12-14.md). Operator-reported 524-card, 50-epoch ROCm run completed; held-out 53 images mean Dice 0.9942433330615006, IoU 0.9885937936022262. Exact local training source revision and unpushed Codex changes require reconciliation. Full-image geometry and recovery remain unverified. Protect all workspaces and artifacts. Older conflicting status is historical.
+
+Preserve reference candidate and all artifacts. Parallel development direction and outstanding verification are recorded in the baseline report. Documentation only; local source changes not synchronized.
