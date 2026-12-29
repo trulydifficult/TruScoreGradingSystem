@@ -2,6 +2,9 @@
 
 ## Corner and edge annotation — 2026-12-29
 
+The [weekly checkpoint](history/WEEKLY_2026-12-29.md) records the branch,
+Dataset Studio work, operator acceptance, verification and open test gates.
+
 Start with [ADR 0028](decisions/0028-corner-edge-grading-ownership.md) for
 the history, shared controls, physical 200 px ownership and model limits.
 Use the [corner operator guide](ANNOTATION_STUDIO_CORNERS.md) for daily

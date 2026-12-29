@@ -206,6 +206,10 @@ CLAUDE.md
 /src/shared/annotations/dual_contour_ground_truth/
 /src/shared/annotations/dual_contour_mask_previews/
 
+# Editable RGB operator exports contain original scans and per-position labels.
+/src/shared/annotations/Corners/
+/src/shared/annotations/edges/
+
 # Beads / Dolt files (added by bd init)
 .dolt/
 *.db
