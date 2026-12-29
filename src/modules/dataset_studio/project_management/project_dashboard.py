@@ -1,191 +1,186 @@
-#!/usr/bin/env python3
-"""
-TruScore Project Dashboard (PyQt6 Version)
-Lightweight project management interface with lazy loading
-EXACT conversion from CustomTkinter to PyQt6
-"""
-
-# PyQt6 imports (converted from customtkinter)
+"""The standalone Studio's project name, create/load actions and recent project cards."""
+from pathlib import Path
 from PyQt6.QtWidgets import (
-    QFrame, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QPushButton,
-    QScrollArea, QWidget, QMessageBox, QInputDialog, QListWidget, QListWidgetItem
+    QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QLabel,
+    QPushButton, QVBoxLayout, QWidget,
 )
 from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtGui import QFont
-
-from pathlib import Path
-from typing import Optional, Callable
-import sys
-
-# Add path for imports
-project_root = Path(__file__).parent.parent.parent.parent
-from modules.dataset_studio.project_management.project_manager import ProjectManager
+from PyQt6.QtGui import QColor, QFont
+from shared.essentials.truscore_logging import setup_truscore_logging
 from shared.essentials.truscore_theme import TruScoreTheme
+from shared.essentials.static_background import StaticBackgroundImage
+from shared.essentials.enhanced_glassmorphism import GlassmorphicPanel, GlassmorphicFrame
+from shared.essentials.premium_text_effects import GlowTextLabel
+from shared.essentials.button_styles import (
+    get_neon_glow_button_style, get_quantum_button_style, get_simple_glow_button_style,
+)
 
-# Styled message box helpers for readable dialogs
-from PyQt6.QtWidgets import QMessageBox as _QMB
 
-def styled_information(parent, title, text):
-    msg = _QMB(parent)
-    msg.setIcon(_QMB.Icon.Information)
-    msg.setWindowTitle(title)
-    msg.setText(text)
-    TruScoreTheme.style_message_box(msg)
-    return msg.exec()
+class ProfessionalButton(QPushButton):
+    """Enterprise-grade button with glassmorphism and animations"""
 
-def styled_warning(parent, title, text):
-    msg = _QMB(parent)
-    msg.setIcon(_QMB.Icon.Warning)
-    msg.setWindowTitle(title)
-    msg.setText(text)
-    TruScoreTheme.style_message_box(msg)
-    return msg.exec()
+    def __init__(self, text="", parent=None, primary=False):
+        super().__init__(text, parent)
+        self.primary = primary
+        self.setup_styling()
+        self.setup_effects()
 
-def styled_critical(parent, title, text):
-    msg = _QMB(parent)
-    msg.setIcon(_QMB.Icon.Critical)
-    msg.setWindowTitle(title)
-    msg.setText(text)
-    TruScoreTheme.style_message_box(msg)
-    return msg.exec()
+    def setup_styling(self):
+        """Apply professional button styling using premium button styles"""
+        # Use the correct premium button styles with real transparency
+        if self.primary:
+            self.setStyleSheet(get_quantum_button_style())
+        else:
+            self.setStyleSheet(get_neon_glow_button_style())
 
-def styled_question(parent, title, text, buttons=_QMB.StandardButton.Yes | _QMB.StandardButton.No, default=_QMB.StandardButton.No):
-    msg = _QMB(parent)
-    msg.setIcon(_QMB.Icon.Question)
-    msg.setWindowTitle(title)
-    msg.setText(text)
-    msg.setStandardButtons(buttons)
-    msg.setDefaultButton(default)
-    TruScoreTheme.style_message_box(msg)
-    return msg.exec()
+    def setup_effects(self):
+        """Add enterprise visual effects with professional polish"""
+        # Professional drop shadow effect for buttons
+        shadow_effect = QGraphicsDropShadowEffect()
+        shadow_effect.setBlurRadius(8)   # Moderate blur for buttons
+        shadow_effect.setColor(QColor(TruScoreTheme.VOID_BLACK))
+        shadow_effect.setOffset(0, 2)    # Subtle offset for depth
+        self.setGraphicsEffect(shadow_effect)
 
-class ProjectDashboard(QFrame):
-    """
-    Lightweight project management dashboard (PyQt6 Version)
-    Shows before heavy enterprise systems load
-    """
-    
-    # PyQt6 signal for project selection
-    project_selected = pyqtSignal(object)
-    
-    def __init__(self, parent, on_project_selected: Optional[Callable] = None):
-        """
-        Initialize project dashboard - EXACT conversion
-        
-        Args:
-            parent: Parent widget
-            on_project_selected: Callback when project is selected
-        """
+
+class ProjectDashboard(QWidget):
+    """Professional Dashboard View - Project Selection Interface"""
+
+    create_project_requested = pyqtSignal(str)  # project_name
+    load_project_requested = pyqtSignal(str)  # project_path
+
+    def __init__(self, parent=None):
         super().__init__(parent)
-        
-        # Set frame styling (converted from fg_color)
-        self.setStyleSheet(f"""
-            QFrame {{
-                background-color: {TruScoreTheme.QUANTUM_DARK};
-                border-radius: 10px;
-            }}
-        """)
-        
-        self.on_project_selected = on_project_selected
-        self.project_manager = ProjectManager()
-        self.selected_project = None
-        
+        self.logger = setup_truscore_logging("DatasetStudio.Dashboard", "dataset_studio.log")
+        self.selected_project_path = None
+        self.main_window = parent  # Store reference to main window
         self.setup_ui()
-        self.refresh_projects()
-    
+
     def setup_ui(self):
-        """Setup the dashboard UI - EXACT conversion"""
-        
-        # Main layout (converted from grid)
-        main_layout = QGridLayout(self)
-        main_layout.setContentsMargins(0, 0, 0, 0)
-        main_layout.setSpacing(0)
-        
-        # Configure grid weights (converted from grid_columnconfigure/rowconfigure)
-        main_layout.setColumnStretch(0, 1)
-        main_layout.setRowStretch(1, 1)
-        
-        # Header
-        header_frame = QFrame()
-        header_frame.setStyleSheet(f"""
-            QFrame {{
-                background-color: {TruScoreTheme.NEURAL_GRAY};
-                border-radius: 10px;
-            }}
-        """)
-        main_layout.addWidget(header_frame, 0, 0)
-        
-        # Header layout
+        """Create professional dashboard interface"""
+        # Add static background image (random from shared/essentials/background folder)
+        bg_folder = Path(__file__).resolve().parents[3] / "shared" / "essentials" / "background"
+        self.background = StaticBackgroundImage(self, background_folder=str(bg_folder))
+        self.background.setGeometry(0, 0, self.width(), self.height())
+        self.background.lower()  # Send to back
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(40, 40, 40, 40)
+        layout.setSpacing(30)
+
+        # Set transparent background so static background shows through
+        self.setStyleSheet("ProjectDashboard { background-color: transparent; }")
+
+        # Header Section with REAL Glassmorphism
+        header_frame = GlassmorphicPanel(self, accent_color=QColor(TruScoreTheme.NEON_CYAN))
         header_layout = QVBoxLayout(header_frame)
-        header_layout.setContentsMargins(20, 20, 20, 20)
-        
-        # Title (converted from CTkLabel)
-        title_label = QLabel("TruScore Project Dashboard")
-        title_label.setFont(TruScoreTheme.get_font("Permanent Marker", 24, "Arial"))
-        title_label.setStyleSheet(f"color: {TruScoreTheme.NEON_CYAN};")
+        header_layout.setContentsMargins(30, 20, 30, 20)
+
+        # Main Title
+        title_label = QLabel("TruScore Dataset Studio")
+        title_label.setFont(TruScoreTheme.get_font(TruScoreTheme.FONT_FAMILY, 28))
+        title_label.setStyleSheet(f"color: {TruScoreTheme.GHOST_WHITE};")
         title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         header_layout.addWidget(title_label)
-        
-        # Subtitle (converted from CTkLabel)
-        subtitle_label = QLabel("Select an existing project or create a new one to begin")
-        subtitle_label.setFont(TruScoreTheme.get_font("Permanent Marker", 14))
-        subtitle_label.setStyleSheet(f"color: {TruScoreTheme.GHOST_WHITE};")
+
+        # Subtitle
+        subtitle_label = QLabel("Enterprise-Grade AI Dataset Creation Platform")
+        subtitle_label.setFont(TruScoreTheme.get_font(TruScoreTheme.FONT_FAMILY, 16))
+        subtitle_label.setStyleSheet(f"color: {TruScoreTheme.NEON_CYAN}; margin-top: 5px;")
         subtitle_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         header_layout.addWidget(subtitle_label)
-        
-        # Main content area (converted from CTkFrame)
-        content_frame = QFrame()
-        content_frame.setStyleSheet("background-color: transparent;")
-        main_layout.addWidget(content_frame, 1, 0)
-        
-        # Content layout (converted from grid)
-        content_layout = QGridLayout(content_frame)
-        content_layout.setContentsMargins(20, 0, 20, 20)
-        content_layout.setSpacing(10)
-        
-        # Configure content grid weights
-        content_layout.setColumnStretch(0, 2)
-        content_layout.setColumnStretch(1, 1)
-        content_layout.setRowStretch(0, 1)
-        
-        # Projects list
-        self.setup_projects_list(content_frame, content_layout)
-        
-        # Controls panel
-        self.setup_controls_panel(content_frame, content_layout)
-    
-    def setup_projects_list(self, parent, layout):
-        """Setup the projects list - EXACT conversion"""
-        
-        # Projects frame (converted from CTkFrame)
-        projects_frame = QFrame()
-        projects_frame.setStyleSheet(f"""
-            QFrame {{
-                background-color: {TruScoreTheme.NEURAL_GRAY};
-                border-radius: 10px;
+
+        layout.addWidget(header_frame)
+
+        # Project Name Input Section
+        name_frame = GlassmorphicPanel(self, accent_color=QColor(TruScoreTheme.QUANTUM_GREEN))
+        name_layout = QVBoxLayout(name_frame)
+        name_layout.setContentsMargins(30, 20, 30, 20)
+
+        # Project Name Label
+        name_title = QLabel("Project Name")
+        name_title.setFont(TruScoreTheme.get_font(TruScoreTheme.FONT_FAMILY, 18, 'bold'))
+        name_title.setStyleSheet(f"color: {TruScoreTheme.NEON_CYAN}; margin-bottom: 10px;")
+        name_layout.addWidget(name_title)
+
+        # Project Name Input Field with glassmorphic transparency
+        from PyQt6.QtWidgets import QLineEdit
+        self.project_name_input = QLineEdit()
+        self.project_name_input.setPlaceholderText("Enter your dataset project name (e.g., 'Card Border Detection v1.0')")
+        self.project_name_input.setFont(TruScoreTheme.get_font(TruScoreTheme.FONT_FAMILY, 14))
+        self.project_name_input.setStyleSheet(f"""
+            QLineEdit {{
+                background-color: rgba(30, 41, 59, 0.3);
+                border: 2px solid {TruScoreTheme.PLASMA_BLUE};
+                border-radius: 8px;
+                padding: 12px 15px;
+                color: {TruScoreTheme.GHOST_WHITE};
+                font-size: 14px;
+            }}
+            QLineEdit:focus {{
+                border-color: {TruScoreTheme.NEON_CYAN};
+                background-color: rgba(30, 41, 59, 0.5);
+            }}
+            QLineEdit::placeholder {{
+                color: {TruScoreTheme.NEURAL_GRAY};
             }}
         """)
-        layout.addWidget(projects_frame, 0, 0)
-        
-        # Projects frame layout
-        projects_layout = QVBoxLayout(projects_frame)
-        projects_layout.setContentsMargins(20, 20, 20, 20)
-        projects_layout.setSpacing(10)
-        
-        # Projects header (converted from CTkLabel)
-        projects_header = QLabel("Available Projects")
-        projects_header.setFont(TruScoreTheme.get_font("Permanent Marker", 18, "Arial"))
-        projects_header.setStyleSheet(f"color: {TruScoreTheme.GHOST_WHITE};")
-        projects_header.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        projects_layout.addWidget(projects_header)
-        
-        # Projects scrollable area (converted from CTkScrollableFrame)
-        self.projects_scroll = QScrollArea()
-        self.projects_scroll.setStyleSheet(f"""
+        name_layout.addWidget(self.project_name_input)
+
+        layout.addWidget(name_frame)
+
+        # Action Cards Section
+        cards_frame = QFrame()
+        cards_layout = QHBoxLayout(cards_frame)
+        cards_layout.setSpacing(30)
+
+        # Create New Project Card
+        create_card = self.create_action_card(
+            "Create New Project",
+            "Start a new dataset creation project with\nadvanced AI model configuration",
+            "",
+            True
+        )
+        create_card.clicked.connect(self.handle_create_project_click)
+        cards_layout.addWidget(create_card)
+
+        # Load Existing Project Card
+        load_card = self.create_action_card(
+            "Load Existing Project",
+            "Continue working on an existing\ndataset creation project",
+            "",
+            False
+        )
+        load_card.clicked.connect(self.handle_load_project)
+        cards_layout.addWidget(load_card)
+
+        layout.addWidget(cards_frame)
+
+        # Recent Projects Section
+        self.recent_frame = GlassmorphicPanel(self, accent_color=QColor(TruScoreTheme.PLASMA_BLUE))
+        self.recent_layout = QVBoxLayout(self.recent_frame)
+        self.recent_layout.setContentsMargins(20, 15, 20, 15)
+
+        # Recent projects header with glow effect
+        recent_title = GlowTextLabel("Recent Projects")
+        recent_title.setFont(TruScoreTheme.get_font(TruScoreTheme.FONT_FAMILY, 18, 'bold'))
+        self.recent_layout.addWidget(recent_title)
+
+        # Recent projects scrollable list (ALL projects, not just 5!)
+        from PyQt6.QtWidgets import QScrollArea
+
+        self.projects_scroll_area = QScrollArea()
+        self.projects_scroll_area.setWidgetResizable(True)
+        self.projects_scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.projects_scroll_area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+
+        # Make viewport transparent too!
+        self.projects_scroll_area.viewport().setStyleSheet("background-color: transparent;")
+
+        self.projects_scroll_area.setStyleSheet(f"""
             QScrollArea {{
-                background-color: {TruScoreTheme.QUANTUM_DARK};
-                border-radius: 8px;
                 border: none;
+                background-color: transparent;
             }}
             QScrollBar:vertical {{
                 background-color: {TruScoreTheme.NEURAL_GRAY};
@@ -198,475 +193,353 @@ class ProjectDashboard(QFrame):
                 min-height: 20px;
             }}
         """)
-        self.projects_scroll.setWidgetResizable(True)
-        projects_layout.addWidget(self.projects_scroll)
-        
-        # Projects list widget
-        self.projects_list = QListWidget()
-        self.projects_list.setStyleSheet(f"""
-            QListWidget {{
-                background-color: {TruScoreTheme.VOID_BLACK};
-                color: {TruScoreTheme.GHOST_WHITE};
-                border: 1px solid {TruScoreTheme.NEURAL_GRAY};
-                font-family: {"Permanent Marker"};
-                font-size: 14px;
-                font-weight: bold;
-            }}
-            QListWidget::item {{
-                padding: 12px;
-                border-bottom: 1px solid {TruScoreTheme.NEURAL_GRAY};
-                color: {TruScoreTheme.GHOST_WHITE};
-            }}
-            QListWidget::item:selected {{
-                background-color: {TruScoreTheme.PLASMA_BLUE};
-                color: {TruScoreTheme.VOID_BLACK};
-                font-weight: bold;
-            }}
-            QListWidget::item:hover {{
-                background-color: {TruScoreTheme.NEON_CYAN};
-                color: {TruScoreTheme.VOID_BLACK};
-            }}
-        """)
-        self.projects_list.itemSelectionChanged.connect(self.on_project_selection_changed)
-        self.projects_scroll.setWidget(self.projects_list)
-    
-    def setup_controls_panel(self, parent, layout):
-        """Setup the controls panel - EXACT conversion"""
-        
-        # Controls frame (converted from CTkFrame)
-        controls_frame = QFrame()
-        controls_frame.setStyleSheet(f"""
-            QFrame {{
-                background-color: {TruScoreTheme.NEURAL_GRAY};
-                border-radius: 10px;
-            }}
-        """)
-        layout.addWidget(controls_frame, 0, 1)
-        
-        # Controls layout
-        controls_layout = QVBoxLayout(controls_frame)
-        controls_layout.setContentsMargins(20, 20, 20, 20)
-        controls_layout.setSpacing(10)
-        
-        # Controls header (converted from CTkLabel)
-        controls_header = QLabel("Project Actions")
-        controls_header.setFont(TruScoreTheme.get_font("Permanent Marker", 18, "Arial"))
-        controls_header.setStyleSheet(f"color: {TruScoreTheme.GHOST_WHITE};")
-        controls_header.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        controls_layout.addWidget(controls_header)
-        
-        # Create new project button (converted from CTkButton)
-        self.create_btn = QPushButton("Create New Project")
-        self.create_btn.setFixedSize(300, 50)
-        self.create_btn.setFont(TruScoreTheme.get_font("Permanent Marker", 14, "Arial"))
-        self.create_btn.setStyleSheet(f"""
-            QPushButton {{
-                background-color: {TruScoreTheme.NEON_CYAN};
-                color: {TruScoreTheme.GHOST_WHITE};
-                border: none;
-                border-radius: 8px;
-            }}
-            QPushButton:hover {{
-                background-color: {TruScoreTheme.PLASMA_BLUE};
-            }}
-        """)
-        self.create_btn.clicked.connect(self.create_new_project)
-        controls_layout.addWidget(self.create_btn)
-        
-        # Load project button (converted from CTkButton)
-        self.load_btn = QPushButton("Load Selected")
-        self.load_btn.setFixedSize(300, 50)
-        self.load_btn.setFont(TruScoreTheme.get_font("Permanent Marker", 14, "Arial"))
-        self.load_btn.setStyleSheet(f"""
-            QPushButton {{
-                background-color: {TruScoreTheme.NEON_CYAN};
-                color: {TruScoreTheme.GHOST_WHITE};
-                border: none;
-                border-radius: 8px;
-            }}
-            QPushButton:hover {{
-                background-color: {TruScoreTheme.PLASMA_BLUE};
-            }}
-            QPushButton:disabled {{
-                background-color: {TruScoreTheme.QUANTUM_DARK};
-            }}
-        """)
-        self.load_btn.clicked.connect(self.load_selected_project)
-        self.load_btn.setEnabled(False)  # Initially disabled
-        controls_layout.addWidget(self.load_btn)
-        
-        # Refresh button (converted from CTkButton)
-        self.refresh_btn = QPushButton("Refresh")
-        self.refresh_btn.setFixedSize(300, 35)
-        self.refresh_btn.setFont(TruScoreTheme.get_font("Permanent Marker", 12))
-        self.refresh_btn.setStyleSheet(f"""
-            QPushButton {{
-                background-color: {TruScoreTheme.NEON_CYAN};
-                color: {TruScoreTheme.GHOST_WHITE};
-                border: none;
-                border-radius: 8px;
-            }}
-            QPushButton:hover {{
-                background-color: {TruScoreTheme.PLASMA_BLUE};
-            }}
-        """)
-        self.refresh_btn.clicked.connect(self.refresh_projects)
-        controls_layout.addWidget(self.refresh_btn)
-        
-        # Delete button (converted from CTkButton)
-        self.delete_btn = QPushButton("Delete Selected")
-        self.delete_btn.setFixedSize(300, 35)
-        self.delete_btn.setFont(TruScoreTheme.get_font("Permanent Marker", 12))
-        self.delete_btn.setStyleSheet(f"""
-            QPushButton {{
-                background-color: {TruScoreTheme.NEON_CYAN};
-                color: {TruScoreTheme.GHOST_WHITE};
-                border: none;
-                border-radius: 8px;
-            }}
-            QPushButton:hover {{
-                background-color: {TruScoreTheme.PLASMA_BLUE};
-            }}
-            QPushButton:disabled {{
-                background-color: {TruScoreTheme.QUANTUM_DARK};
-                color: #666666;
-            }}
-        """)
-        self.delete_btn.clicked.connect(self.delete_selected_project)
-        self.delete_btn.setEnabled(False)  # Initially disabled
-        controls_layout.addWidget(self.delete_btn)
-        
-        # Export button (converted from CTkButton)
-        self.export_btn = QPushButton("Export Selected")
-        self.export_btn.setFixedSize(300, 35)
-        self.export_btn.setFont(TruScoreTheme.get_font("Permanent Marker", 12))
-        self.export_btn.setStyleSheet(f"""
-            QPushButton {{
-                background-color: {TruScoreTheme.NEON_CYAN};
-                color: {TruScoreTheme.GHOST_WHITE};
-                border: none;
-                border-radius: 8px;
-            }}
-            QPushButton:hover {{
-                background-color: {TruScoreTheme.PLASMA_BLUE};
-            }}
-            QPushButton:disabled {{
-                background-color: {TruScoreTheme.QUANTUM_DARK};
-                color: #666666;
-            }}
-        """)
-        self.export_btn.clicked.connect(self.export_selected_project)
-        self.export_btn.setEnabled(False)  # Initially disabled
-        controls_layout.addWidget(self.export_btn)
-        
-        # Separator (converted from CTkFrame)
-        separator = QFrame()
-        separator.setFixedHeight(2)
-        separator.setStyleSheet(f"background-color: {TruScoreTheme.NEURAL_GRAY};")
-        controls_layout.addWidget(separator)
-        
-        # Launch Annotation Studio button (converted from CTkButton)
-        self.annotate_btn = QPushButton("Launch Annotation Studio")
-        self.annotate_btn.setFixedSize(300, 50)
-        self.annotate_btn.setFont(TruScoreTheme.get_font("Permanent Marker", 14, "Arial"))
-        self.annotate_btn.setStyleSheet(f"""
-            QPushButton {{
-                background-color: {TruScoreTheme.NEON_CYAN};
-                color: {TruScoreTheme.GHOST_WHITE};
-                border: none;
-                border-radius: 8px;
-            }}
-            QPushButton:hover {{
-                background-color: {TruScoreTheme.PLASMA_BLUE};
-            }}
-        """)
-        self.annotate_btn.clicked.connect(self.launch_annotation_studio)
-        controls_layout.addWidget(self.annotate_btn)
-        
-        # Project info frame (converted from CTkFrame)
-        info_frame = QFrame()
-        info_frame.setStyleSheet(f"""
-            QFrame {{
-                background-color: {TruScoreTheme.QUANTUM_DARK};
-                border-radius: 8px;
-            }}
-        """)
-        controls_layout.addWidget(info_frame)
-        
-        # Info frame layout
-        info_layout = QVBoxLayout(info_frame)
-        info_layout.setContentsMargins(10, 10, 10, 10)
-        info_layout.setSpacing(5)
-        
-        # Info header (converted from CTkLabel)
-        info_header = QLabel("Project Info")
-        info_header.setFont(TruScoreTheme.get_font("Permanent Marker", 14, "Arial"))
-        info_header.setStyleSheet(f"color: {TruScoreTheme.GHOST_WHITE};")
-        info_header.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        info_layout.addWidget(info_header)
-        
-        # Info label (converted from CTkLabel)
-        self.info_label = QLabel("Select a project to view details")
-        self.info_label.setFont(TruScoreTheme.get_font("Permanent Marker", 11))
-        self.info_label.setStyleSheet(f"color: {TruScoreTheme.GHOST_WHITE};")
-        self.info_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.info_label.setWordWrap(True)
-        info_layout.addWidget(self.info_label)
-        
-        # Add stretch to push everything to top
-        controls_layout.addStretch()
-    
-    def refresh_projects(self):
-        """Refresh the projects list - EXACT conversion"""
+
+        self.recent_projects_widget = QWidget()
+        self.recent_projects_widget.setStyleSheet("background-color: transparent;")
+        self.recent_projects_layout = QVBoxLayout(self.recent_projects_widget)
+        self.recent_projects_layout.setSpacing(5)
+
+        self.projects_scroll_area.setWidget(self.recent_projects_widget)
+        self.recent_layout.addWidget(self.projects_scroll_area)
+
+        # Load recent projects on startup
+        self.refresh_recent_projects()
+
+        layout.addWidget(self.recent_frame)
+
+        # Status Bar
+        status_frame = QFrame()
+        status_layout = QHBoxLayout(status_frame)
+
+        status_label = QLabel("TruScore Dataset Studio: Ready")
+        status_label.setFont(TruScoreTheme.get_font(TruScoreTheme.FONT_FAMILY, 12))
+        status_label.setStyleSheet(f"color: {TruScoreTheme.QUANTUM_GREEN}; padding: 10px;")
+        status_layout.addWidget(status_label)
+
+        layout.addWidget(status_frame)
+
+        self.logger.info("Dashboard view initialized successfully")
+
+    def resizeEvent(self, event):
+        """Handle window resize to update background"""
+        super().resizeEvent(event)
+        if hasattr(self, 'background'):
+            self.background.setGeometry(0, 0, self.width(), self.height())
+
+    def refresh_recent_projects(self):
+        """Refresh the recent projects display with ALL projects"""
         try:
             # Clear existing projects
-            self.projects_list.clear()
-            
-            # Discover projects
-            projects = self.project_manager.discover_existing_projects()
-            
-            if not projects:
-                # No projects found
-                no_projects_item = QListWidgetItem("No projects found.\nCreate a new project to get started!")
-                no_projects_item.setFlags(Qt.ItemFlag.NoItemFlags)  # Make non-selectable
-                self.projects_list.addItem(no_projects_item)
+            while self.recent_projects_layout.count():
+                child = self.recent_projects_layout.takeAt(0)
+                if child.widget():
+                    child.widget().deleteLater()
+
+
+            all_projects = self.main_window.get_recent_projects() if self.main_window else []
+            if all_projects:
+                # Display each project with enhanced info
+                for project in all_projects:
+                    # Create project frame with glassmorphism
+                    # Status color coding
+                    status_colors = {
+                        "Exported": TruScoreTheme.QUANTUM_GREEN,
+                        "In Progress": TruScoreTheme.PLASMA_BLUE,
+                        "Created": TruScoreTheme.NEON_CYAN,
+                        "Unknown": TruScoreTheme.NEURAL_GRAY
+                    }
+                    status_color = status_colors.get(project['status'], TruScoreTheme.NEURAL_GRAY)
+
+                    project_frame = GlassmorphicFrame(accent_color=QColor(status_color), border_radius=10)
+                    project_frame.setFixedHeight(80)
+                    project_frame.setCursor(Qt.CursorShape.PointingHandCursor)
+
+                    # Project layout
+                    project_layout = QHBoxLayout(project_frame)
+                    project_layout.setContentsMargins(12, 12, 12, 12)
+
+                    # Left side - Project info
+                    info_layout = QVBoxLayout()
+                    info_layout.setSpacing(2)
+
+                    # Project name and status
+                    name_status_layout = QHBoxLayout()
+
+                    name_label = QLabel(project['name'])
+                    name_label.setFont(TruScoreTheme.get_font(TruScoreTheme.FONT_FAMILY, 12, 'bold'))
+                    name_label.setFixedHeight(28)
+                    name_label.setAlignment(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
+                    name_label.setStyleSheet(f"color: {TruScoreTheme.GHOST_WHITE}; border: none;")
+                    name_status_layout.addWidget(name_label)
+
+                    name_status_layout.addStretch()
+
+                    status_label = QLabel(project['status'])
+                    status_label.setFont(TruScoreTheme.get_font(TruScoreTheme.FONT_FAMILY, 9, 'bold'))
+                    status_label.setFixedHeight(22)
+                    status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                    status_label.setStyleSheet(f"color: {status_color}; border: none; padding: 2px 6px; background-color: {TruScoreTheme.VOID_BLACK}; border-radius: 3px;")
+                    name_status_layout.addWidget(status_label)
+
+                    info_layout.addLayout(name_status_layout)
+
+                    # Add spacer between name and details
+                    info_layout.addSpacing(8)
+
+                    # Project details
+                    details = f"{project['dataset_type']} • {project['pipeline'][:40]}{'...' if len(project['pipeline']) > 40 else ''}"
+                    details_label = QLabel(details)
+                    details_label.setFont(TruScoreTheme.get_font(TruScoreTheme.FONT_FAMILY, 10))
+                    details_label.setFixedHeight(20)
+                    details_label.setAlignment(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
+                    details_label.setStyleSheet(f"color: {TruScoreTheme.GHOST_WHITE}; border: none;")
+                    info_layout.addWidget(details_label)
+
+                    # Last modified
+                    modified_label = QLabel(f"Modified: {project['file_modified']}")
+                    modified_label.setFont(TruScoreTheme.get_font(TruScoreTheme.FONT_FAMILY, 9))
+                    modified_label.setFixedHeight(18)
+                    modified_label.setAlignment(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
+                    modified_label.setStyleSheet(f"color: {TruScoreTheme.GHOST_WHITE}; border: none;")
+                    info_layout.addWidget(modified_label)
+
+                    project_layout.addLayout(info_layout)
+
+                    # Right side - Delete button with premium style
+                    delete_button = QPushButton("DELETE")
+                    delete_button.setFixedSize(80, 30)
+                    delete_button.setStyleSheet(get_simple_glow_button_style(color=TruScoreTheme.ERROR_RED))
+                    delete_button.clicked.connect(lambda checked, p=project: self.delete_project(p))
+                    project_layout.addWidget(delete_button)
+
+                    # Store project path in frame for selection tracking
+                    project_frame.project_path = project['path']
+
+                    # Make entire frame clickable to select (not load)
+                    def make_frame_clickable(frame, p):
+                        def mousePressEvent(event):
+                            if event.button() == Qt.MouseButton.LeftButton:
+                                # Ignore clicks on delete button
+                                if event.position().x() < frame.width() - 100:
+                                    # Select the project (highlight it)
+                                    self.select_project(p)
+                        frame.mousePressEvent = mousePressEvent
+
+                    make_frame_clickable(project_frame, project)
+
+                    self.recent_projects_layout.addWidget(project_frame)
+
+                # Add stretch to keep projects at top
+                self.recent_projects_layout.addStretch()
+
             else:
-                # Add project items
-                for i, project in enumerate(projects):
-                    self.add_project_item(project, i)
-            
-            print(f"🔄 Refreshed projects list: {len(projects)} projects found")
-            
+                # Show "no projects" message
+                no_projects_label = QLabel("No projects found\n\nCreate your first dataset project using\n'Create New Project' above!")
+                no_projects_label.setFont(TruScoreTheme.get_font(TruScoreTheme.FONT_FAMILY, 12))
+                no_projects_label.setStyleSheet(f"color: {TruScoreTheme.NEURAL_GRAY}; padding: 40px; text-align: center;")
+                no_projects_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                self.recent_projects_layout.addWidget(no_projects_label)
+
         except Exception as e:
-            print(f"Error refreshing projects: {e}")
-            styled_critical(self, "Error", f"Failed to refresh projects:\n{str(e)}")
-    
-    def add_project_item(self, project: dict, index: int):
-        """Add a project item to the list - EXACT conversion"""
-        
-        # Project stats
-        images_count = project.get('images_count', 0)
-        labels_count = project.get('labels_count', 0)
-        annotations_count = project.get('annotations_count', 0)
-        
-        # Create display text
-        project_name = project.get('display_name', project['project_name'])
-        stats_text = f"{images_count} images  {labels_count} labels  {annotations_count} annotations"
-        
-        # Last modified
-        last_modified = project.get('last_modified', 'Unknown')
-        if last_modified != 'Unknown':
-            try:
-                from datetime import datetime
-                if isinstance(last_modified, str):
-                    dt = datetime.fromisoformat(last_modified.replace('Z', '+00:00'))
-                    last_modified = dt.strftime('%Y-%m-%d %H:%M')
-            except:
-                pass
-        
-        # Combine all info
-        display_text = f"{project_name}\n{stats_text}\nModified: {last_modified}"
-        
-        # Create list item
-        item = QListWidgetItem(display_text)
-        item.setData(Qt.ItemDataRole.UserRole, project)  # Store project data
-        self.projects_list.addItem(item)
-    
-    def on_project_selection_changed(self):
-        """Handle project selection change - PyQt6 conversion"""
-        selected_items = self.projects_list.selectedItems()
-        
-        if selected_items:
-            item = selected_items[0]
-            project = item.data(Qt.ItemDataRole.UserRole)
-            
-            if project:  # Make sure it's not the "no projects" item
-                self.selected_project = project
-                self.update_project_info(project)
-                
-                # Enable buttons
-                self.load_btn.setEnabled(True)
-                self.delete_btn.setEnabled(True)
-                self.export_btn.setEnabled(True)
+            self.logger.error(f"Failed to refresh recent projects: {e}")
+
+    def create_action_card(self, title: str, description: str, icon: str, primary: bool = False) -> ProfessionalButton:
+        """Create professional action card with premium button styling"""
+        card = ProfessionalButton(primary=primary)
+        card.setFixedSize(300, 120)
+        card.setFont(QFont("Permanent Marker", 11))
+
+        # Use premium button styles (already applied in ProfessionalButton)
+        # Set the text content - let Qt handle centering
+        card.setText(f"{title}\n\n{description}")
+
+        return card
+
+    def handle_create_project_click(self):
+        """Handle create project button click with name validation"""
+        project_name = self.project_name_input.text().strip()
+
+        if not project_name:
+            # Show error if no name entered
+            from PyQt6.QtWidgets import QMessageBox
+            QMessageBox.warning(
+                self,
+                "Project Name Required",
+                "Please enter a project name before creating a new dataset project."
+            )
+            return
+
+        # Validate name is reasonable (not too short/long)
+        if len(project_name) < 3:
+            from PyQt6.QtWidgets import QMessageBox
+            QMessageBox.warning(
+                self,
+                "Invalid Project Name",
+                "Project name must be at least 3 characters long."
+            )
+            return
+
+        if len(project_name) > 100:
+            from PyQt6.QtWidgets import QMessageBox
+            QMessageBox.warning(
+                self,
+                "Invalid Project Name",
+                "Project name must be less than 100 characters long."
+            )
+            return
+
+        # Store the project name and proceed
+        self.project_name = project_name
+        self.logger.info(f"Creating new project: {project_name}")
+        self.create_project_requested.emit(project_name)
+
+    def handle_load_project(self):
+        """Handle load existing project - use selected project or open file browser"""
+        self.logger.info("Load project requested")
+
+        try:
+            # Check if a project was selected from the recent projects list
+            if self.selected_project_path:
+                self.logger.info(f"Loading selected project: {self.selected_project_path}")
+                self.load_project_requested.emit(self.selected_project_path)
+                self.selected_project_path = None
+                return
+
+            # No project selected, open file browser
+            from shared.essentials.modern_file_browser import ModernFileBrowser
+
+            # Create projects directory if it doesn't exist (in dataset_creator folder!)
+            projects_dir = self.main_window.project_manager.projects_dir
+            projects_dir.mkdir(exist_ok=True)
+
+            file_browser = ModernFileBrowser(
+                parent=self,
+                title="Load Existing Dataset Project",
+                initial_dir=str(projects_dir),
+                file_type="all"  # Allow all files since we want .json files
+            )
+
+            if file_browser.exec():
+                selected_files = file_browser.selected_files
+                if selected_files:
+                    project_file = selected_files[0]
+                    self.logger.info(f"Selected project file: {project_file}")
+                    self.load_project_requested.emit(project_file)
+                else:
+                    self.logger.info("No project file selected")
             else:
-                self.selected_project = None
-                self.clear_project_info()
-                
-                # Disable buttons
-                self.load_btn.setEnabled(False)
-                self.delete_btn.setEnabled(False)
-                self.export_btn.setEnabled(False)
-        else:
-            self.selected_project = None
-            self.clear_project_info()
-            
-            # Disable buttons
-            self.load_btn.setEnabled(False)
-            self.delete_btn.setEnabled(False)
-            self.export_btn.setEnabled(False)
-    
-    def update_project_info(self, project: dict):
-        """Update project info display - EXACT conversion"""
-        info_text = f"""Project: {project.get('display_name', project['project_name'])}
-Path: {project['project_path']}
-Images: {project.get('images_count', 0)}
-Labels: {project.get('labels_count', 0)}
-Annotations: {project.get('annotations_count', 0)}
-Modified: {project.get('last_modified', 'Unknown')}"""
-        
-        self.info_label.setText(info_text)
-    
-    def clear_project_info(self):
-        """Clear project info display - EXACT conversion"""
-        self.info_label.setText("Select a project to view details")
-    
-    def create_new_project(self):
-        """Create a new project - NUCLEAR-POWERED PROJECT CREATION!"""
-        try:
-            # Import the comprehensive project creation dialog
-            from modules.dataset_studio.project_management.project_creation_dialog import ProjectCreationDialog
-            
-            # Show the nuclear-powered dialog
-            dialog = ProjectCreationDialog(self)
-            
-            if dialog.exec() != dialog.DialogCode.Accepted:
-                return  # User cancelled
-            
-            # Get the comprehensive project data
-            project_config = dialog.project_data
-            
-            # Create project with dataset type
-            project = self.project_manager.create_new_project(
-                project_config['name'], 
-                project_config['description'],
-                project_config['dataset_type']  # Pass the dataset type!
-            )
-            
-            # Refresh list
-            self.refresh_projects()
-            
-            # Auto-select new project
-            for i in range(self.projects_list.count()):
-                item = self.projects_list.item(i)
-                project_data = item.data(Qt.ItemDataRole.UserRole)
-                if project_data and project_data['project_name'] == project['project_name']:
-                    item.setSelected(True)
-                    self.selected_project = project
-                    self.update_project_info(project)
-                    break
-            
-            styled_information(self, "Success", f"Created project: {project['project_name']}")
-            
+                self.logger.info("Load project cancelled by user")
+
         except Exception as e:
-            print(f"Error creating project: {e}")
-            styled_critical(self, "Error", f"Failed to create project:\n{str(e)}")
-    
-    def load_selected_project(self):
-        """Load the selected project - EXACT conversion"""
-        if not self.selected_project:
-            styled_warning(self, "No Selection", "Please select a project to load.")
-            return
-        
-        try:
-            print(f"Loading project: {self.selected_project['project_name']}")
-            
-            # Call callback if provided
-            if self.on_project_selected:
-                self.on_project_selected(self.selected_project)
-            
-            # Emit signal
-            self.project_selected.emit(self.selected_project)
-            
-            QMessageBox.information(
+            self.logger.error(f"Failed to open project browser: {e}")
+            from PyQt6.QtWidgets import QMessageBox
+            QMessageBox.critical(
                 self,
-                "Project Loaded",
-                f"Successfully loaded project: {self.selected_project['project_name']}"
+                "Error",
+                f"Failed to open project browser: {e}"
             )
-            
-        except Exception as e:
-            print(f"Error loading project: {e}")
-            QMessageBox.critical(self, "Error", f"Failed to load project:\n{str(e)}")
-    
-    def delete_selected_project(self):
-        """Delete the selected project - EXACT conversion"""
-        if not self.selected_project:
-            QMessageBox.warning(self, "No Selection", "Please select a project to delete.")
-            return
-        
-        # Confirm deletion (converted from messagebox.askyesno)
-        reply = styled_question(
-            self,
-            "Confirm Deletion",
-            f"Are you sure you want to delete project '{self.selected_project['project_name']}'?\n\nThis action cannot be undone.",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No
-        )
-        
-        if reply != QMessageBox.StandardButton.Yes:
-            return
-        
+
+    def select_project(self, project):
+        """Select a project (highlight it) for loading"""
         try:
-            # Delete project
-            self.project_manager.delete_project(self.selected_project['project_path'], confirm=True)
-            
-            # Clear selection
-            self.selected_project = None
-            self.clear_project_info()
-            
-            # Disable buttons
-            self.load_btn.setEnabled(False)
-            self.delete_btn.setEnabled(False)
-            self.export_btn.setEnabled(False)
-            
-            # Refresh list
-            self.refresh_projects()
-            
-            QMessageBox.information(self, "Success", "Project deleted successfully.")
-            
+            # Store selected project path for "Load Existing Project" button
+            self.selected_project_path = project['path']
+            self.logger.info(f"Selected project: {project['name']}")
+
+            # Visual feedback - highlight selected project frame
+            # Find all project frames and update their styles
+            for i in range(self.recent_projects_layout.count()):
+                item = self.recent_projects_layout.itemAt(i)
+                if item and item.widget() and isinstance(item.widget(), QFrame):
+                    frame = item.widget()
+                    # Check if this is the selected project by comparing stored data
+                    if hasattr(frame, 'project_path') and frame.project_path == project['path']:
+                        # Selected - bright border
+                        frame.setStyleSheet("""
+                            QFrame {{
+                                background-color: {QUANTUM_DARK};
+                                border: 3px solid {PLASMA_BLUE};
+                                border-radius: 8px;
+                                margin: 2px;
+                            }}
+                        """)
+                    else:
+                        # Not selected - restore original style based on status
+                        status_colors = {
+                            "Exported": TruScoreTheme.QUANTUM_GREEN,
+                            "In Progress": TruScoreTheme.PLASMA_BLUE,
+                            "Created": TruScoreTheme.NEON_CYAN,
+                            "Unknown": TruScoreTheme.NEURAL_GRAY
+                        }
+                        status_color = status_colors.get(project.get('status', 'Unknown'), TruScoreTheme.NEURAL_GRAY)
+                        frame.setStyleSheet("""
+                            QFrame {{
+                                background-color: {QUANTUM_DARK};
+                                border: 2px solid {status_color};
+                                border-radius: 8px;
+                                margin: 2px;
+                            }}
+                            QFrame:hover {{
+                                background-color: {NEURAL_GRAY};
+                                border-color: {GHOST_WHITE};
+                            }}
+                        """)
+
         except Exception as e:
-            print(f"Error deleting project: {e}")
-            QMessageBox.critical(self, "Error", f"Failed to delete project:\n{str(e)}")
-    
-    def export_selected_project(self):
-        """Export the selected project - EXACT conversion"""
-        if not self.selected_project:
-            QMessageBox.warning(self, "No Selection", "Please select a project to export.")
-            return
-        
+            self.logger.error(f"Error selecting project: {e}")
+
+    def delete_project(self, project):
+        """Delete a project with confirmation"""
         try:
-            # TODO: Implement project export functionality
-            QMessageBox.information(
+            from PyQt6.QtWidgets import QMessageBox
+
+            # Confirmation dialog
+            reply = QMessageBox.question(
                 self,
-                "Export Project",
-                f"Export functionality for '{self.selected_project['project_name']}' will be implemented here."
+                "Delete Project",
+                f"Are you sure you want to delete the project '{project['name']}'?\n\n"
+                f"This will permanently delete:\n"
+                f"- Project configuration file\n"
+                f"- All associated data\n\n"
+                f"This action cannot be undone!",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No
             )
-            
+
+            if reply == QMessageBox.StandardButton.Yes:
+                # Delete the project directory
+                project_path = Path(project['path'])
+                project_dir = project_path.parent
+
+                if project_dir.exists():
+                    self.main_window.project_manager.delete_project(project_path)
+                    self.logger.info(f"Deleted project: {project['name']} at {project_dir}")
+
+                    # Show success message BEFORE refresh
+                    QMessageBox.information(
+                        self,
+                        "Project Deleted",
+                        f"Project '{project['name']}' has been successfully deleted."
+                    )
+
+                    # Force Qt to process pending events
+                    from PyQt6.QtWidgets import QApplication
+                    QApplication.processEvents()
+
+                    # Refresh the recent projects list
+                    self.refresh_recent_projects()
+
+                    # Force widget updates
+                    self.update()
+                    QApplication.processEvents()
+                else:
+                    self.logger.warning(f"Project directory not found: {project_dir}")
+
         except Exception as e:
-            print(f"Error exporting project: {e}")
-            QMessageBox.critical(self, "Error", f"Failed to export project:\n{str(e)}")
-    
-    def launch_annotation_studio(self):
-        """Launch the annotation studio - EXACT conversion"""
-        try:
-            print(" Launching Annotation Studio...")
-            
-            # TODO: Implement annotation studio launch
-            QMessageBox.information(
+            self.logger.error(f"Error deleting project: {e}")
+            from PyQt6.QtWidgets import QMessageBox
+            QMessageBox.critical(
                 self,
-                "Annotation Studio",
-                "Annotation Studio will be launched here.\n\nThis will integrate with the full annotation system."
+                "Error",
+                f"Failed to delete project: {e}"
             )
-            
-        except Exception as e:
-            print(f"Error launching annotation studio: {e}")
-            QMessageBox.critical(self, "Error", f"Failed to launch annotation studio:\n{str(e)}")
-
-
-def main():
-    """Launch Enterprise Dataset Studio with Glassmorphism!"""
-    from modules.dataset_studio.enterprise_dataset_studio import main as enterprise_main
-    return enterprise_main()
-
-
-if __name__ == "__main__":
-    main()

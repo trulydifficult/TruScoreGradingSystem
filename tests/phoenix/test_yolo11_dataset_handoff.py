@@ -60,7 +60,7 @@ def write_real_fixture(images, destination, include_images):
 
 def test_only_explicit_verified_capability_is_advertised():
     supported = supported_handoffs()
-    assert len(supported) == 1
+    assert len(supported) == 2
     cap = resolve_handoff(GOOD)
     assert cap.trainer == "yolo11s"
     assert cap.class_names == ("outer_border", "graphic_border")
@@ -104,6 +104,8 @@ def test_seven_actual_jpegs_validate_and_publish_atomically(tmp_path):
     assert not list((tmp_path / "training_queue" / "staging").iterdir())
     config = json.loads((destination / "dataset_config.json").read_text())
     assert config["model_type"] == config["pipeline"] == "YOLO11s Optimized"
+    assert config["model_key"] == "yolo11s"
+    assert config["studio_project"]["pipeline"] == GOOD["pipeline"]
     assert config["hardware_hint"] == "gpu"
     assert config["dataset_type"] == "border_detection_2class"
     assert config["image_count"] == 7
@@ -126,14 +128,58 @@ def test_failure_never_publishes_or_mutates_source(tmp_path):
     assert (SOURCE / "annotations.json").is_file()
 
 
-def test_coco_rejects_invalid_coordinates_and_missing_masks(tmp_path):
+def _staged_fixture(tmp_path):
     staged = tmp_path / "fixture"
     write_real_fixture(selected_images(), staged, True)
-    cap = resolve_handoff(GOOD)
+    return staged, resolve_handoff(GOOD)
+
+
+def _mutate(staged, mutate):
     data = json.loads((staged / "annotations.json").read_text())
-    data["annotations"][0]["bbox"][0] = -2
+    mutate(data)
     (staged / "annotations.json").write_text(json.dumps(data))
+
+
+def test_coco_rejects_invalid_coordinates_and_missing_masks(tmp_path):
+    staged, cap = _staged_fixture(tmp_path)
+    _mutate(staged, lambda d: d["annotations"][0].__setitem__("bbox", [-2, 0, 10, 10]))
     with pytest.raises(ValueError, match="out of image bounds"):
+        validate_coco_detection_export(staged, cap)
+
+
+def test_coco_rejects_missing_bbox(tmp_path):
+    staged, cap = _staged_fixture(tmp_path)
+    _mutate(staged, lambda d: d["annotations"][0].pop("bbox"))
+    with pytest.raises(ValueError, match="Invalid COCO bbox"):
+        validate_coco_detection_export(staged, cap)
+
+
+def test_coco_rejects_malformed_bbox(tmp_path):
+    staged, cap = _staged_fixture(tmp_path)
+    _mutate(staged, lambda d: d["annotations"][0].__setitem__("bbox", [1.0, 2.0, 3.0]))
+    with pytest.raises(ValueError, match="Invalid COCO bbox"):
+        validate_coco_detection_export(staged, cap)
+
+
+def test_coco_rejects_non_finite_bbox(tmp_path):
+    staged, cap = _staged_fixture(tmp_path)
+    _mutate(staged, lambda d: d["annotations"][0].__setitem__("bbox", [float("nan"), 0, 10, 10]))
+    with pytest.raises(ValueError, match="Non-finite COCO bbox"):
+        validate_coco_detection_export(staged, cap)
+
+
+def test_coco_rejects_wrong_class_schema(tmp_path):
+    staged, cap = _staged_fixture(tmp_path)
+    _mutate(staged, lambda d: d["categories"][0].__setitem__("name", "outer_edge"))
+    with pytest.raises(ValueError, match="class IDs/names do not match"):
+        validate_coco_detection_export(staged, cap)
+
+
+def test_coco_rejects_segmentation_on_bbox_only_path(tmp_path):
+    staged, cap = _staged_fixture(tmp_path)
+    _mutate(staged, lambda d: d["annotations"][0].__setitem__(
+        "segmentation", [[0.0, 0.0, 10.0, 0.0, 10.0, 10.0, 0.0, 10.0]]))
+    with pytest.raises(ValueError, match="box-only"):
         validate_coco_detection_export(staged, cap)
 
 
@@ -303,30 +349,21 @@ def test_no_training_when_gpu_requested_but_unavailable(monkeypatch, tmp_path):
 
 def test_all_picker_options_are_accounted_for_and_never_implicitly_trainable():
     """Prevent picker growth from bypassing explicit capability registration."""
-    path = (ROOT / "src/modules/dataset_studio/project_management"
-            / "project_creation_dialog.py")
-    tree = ast.parse(path.read_text(encoding="utf-8"))
-    cls = next(n for n in tree.body if isinstance(n, ast.ClassDef)
-               and n.name == "ProjectCreationDialog")
-    types = None
-    pipelines = None
-    for node in ast.walk(cls):
-        if not isinstance(node, ast.Assign):
-            continue
-        for target in node.targets:
-            if isinstance(target, ast.Attribute) and target.attr == "dataset_types":
-                types = set(ast.literal_eval(node.value))
-            if isinstance(target, ast.Attribute) and target.attr == "training_pipelines":
-                pipelines = set(ast.literal_eval(node.value))
-    assert types is not None and pipelines is not None
-    assert len(types) == 24
-    assert len(pipelines) == 17  # 15 historical + 2 preview-only contour candidates
+    from modules.dataset_studio.catalog import DATASETS, PIPELINES
+
+    types, pipelines = set(DATASETS), set(PIPELINES)
+    assert len(types) == 30
+    assert len(pipelines) == 22
+    assert all(data["pipelines"] for data in DATASETS.values())
+    assert {name for data in DATASETS.values() for name in data["pipelines"]} == pipelines
+    assert len({model["key"] for model in PIPELINES.values()}) == len(pipelines)
     assert {
         "High-Resolution RGB Dual-Contour Segmentation",
         "Detectron2 PointRend + Mask R-CNN",
     } <= pipelines
     supported = {(c.dataset_type, c.pipeline) for c in supported_handoffs()}
-    assert supported <= {(kind, pipeline) for kind in types for pipeline in pipelines}
+    assert supported <= {(kind, pipeline) for kind in types for pipeline in DATASETS[kind]["pipelines"]}
+    assert len(supported) == 2
     for kind in types:
         for pipeline in pipelines:
             config = {"dataset_type": kind, "pipeline": pipeline}
@@ -421,3 +458,26 @@ def test_queue_watcher_recognizes_atomic_move_into_pending(tmp_path):
         dest_path=str(target / "metadata.json")
     ))
     assert seen == [target]
+
+
+def test_published_detector_settings_survive_trainer_defaults(tmp_path):
+    from modules.phoenix_trainer.training_configuration import validate_training_configuration
+
+    out = publish_dataset(selected_images(), GOOD, write_real_fixture, tmp_path / "pending")
+    config = json.loads((out / "dataset_config.json").read_text())
+    settings = dict(warmup_epochs=5, dropout=0.1, checkpoint_interval=10,
+                    label_smoothing=0.1, save_best_only=True, lr_scheduler="cosine_annealing",
+                    augmentation={"flip": True}, gradient_clipping=True)
+    settings.update(config["training_config"])
+    resolved = validate_training_configuration(config["model_key"], settings)
+    assert resolved["batch_size"] == 2 and resolved["epochs"] == 2
+    assert resolved["lr_scheduler"] == "ultralytics_default"
+
+
+def test_mask_project_cannot_reach_detection_writer(tmp_path):
+    with pytest.raises(UnsupportedDatasetHandoff, match="reviewed mask"):
+        publish_dataset(selected_images(), {
+            "dataset_type": "border_detection_2class",
+            "pipeline": "High-Resolution RGB Dual-Contour Segmentation",
+        }, lambda *args: pytest.fail("box writer invoked"), tmp_path / "pending")
+    assert not (tmp_path / "pending").exists()

@@ -1,5 +1,13 @@
 # TruScore Project Memory — Document Index and Authority Map
 
+## Corner and edge annotation — 2026-12-29
+
+Start with [ADR 0028](decisions/0028-corner-edge-grading-ownership.md) for
+the history, shared controls, physical 200 px ownership and model limits.
+Use the [corner operator guide](ANNOTATION_STUDIO_CORNERS.md) for daily
+review, the [corner contract](CORNER_RGB_PIPELINE.md) for ordinal labels
+and the [edge guide](EDGE_RGB_PIPELINE.md) for strip and window conversion.
+
 > **Current integration authority (2026-12-14):** Read [SESSION_START.md](SESSION_START.md), [CODEX_LOCAL_HANDOFF.md](CODEX_LOCAL_HANDOFF.md) and [PHOENIX_524_BASELINE_2026-12-14.md](PHOENIX_524_BASELINE_2026-12-14.md). Operator-reported 524-card, 50-epoch ROCm run completed; held-out 53 images mean Dice 0.9942433330615006, IoU 0.9885937936022262. Exact local training source revision and unpushed Codex changes require reconciliation. Full-image geometry and recovery remain unverified. Protect all workspaces and artifacts. Older conflicting status is historical.
 
 
@@ -84,6 +92,11 @@ the conflict instead of merging claims silently.
 - [HANDOFF.md](HANDOFF.md): append-only historical sequence.
 - [CODE_ARCHAEOLOGY.md](CODE_ARCHAEOLOGY.md): recovered candidate,
   classification, source, ownership and integration decision.
+- [CODEX_HOOKS.md](CODEX_HOOKS.md): project-local Codex lifecycle hooks,
+  safety policy, compatibility and verification evidence.
+- `src/shared/dataset_tools/legacy_dual_contour_migration.py` and the
+  Dataset Studio identity/split controls: operator-confirmed migration of
+  legacy reviewed exports without modifying source data.
 
 ## Specialized audits — scope-bound technical evidence
 
@@ -96,8 +109,21 @@ the conflict instead of merging claims silently.
   currently broken Trainer button, partially connected Queue button,
   remaining model-format incompatibility.
 - [MODEL_CAPABILITY_MATRIX.md](MODEL_CAPABILITY_MATRIX.md):
-  exhaustive status inventory of the 24 dataset types, 15 named pipelines,
-  source annotation requirements, and supported/unsupported handoffs.
+  current picker scope, annotation requirements and historical handoff inventories.
+- [DATASET_PIPELINE_CAPABILITY_MAP.md](DATASET_PIPELINE_CAPABILITY_MAP.md):
+  stable capability boundaries, dependency order, publication states, and
+  the dual-contour reference workflow.
+- [DATASET_PIPELINE_CONTRACT.md](DATASET_PIPELINE_CONTRACT.md):
+  repeatable per-pipeline contract template and evidence gates from authoring
+  through training.
+- [DATASET_PIPELINE_PLAYBOOK.md](DATASET_PIPELINE_PLAYBOOK.md) includes the live inventory command, contract generator, gate packets, worked classification example and research experiments.
+- [COORDINATOR_WORKFLOW.md](COORDINATOR_WORKFLOW.md):
+  bounded coordinator loop, specialist ownership, task-packet format, and
+  stop/completion conditions.
+- [MASTER_DATASET_TRAINING_MISSION.md](MASTER_DATASET_TRAINING_MISSION.md):
+  comprehensive autonomous mission, role routing, gates, and stop conditions.
+- [COORDINATOR_LAUNCH_PROMPT.md](COORDINATOR_LAUNCH_PROMPT.md):
+  compact prompt for starting the autonomous coordinator after pilot validation.
 - [DUAL_BORDER_PRECISION_GEOMETRY_AUDIT.md](DUAL_BORDER_PRECISION_GEOMETRY_AUDIT.md):
   root-image 24-point geometric requirements, current measurement defects,
   real contour/segmentation ground truth and benchmark candidates.
@@ -164,6 +190,10 @@ the conflict instead of merging claims silently.
   saved preview masks are visible in Verification before human review and do
   not create receipts or training-ready data. ADR 0026 supersedes ADR 0025's
   automatic preparation and export-only mask-preview workflow.
+- [0027 — Bounded agent coordination and dataset-to-training workflow](decisions/0027-bounded-agent-coordination-and-dataset-training-workflow.md):
+  coordinator-owned task graph, bounded specialist packets, explicit resource
+  routing, 524 golden workflow, and evidence gates for model support. Local Qwen
+  execution and GUI adoption remain a later deployment gate.
 - [0022 — Safe dense contour editing primitives](decisions/0022-safe-dense-contour-editing-primitives.md):
   Qt-independent insertion/movement/removal operations preserve semantic
   corners and side arcs; canvas integration remains pending.

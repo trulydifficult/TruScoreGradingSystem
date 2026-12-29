@@ -41,6 +41,17 @@ jobs:
         uses: actions/checkout@v4
         with:
           sparse-checkout: |
+            src/modules/annotation_studio/__init__.py
+            src/modules/annotation_studio/annotation_store.py
+            src/modules/annotation_studio/document_batch.py
+            src/modules/annotation_studio/corner_*.py
+            src/modules/annotation_studio/plugins/corner_*.py
+            src/modules/annotation_studio/edge_*.py
+            src/modules/annotation_studio/grading_zone.py
+            src/modules/annotation_studio/plugins/edge_*.py
+            src/modules/annotation_studio/plugins/finding_workspace.py
+            src/modules/annotation_studio/plugins/__init__.py
+            src/shared/essentials/truscore_logging.py
             src/modules/annotation_studio/modular_annotation_studio.py
             src/modules/annotation_studio/plugins/border_detection_plugin.py
             src/modules/annotation_studio/plugins/base_plugin.py

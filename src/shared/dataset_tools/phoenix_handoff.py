@@ -12,7 +12,7 @@ import re
 import shutil
 from uuid import uuid4
 
-from .phoenix_contract import resolve_handoff, validate_coco_detection_export
+from .phoenix_contract import project_snapshot, resolve_handoff, validate_coco_detection_export, UnsupportedDatasetHandoff
 
 
 def publish_dataset(images, project_config, export_coco, destination_root):
@@ -23,6 +23,8 @@ def publish_dataset(images, project_config, export_coco, destination_root):
     before a job becomes visible in the queue's pending directory.
     """
     cap = resolve_handoff(project_config)
+    if cap.model_key != "yolo11s":
+        raise UnsupportedDatasetHandoff("Only two-class YOLO11s detection can use the box publisher. Use reviewed mask export for RGB contours.")
     if not images:
         raise ValueError("No images selected for Phoenix training")
     if len(images) < 2:
@@ -66,6 +68,9 @@ def publish_dataset(images, project_config, export_coco, destination_root):
         "precision": str(opts.get("precision", "fp32")),
         "deterministic": bool(opts.get("deterministic", True)),
         "early_stopping_patience": int(opts.get("early_stopping_patience", 20)),
+        # Do not inherit incompatible defaults from the general Trainer UI.
+        "save_best_only": False,
+        "checkpoint_interval": 0,
         "gradient_clipping": False,
         "grad_accumulation": False,
         "early_stopping": True,
@@ -77,6 +82,8 @@ def publish_dataset(images, project_config, export_coco, destination_root):
     }
     if training["precision"] not in ("fp32", "fp16"):
         raise ValueError("YOLO11s does not implement requested training precision")
+    from modules.phoenix_trainer.training_configuration import validate_training_configuration
+    training = validate_training_configuration(cap.model_key, training)
     hardware = str(project_config.get("hardware_hint", "gpu")).lower()
     if hardware not in {"gpu", "rocm", "cpu"}:
         raise ValueError(f"Unrecognized Phoenix hardware target: {hardware}")
@@ -93,6 +100,8 @@ def publish_dataset(images, project_config, export_coco, destination_root):
             "dataset_name": project_config.get("name", "Dataset"),
             "unique_name": name,
             "model_type": cap.pipeline,
+            "model_key": cap.model_key,
+            "studio_project": project_snapshot(project_config),
             "pipeline": cap.pipeline,
             "model_architecture": project_config.get(
                 "model_architecture",

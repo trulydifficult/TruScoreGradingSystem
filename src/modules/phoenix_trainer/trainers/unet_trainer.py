@@ -309,17 +309,21 @@ class UNetTrainer(BaseTrainer):
             self.optimizer = optim.AdamW(
                 self.model.parameters(),
                 lr=self.config['learning_rate'],
-                weight_decay=0.01
+                weight_decay=float(self.config.get('weight_decay', 0.01)),
             )
         elif optimizer_name == 'adam':
             self.optimizer = optim.Adam(
                 self.model.parameters(),
-                lr=self.config['learning_rate']
+                lr=self.config['learning_rate'],
+                weight_decay=float(self.config.get('weight_decay', 0.0)),
             )
         
         # Create loss criterion (weighted for class imbalance)
         class_weights = torch.tensor([1.0, 5.0]).to(self.device)  # Weight defects more heavily
-        self.criterion = nn.CrossEntropyLoss(weight=class_weights)
+        self.criterion = nn.CrossEntropyLoss(
+            weight=class_weights,
+            label_smoothing=float(self.config.get('label_smoothing', 0.0)),
+        )
         
         # Learning rate scheduler
         self.scheduler = optim.lr_scheduler.CosineAnnealingLR(

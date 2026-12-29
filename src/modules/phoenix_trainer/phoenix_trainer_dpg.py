@@ -1058,8 +1058,8 @@ class PhoenixTrainer:
 
         # Snapshot all DPG configuration on the UI thread before the training
         # worker starts. The worker should not read controls to build its config.
-        job["config"] = self.get_training_config(job, Path(job["path"]))
         try:
+            job["config"] = self.get_training_config(job, Path(job["path"]))
             self._assert_precision_supported(job["config"])
         except ValueError as exc:
             self.log_message(str(exc), "ERROR")
@@ -1518,7 +1518,14 @@ class PhoenixTrainer:
         config["dataset_path"] = str(dataset_path)
         config["model_type"] = job["model_type"]
         config["model_key"] = dataset_config.get("model_key")
-        return config
+        try:
+            from .trainer_registry import resolve_trainer_kind
+            from .training_configuration import validate_training_configuration
+        except ImportError:
+            from modules.phoenix_trainer.trainer_registry import resolve_trainer_kind
+            from modules.phoenix_trainer.training_configuration import validate_training_configuration
+        kind = resolve_trainer_kind(job["model_type"], config)
+        return validate_training_configuration(kind, config)
 
     def create_trainer(self, model_type: str, config: dict):
         """Create a verified trainer or fail explicitly for unsupported models."""

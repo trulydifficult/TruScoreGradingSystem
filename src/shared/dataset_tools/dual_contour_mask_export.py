@@ -187,7 +187,7 @@ def build_reviewed_dual_contour_instances(
     }
 
 
-def export_reviewed_dual_contour_dataset(items, output_dir: str | Path) -> dict:
+def export_reviewed_dual_contour_dataset(items, output_dir: str | Path, *, studio_project=None) -> dict:
     """Publish a self-contained immutable COCO dataset from reviewed sidecars.
 
     Each item is a mapping with candidate and review_record. Images are copied
@@ -389,6 +389,11 @@ def export_reviewed_dual_contour_dataset(items, output_dir: str | Path) -> dict:
                 + str(split_block_reason)
             ),
         }
+        if studio_project is not None:
+            from .phoenix_contract import project_snapshot, resolve_handoff
+            if resolve_handoff(studio_project).model_key != "dual_contour_unet":
+                raise DualContourMaskExportError("Reviewed masks require an RGB dual-contour project")
+            dataset_contract["studio_project"] = project_snapshot(studio_project)
         (staging / "dataset_contract.json").write_text(
             json.dumps(dataset_contract, indent=2, sort_keys=True) + "\n",
             encoding="utf-8",

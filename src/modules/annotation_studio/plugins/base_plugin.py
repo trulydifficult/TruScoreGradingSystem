@@ -37,6 +37,29 @@ class StudioContext:
         """
         self._studio = studio_instance
     
+    def save_draft(self):
+        return self._studio.save_draft()
+
+    def advance_review(self):
+        return self._studio.save_and_next_image()
+
+    def prepare_document(self, editor, path):
+        """Open a second verified image and document without navigating away."""
+        return self._studio.prepare_document(editor, path)
+
+    def document_changed(self):
+        self._studio.document_changed()
+
+    def inspect_pixel(self, x, y, *, turns=0, pixels=None):
+        """Inspect a source pixel in the same quarter-turn orientation as its view."""
+        self._studio._magnifier_locked_center = (x, y)
+        self._studio._inspection_pixels = pixels
+        self._studio._magnifier_turns = turns
+        self._studio.update_magnifier()
+
+    def clear_inspection(self):
+        self._studio.clear_document_inspection()
+
     def request_export(self, format_type: str) -> bool:
         """
         Request Studio to export annotations in specified format.
@@ -51,16 +74,10 @@ class StudioContext:
             return self._studio.export_annotations(format_type)
         return False
     
-    def update_status(self, message: str, duration: int = 3000):
-        """
-        Request Studio to update status bar.
-        
-        Args:
-            message: Status message to display
-            duration: Duration in milliseconds
-        """
+    def update_status(self, message: str):
+        """Display the plugin message until the next status update."""
         if hasattr(self._studio, 'update_status'):
-            self._studio.update_status(message, duration)
+            self._studio.update_status(message)
     
     def refresh_display(self):
         """Request Studio to refresh the canvas display."""
@@ -542,3 +559,77 @@ class BaseAnnotationPlugin(ABC):
     def get_studio_context(self) -> Optional[StudioContext]:
         """Get studio context for requesting services."""
         return self.studio_context
+
+
+class DocumentPlugin(BaseAnnotationPlugin):
+    """A separate workspace on the Studio stack with Studio-managed persistence.
+
+    These plugins receive native pixels and a document before display. Canvas
+    mouse events and overlays belong to their own workspace, never to the
+    hidden, rotated border canvas.
+    """
+    document = None
+    canvas = None
+    record_keys = ()
+    advance_caption = "Confirm and advance   Space"
+
+    def advance_within_document(self):
+        """Return True for a saved step, False to stay, or None for final confirmation."""
+        return None
+
+    def validate_confirmation(self):
+        """Apply editor-specific requirements before publishing a final document."""
+
+    @abstractmethod
+    def open_document(self, root, source, digest, width, height):
+        """Prepare and validate without changing the displayed card."""
+
+    @abstractmethod
+    def refresh(self):
+        """Reflect the active document and its save state in the UI."""
+
+    def can_leave(self):
+        """Block navigation while transient edits still need operator input."""
+        return True
+
+    def can_close(self):
+        """Check transient work after Studio has saved accepted edits."""
+        return self.can_leave()
+
+    def focus_review(self, error):
+        """Return guidance if this error identifies an incomplete review."""
+        return None
+
+    def on_activate(self):
+        self.document = None
+
+    def on_deactivate(self):
+        self.document = None
+
+    def has_annotations(self):
+        return self.document is not None
+
+    def handle_click(self, image_x, image_y):
+        return False
+
+    def handle_drag(self, image_x, image_y):
+        return False
+
+    def handle_release(self, image_x, image_y):
+        return False
+
+    def handle_key_press(self, key, modifiers):
+        return False
+
+    def draw_overlay(self, image, transform_context):
+        return image
+
+    def draw_magnifier_overlay(self, image, *args):
+        return image
+
+    def get_export_data(self, format_type):
+        raise ValueError("Use Studio document save for this annotation type")
+
+    def on_image_rotated(self, rotation_angle):
+        if rotation_angle:
+            raise ValueError("This editor uses upright, unrotated source pixels")

@@ -44,3 +44,14 @@ def test_source_crop_and_polygon_reference_same_origin():
     # Upper-left source pixel of the crop and overlay vertex have exactly
     # the same transformed position; there is no independent zoom estimate.
     assert view.project(view.left + 13, view.top + 27) == (26, 54)
+
+
+@pytest.mark.parametrize("turns", range(4))
+@pytest.mark.parametrize("level", (2, 4))
+def test_quarter_turns_keep_anchor_and_subpixel_projection(turns, level):
+    viewport = MagnifierViewport.centered(3, 10, level, turns=turns)
+    assert viewport.project(3, 10) == (200, 200)
+    dx, dy = ((1, 0), (0, -1), (-1, 0), (0, 1))[turns]
+    assert viewport.project(4, 10) == (200 + dx*level, 200 + dy*level)
+    point = (6.125, 4.375)
+    assert viewport.unproject(*viewport.project(*point)) == pytest.approx(point)

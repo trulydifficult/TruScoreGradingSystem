@@ -174,15 +174,31 @@ class ViTTrainer(BaseTrainer):
         
         self.log(f"Split: {len(train_images)} train, {len(val_images)} val", "INFO")
         
-        # Create data transforms
-        train_transform = transforms.Compose([
-            transforms.Resize((self.image_size, self.image_size)),
-            transforms.RandomHorizontalFlip(),
-            transforms.RandomRotation(10),
-            transforms.ColorJitter(brightness=0.2, contrast=0.2),
+        # Build only the augmentations approved in the resolved run config.
+        augmentation = self.config.get("augmentation", {})
+        train_transforms = []
+        if augmentation.get("crop"):
+            train_transforms.append(
+                transforms.RandomResizedCrop(
+                    self.image_size,
+                    scale=(0.8, 1.0),
+                )
+            )
+        else:
+            train_transforms.append(transforms.Resize((self.image_size, self.image_size)))
+        if augmentation.get("flip"):
+            train_transforms.append(transforms.RandomHorizontalFlip())
+        if augmentation.get("rotation"):
+            train_transforms.append(transforms.RandomRotation(10))
+        if augmentation.get("color"):
+            train_transforms.append(
+                transforms.ColorJitter(brightness=0.2, contrast=0.2)
+            )
+        train_transforms.extend([
             transforms.ToTensor(),
-            transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
+            transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
         ])
+        train_transform = transforms.Compose(train_transforms)
         
         val_transform = transforms.Compose([
             transforms.Resize((self.image_size, self.image_size)),
@@ -234,6 +250,7 @@ class ViTTrainer(BaseTrainer):
             model_name,
             pretrained=pretrained,
             num_classes=self.num_classes,
+            drop_rate=float(self.config.get("dropout", 0.0)),
         )
         
         self.log(f"Model: {model_name}", "INFO")
@@ -254,22 +271,26 @@ class ViTTrainer(BaseTrainer):
             self.optimizer = optim.AdamW(
                 self.model.parameters(),
                 lr=self.config['learning_rate'],
-                weight_decay=0.01
+                weight_decay=float(self.config.get('weight_decay', 0.01)),
             )
         elif optimizer_name == 'adam':
             self.optimizer = optim.Adam(
                 self.model.parameters(),
-                lr=self.config['learning_rate']
+                lr=self.config['learning_rate'],
+                weight_decay=float(self.config.get('weight_decay', 0.0)),
             )
         elif optimizer_name == 'sgd':
             self.optimizer = optim.SGD(
                 self.model.parameters(),
                 lr=self.config['learning_rate'],
-                momentum=0.9
+                momentum=0.9,
+                weight_decay=float(self.config.get('weight_decay', 0.0)),
             )
         
         # Create loss criterion
-        self.criterion = nn.CrossEntropyLoss()
+        self.criterion = nn.CrossEntropyLoss(
+            label_smoothing=float(self.config.get('label_smoothing', 0.0))
+        )
         
         # Learning rate scheduler (cosine annealing)
         self.scheduler = optim.lr_scheduler.CosineAnnealingLR(

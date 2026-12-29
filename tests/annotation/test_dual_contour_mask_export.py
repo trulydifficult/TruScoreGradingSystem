@@ -279,3 +279,64 @@ def test_dataset_export_persists_grouped_split_for_three_physical_cards(tmp_path
     assert contract["split_manifest"] == "split_manifest.json"
     assert contract["split_ready"] is True
     assert contract["training_ready"] is True
+
+
+def test_studio_reviewed_export_to_phoenix_queue_preserves_configuration(tmp_path, monkeypatch):
+    """Real staged-copy preflight on three temporary reviewed cards. No training."""
+    import logging
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    pytest.importorskip("PyQt6")
+    pytest.importorskip("torch")
+    from modules.dataset_studio import dataset_studio as workspace
+    from modules.phoenix_trainer.trainer_registry import resolve_trainer_kind, TrainerKind
+    from modules.phoenix_trainer.phoenix_training_queue_standalone import PhoenixTrainingQueueApp
+    from shared.dataset_tools.dual_contour_export_adapter import publish_dual_contour_dataset
+
+    items = []
+    for number in range(3):
+        candidate, receipt, _, _ = _reviewed_candidate(
+            tmp_path / str(number), image_name=f"{number+1:06d}_a.jpg", physical_card_id=None
+        )
+        items.append({"candidate": candidate, "review_record": receipt})
+    config = {
+        "name": "Reference cards", "dataset_type": "border_detection_2class",
+        "pipeline": "High-Resolution RGB Dual-Contour Segmentation",
+        "model_architecture": "Dual-Contour U-Net", "batch_size": 2,
+        "requirements": ["Reviewed masks"], "training_config": {"epochs": 17},
+        "image_paths": ["private"], "training_configuration_approved": True,
+    }
+    source = tmp_path / "reviewed"
+    export_reviewed_dual_contour_dataset(items, source, studio_project=config)
+    contract = (source / "dataset_contract.json").read_bytes()
+    monkeypatch.setattr(workspace, "__file__", str(tmp_path / "src/modules/dataset_studio/dataset_studio.py"))
+    # Queuing an older export from another workspace must use the export's own provenance.
+    worker = workspace.DualContourQueueWorker(source, logging.getLogger(__name__),
+                                             dict(config, name="Other project", batch_size=8))
+    outputs, errors = [], []
+    worker.failed.connect(errors.append)
+    worker.succeeded.connect(outputs.append)
+    worker.run()
+    assert not errors
+    assert len(outputs) == 1
+    assert (source / "dataset_contract.json").read_bytes() == contract
+    assert not (source / "dataset_config.json").exists()
+    app = PhoenixTrainingQueueApp.__new__(PhoenixTrainingQueueApp)
+    app.datasets = []
+    app.load_dataset_info(Path(outputs[0]))
+    job = app.datasets[0]
+    assert job["name"] == config["name"]
+    assert not app._configuration_ready(job)
+    assert resolve_trainer_kind(job["model_type"], job["config"]) is TrainerKind.DUAL_CONTOUR_UNET
+    saved = job["config"]
+    assert saved["training_config"]["batch_size"] == 2
+    assert saved["training_config"]["epochs"] == 17
+    assert "precision" not in saved["training_config"]
+    assert "augmentation" not in saved["training_config"]
+    assert saved["studio_project"]["pipeline"] == config["pipeline"]
+    assert "image_paths" not in saved["studio_project"]
+    assert "training_configuration_approved" not in saved["studio_project"]
+    assert saved["image_count"] == 3
+    other = publish_dual_contour_dataset(items, config, tmp_path / "pending")
+    direct = json.loads((other / "dataset_config.json").read_text())
+    assert direct["training_config"] == saved["training_config"]
+    assert direct["mask_count"] == direct["label_count"] == 6

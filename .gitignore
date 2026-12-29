@@ -193,3 +193,22 @@ CLAUDE.md
 /src/modules/dataset_studio/converted_datasets/
 /src/modules/dataset_studio/projects/
 /src/shared/guru_system/guru_data/*.db
+
+# Codex local runtime state. Hook definitions remain reviewable source; their
+# generated checkpoints and environment metadata stay local to this machine.
+/.codex/checkpoints/
+/.codex/environments/
+
+# Operator-generated dual-contour evidence and reviewed corpus. Preserve these
+# locally; source code and small deterministic test fixtures remain trackable.
+/src/modules/dataset_studio/exports/First_DualContour_20261214_100816/
+/src/shared/annotations/annotation_reviews/
+/src/shared/annotations/dual_contour_ground_truth/
+/src/shared/annotations/dual_contour_mask_previews/
+
+# Beads / Dolt files (added by bd init)
+.dolt/
+*.db
+.beads-credential-key
+.beads/proxieddb/
+*.gate.lock*

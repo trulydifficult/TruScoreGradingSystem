@@ -52,12 +52,12 @@ class LabelPipelineCompatibility:
                 'conversion_targets': ['COCO JSON', 'YOLOv10x Format']
             },
             'YOLO11s Optimized': {
-                'required_formats': ['YOLO11s Format (*.txt)', 'Mobile Detection Format'],
-                'preferred_format': 'YOLO11s Format (*.txt)',
-                'file_extensions': ['.txt', '.mobile'],
-                'validation_rules': ['yolo_11s_validation', 'mobile_optimization_validation'],
+                'required_formats': ['YOLO (*.txt)'],
+                'preferred_format': 'YOLO (*.txt)',
+                'file_extensions': ['.txt'],
+                'validation_rules': ['yolo_11s_validation'],
                 'conversion_supported': True,
-                'conversion_targets': ['Standard YOLO', 'Edge-Optimized Format']
+                'conversion_targets': ['COCO JSON']
             },
             
             # Specialized Tier
@@ -78,7 +78,8 @@ class LabelPipelineCompatibility:
                 'conversion_targets': ['Standard JSON', 'Quality Matrices']
             },
             'ConvNext Classification': {
-                'required_formats': ['Multi-Class Damage JSON', 'Surface Classification Data'],
+                'required_formats': ['Multi-Class Damage JSON', 'Surface Classification Data',
+                                     'Corner Multi-Defect Ordinal JSON (corner_targets_v1)'],
                 'preferred_format': 'Multi-Class Damage JSON',
                 'file_extensions': ['.json', '.class'],
                 'validation_rules': ['multiclass_validation', 'damage_classification_validation'],
@@ -131,15 +132,14 @@ class LabelPipelineCompatibility:
             )
             if pipeline_name in CONTOUR_PIPELINES:
                 if label_file_path.suffix.lower() != ".json":
-                    return False, "Dual-contour project requires native quad JSON or genuine COCO segmentation"
+                    return False, "Use the exported JPEG and matching dual-quad JSON from dual_contour_proposals/."
                 try:
                     kind = json_label_kind(label_file_path)
                 except DualQuadDatasetError as exc:
                     return False, str(exc)
                 if kind == "dual_quad_proposal":
-                    return True, ("TruScore dual-quad proposal recognized for image/label "
-                                  "verification only. Not approved segmentation ground truth; "
-                                  "Phoenix training/export blocked.")
+                    return True, ("Dual-quad JSON recognized. The proposal is not approved segmentation "
+                                  "ground truth. Review the contours before export.")
                 if (kind == "coco_instance_segmentation"
                         and pipeline_name == "Detectron2 PointRend + Mask R-CNN"):
                     return False, ("Genuine COCO instance-segmentation structure detected, "
@@ -232,7 +232,12 @@ class LabelPipelineCompatibility:
         """Run specific validation rules for label format"""
         try:
             for rule in validation_rules:
-                if rule == 'coco_validation':
+                if rule == 'yolo_11s_validation':
+                    from shared.dataset_tools.dataset_analysis import read_yolo_annotations
+                    if read_yolo_annotations(label_file_path) != {0: 1, 1: 1}:
+                        return False, "Expected one outer box and one graphic box"
+                    result = True, "Two border boxes"
+                elif rule == 'coco_validation':
                     result = self.validate_coco_format(label_file_path)
                 elif rule == 'yolo_precision_validation':
                     result = self.validate_yolo_precision_format(label_file_path)

@@ -273,7 +273,7 @@ def _dual_contour_index(root):
     return items
 
 
-def find_dual_contour_for_image(image_path, sidecar_dir):
+def find_dual_contour_for_image(image_path, sidecar_dir, *, require_complete=False):
     """Find one valid dense sidecar for an exact exported image filename."""
     from .dual_contour_ground_truth import load_dual_contour_record
     from .physical_card_identity import parse_physical_card_filename
@@ -291,12 +291,15 @@ def find_dual_contour_for_image(image_path, sidecar_dir):
                     continue
         except (OSError, ValueError, TypeError):
             continue
-        matches.append(candidate)
+        matches.append((candidate, validated["geometry_complete"]))
     if len(matches) > 1:
         raise DualQuadDatasetError(
             f"Multiple valid dual_contour_v1 sidecars match {image.name}"
         )
-    return matches[0] if matches else None
+    if not matches:
+        return None
+    path, complete = matches[0]
+    return path if complete or not require_complete else None
 
 
 def _remember_dual_contour_sidecar(image_name, sidecar, sidecar_dir):

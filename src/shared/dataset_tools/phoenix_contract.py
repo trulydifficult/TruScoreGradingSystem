@@ -1,7 +1,6 @@
 """Authoritative Dataset Studio -> Phoenix format/capability contract.
 
-The project picker advertises 24 dataset types and 15 pipelines; this module
-describes what can actually be handed off without inventing labels or models.
+This module describes what can actually be handed off without inventing labels or models.
 Extend this registry only alongside a tested concrete trainer/format adapter.
 """
 from dataclasses import dataclass
@@ -21,16 +20,33 @@ class HandoffCapability:
     trainer: str
     annotation_type: str
     class_names: tuple
+    model_key: str = ""
+    annotation_geometry: str = ""
 
 
-# One explicit supported first task; never use substring/fallback routing.
+# Explicit pairs only.
 _CAPABILITIES = {
     ("border_detection_2class", "YOLO11s Optimized"): HandoffCapability(
         "border_detection_2class", "YOLO11s Optimized", "yolo11s",
-        "axis_aligned_bbox", ("outer_border", "graphic_border")
+        "axis_aligned_bbox", ("outer_border", "graphic_border"),
+        model_key="yolo11s", annotation_geometry="axis_aligned_bbox",
     ),
-
+    ("border_detection_2class", "High-Resolution RGB Dual-Contour Segmentation"): HandoffCapability(
+        "border_detection_2class", "High-Resolution RGB Dual-Contour Segmentation",
+        "dual_contour_unet", "dual_contour_v1", ("outer_border", "graphic_border"),
+        model_key="dual_contour_unet", annotation_geometry="dual_contour",
+    ),
 }
+
+# Explicit canonical architecture aliases for dual-contour (lowercase).
+# Extend only alongside a tested concrete trainer/format adapter.
+_DUAL_CONTOUR_ARCHITECTURE_ALIASES = frozenset({
+    "dual-contour u-net",
+    "dual-contour u-net (rgb, two independent binary outputs)",
+    "3-channel rgb high-resolution dual-boundary u-net-style baseline",
+    # Exact label saved by the original RGB Studio dialog (including First).
+    "3-channel rgb high-resolution dual-boundary u-net-style baseline (planned)",
+})
 
 
 def resolve_handoff(config):
@@ -47,12 +63,22 @@ def resolve_handoff(config):
             "Phoenix dataset exporter and concrete trainer. "
             "Use a compatible, explicitly selected model; no job was created."
         )
+    if config.get("model_key", capability.model_key) != capability.model_key:
+        raise UnsupportedDatasetHandoff("Saved model key conflicts with the selected pipeline")
     architecture = str(config.get("model_architecture") or
                        (config.get("pipeline_info") or {}).get("model_architecture", "")).strip()
-    if architecture and "yolo11s" not in architecture.lower():
-        raise UnsupportedDatasetHandoff(
-            f"Selected model architecture '{architecture}' conflicts with {pipeline}"
-        )
+    if architecture:
+        arch = architecture.lower()
+        if capability.model_key == "yolo11s":
+            if "yolo11s" not in arch:
+                raise UnsupportedDatasetHandoff(
+                    f"Selected model architecture '{architecture}' conflicts with {pipeline}"
+                )
+        elif capability.model_key == "dual_contour_unet":
+            if arch not in _DUAL_CONTOUR_ARCHITECTURE_ALIASES:
+                raise UnsupportedDatasetHandoff(
+                    f"Selected model architecture '{architecture}' conflicts with {pipeline}"
+                )
     return capability
 
 
@@ -130,3 +156,15 @@ def validate_coco_detection_export(root, capability):
 def supported_handoffs():
     """Return immutable explicit pairs to support picker/CI inventory audits."""
     return tuple(_CAPABILITIES.values())
+
+def project_snapshot(config):
+    """Retain authoring choices, without copying local paths or queue approval."""
+    from copy import deepcopy
+
+    fields = ("name", "description", "dataset_type", "pipeline", "model_key",
+              "model_architecture", "requirements", "batch_size", "quality_threshold",
+              "export_format", "created_date", "training_config", "hardware_hint")
+    snapshot = {key: deepcopy(config[key]) for key in fields if key in config}
+    if not snapshot.get("model_architecture") and config.get("pipeline_info"):
+        snapshot["model_architecture"] = config["pipeline_info"].get("model_architecture")
+    return snapshot

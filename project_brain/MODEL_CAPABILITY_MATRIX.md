@@ -1,6 +1,38 @@
 # Dataset Studio → Annotation Studio → Phoenix Capability Inventory
 
-Reviewed 2026-10-17 on refactor/phoenix-foundation.
+## RGB annotation update — 2026-12-29
+
+Corner and edge label capture now exist. This supersedes the missing-plugin
+entries in the historical inventory. [Corner](CORNER_RGB_PIPELINE.md) has
+an ordinal trainer path and [edge](EDGE_RGB_PIPELINE.md) has a window reader.
+Neither pair is registered for Phoenix handoff. See
+[ADR 0028](decisions/0028-corner-edge-grading-ownership.md) for the boundary
+and verification still needed before scoring.
+
+## Active Dataset Studio picker — 2026-12-24
+
+The live selector reads `src/modules/dataset_studio/catalog.py`. It exposes 30
+dataset types, 22 model entries and 71 visible pairings. The original stacked
+picker exposed 18 types, 14 models and 32 pairings. The older inventory below
+also covered alternate interfaces. Its counts do not describe the live picker.
+
+`shared/dataset_tools/phoenix_contract.py` permits two exact pairings, both
+under `border_detection_2class`. Selection alone grants no training approval.
+
+| Model | Required evidence and output | Verified handoff |
+|---|---|---|
+| High-Resolution RGB Dual-Contour Segmentation | Matched image and reviewed dense contours with review receipts. Two independent masks for the physical and graphic borders, grouped by physical card. | Reviewed export → staged trainer preflight → Phoenix Queue → dual_contour_unet |
+| YOLO11s Optimized | Matched YOLO TXT outer and graphic border boxes. COCO detection export preserves native image dimensions. | Detection publisher → Phoenix Queue or direct Trainer launch path → yolo11s |
+
+All other pairings are research or planning choices for this workflow. A model
+description, expected output, target accuracy or training-time estimate supplies
+no benchmark evidence. The 24-station measurement proposal requires independent
+geometry evaluation and calibration for physical units. Photometric proposals
+require the appropriate acquisition data. Preview masks never authorize export.
+Automated coverage includes offscreen widgets and queue ingestion. Native desktop
+acceptance and simultaneous GPU training remain separate checks.
+
+## Historical inventory — 2026-10-17 on refactor/phoenix-foundation
 Maintainer contract: ADR 0011. This is an implementation-status inventory
 with sources; it is **not** a claim of hardware-level acceptance for
 all visible menu choices.

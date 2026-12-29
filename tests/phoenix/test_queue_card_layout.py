@@ -44,3 +44,29 @@ def test_dataset_card_no_independent_scrollbar_and_includes_select():
         )
         for node in ast.walk(card)
     )
+
+
+def test_operations_monitor_keeps_horizontal_navigation_enabled():
+    tree = ast.parse(SOURCE.read_text(encoding="utf-8"))
+    method = next(
+        item for item in ast.walk(tree)
+        if isinstance(item, ast.FunctionDef) and item.name == "create_monitor_panel"
+    )
+    monitor = next(
+        node for node in ast.walk(method)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "add_input_text"
+        and any(
+            kw.arg == "tag"
+            and isinstance(kw.value, ast.Constant)
+            and kw.value.value == "operations_monitor_text"
+            for kw in node.keywords
+        )
+    )
+    assert any(
+        kw.arg == "no_horizontal_scroll"
+        and isinstance(kw.value, ast.Constant)
+        and kw.value.value is False
+        for kw in monitor.keywords
+    )

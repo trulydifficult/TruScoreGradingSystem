@@ -2818,7 +2818,10 @@ class BorderDetectionPlugin(BaseAnnotationPlugin):
     def on_deactivate(self):
         """Called when plugin is deactivated - Interface contract method"""
         self.logger.info("BorderDetectionPlugin deactivated")
-        # Save any pending changes if needed
+        # The Studio has already saved edits. Retire delayed requests before
+        # the old settings panel is removed from the workspace.
+        if self.settings_widget is not None:
+            self.settings_widget._auto_request_token += 1
     
     def handle_click(self, image_x: float, image_y: float) -> bool:
         """Delegate to settings widget - Interface contract method"""

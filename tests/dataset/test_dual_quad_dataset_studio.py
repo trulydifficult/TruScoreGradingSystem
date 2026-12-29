@@ -179,14 +179,16 @@ def test_label_analysis_marks_quad_distinct_from_coco():
 
 
 def test_model_selections_and_verification_are_wired_to_live_ui_sources():
-    selector = SELECTOR.read_text(encoding="utf-8")
-    pipeline = PIPELINE.read_text(encoding="utf-8")
-    legacy = PROJECT_DIALOG.read_text(encoding="utf-8")
+    from modules.dataset_studio.catalog import DATASETS, PIPELINES
+
+    for source in (SELECTOR, PIPELINE):
+        assert "from ..catalog import" in source.read_text(encoding="utf-8")
     dataset = STUDIO.read_text(encoding="utf-8")
+    dialog = PROJECT_DIALOG.read_text(encoding="utf-8")
+    assert "ProfessionalDatasetSelector" in dialog and "SmartPipelineSelector" in dialog
     for name in CONTOUR_PIPELINES:
-        assert name in selector
-        assert name in pipeline
-        assert name in legacy
+        assert name in DATASETS["border_detection_2class"]["pipelines"]
+        assert name in PIPELINES
     assert 'convert_dual_quad_to_contour_v1(' in dataset
     assert 'def _draw_dual_quad_overlay(' in dataset
     assert 'painter.drawPolygon(polygon)' in dataset
@@ -200,9 +202,17 @@ def test_no_new_unverified_model_handoff_allowed():
     from shared.dataset_tools.phoenix_contract import (
         resolve_handoff, UnsupportedDatasetHandoff,
     )
-    for name in CONTOUR_PIPELINES:
-        with pytest.raises(UnsupportedDatasetHandoff):
-            resolve_handoff({"dataset_type": "border_detection_2class", "pipeline": name})
+    # PointRend (xwr.3) is still unverified and must raise.
+    with pytest.raises(UnsupportedDatasetHandoff):
+        resolve_handoff({"dataset_type": "border_detection_2class",
+                         "pipeline": "Detectron2 PointRend + Mask R-CNN"})
+    # Dual-contour (xwr.2) is now verified and must resolve to the dedicated trainer.
+    cap = resolve_handoff({"dataset_type": "border_detection_2class",
+                           "pipeline": "High-Resolution RGB Dual-Contour Segmentation"})
+    assert cap.trainer == "dual_contour_unet"
+    assert cap.model_key == "dual_contour_unet"
+    assert cap.annotation_geometry == "dual_contour"
+    assert cap.class_names == ("outer_border", "graphic_border")
 
 
 def test_verification_has_global_source_view_and_independent_mask_comparison():
@@ -449,3 +459,100 @@ def test_missing_restore_file_blocks_before_mutation(tmp_path):
         _method("load_project_data")(studio)
     assert studio.images == []
     assert studio.current_config["_restoring"]
+
+
+def test_bbox_overlay_draws_with_contrast_colors():
+    dataset = STUDIO.read_text(encoding="utf-8")
+    assert 'def _draw_bbox_overlay(self, pixmap, bboxes, target_size,' in dataset
+    assert 'QColor(0, 245, 255) if class_name == "outer_border"' in dataset
+    assert 'QColor(255, 45, 210)' in dataset
+    assert 'outline_width = foreground_width + max(1, round(0.35 / scale))' in dataset
+    assert 'painter.drawRect(int(x), int(y), int(w), int(h))' in dataset
+    assert 'painter.end()' in dataset
+
+
+def test_bbox_label_loader_returns_normalized_coords_coco():
+    studio = SimpleNamespace(
+        coco_annotations={
+            "images": [{"id": 1, "file_name": "card094.jpg", "width": 1000, "height": 2000}],
+            "categories": [{"id": 1, "name": "outer_border"}],
+            "annotations": [{"id": 1, "image_id": 1, "bbox": [100, 200, 300, 400], "category_id": 1}],
+        },
+        labels_data={},
+        imported_labels=[],
+    )
+    result = _method("_load_bbox_labels_for_image")(studio, "card094.jpg")
+    assert len(result) == 1
+    x, y, w, h, name = result[0]
+    assert name == "outer_border"
+    assert x == pytest.approx(0.1)
+    assert y == pytest.approx(0.1)
+    assert w == pytest.approx(0.3)
+    assert h == pytest.approx(0.2)
+
+
+def test_bbox_label_loader_returns_normalized_coords_yolo():
+    studio = SimpleNamespace(
+        coco_annotations=None,
+        labels_data={"card094.jpg": ["0 0.5 0.5 0.4 0.6"]},
+        imported_labels=[],
+    )
+    result = _method("_load_bbox_labels_for_image")(studio, "card094.jpg")
+    assert len(result) == 1
+    x, y, w, h, name = result[0]
+    assert name == "outer_border"
+    assert x == pytest.approx(0.3)
+    assert y == pytest.approx(0.2)
+    assert w == pytest.approx(0.4)
+    assert h == pytest.approx(0.6)
+
+
+def test_bbox_label_loader_yolo_class_names():
+    studio = SimpleNamespace(
+        coco_annotations=None,
+        labels_data={"card094.jpg": ["0 0.5 0.5 0.4 0.6", "1 0.3 0.3 0.2 0.2", "2 0.1 0.1 0.1 0.1"]},
+        imported_labels=[],
+    )
+    result = _method("_load_bbox_labels_for_image")(studio, "card094.jpg")
+    assert len(result) == 3
+    assert result[0][4] == "outer_border"
+    assert result[1][4] == "inner_border"
+    assert result[2][4] == "class_2"
+
+
+def test_bbox_label_loader_imported_label_files(tmp_path):
+    label_file = tmp_path / "card094.txt"
+    label_file.write_text("0 0.5 0.5 0.4 0.6\n", encoding="utf-8")
+    studio = SimpleNamespace(
+        coco_annotations=None,
+        labels_data={},
+        imported_labels=[{"path": str(label_file)}],
+    )
+    result = _method("_load_bbox_labels_for_image")(studio, "card094.jpg")
+    assert len(result) == 1
+    x, y, w, h, name = result[0]
+    assert name == "outer_border"
+    assert x == pytest.approx(0.3)
+    assert y == pytest.approx(0.2)
+    assert w == pytest.approx(0.4)
+    assert h == pytest.approx(0.6)
+
+
+def test_bbox_label_loader_no_labels_returns_empty():
+    studio = SimpleNamespace(
+        coco_annotations=None,
+        labels_data={},
+        imported_labels=[],
+    )
+    result = _method("_load_bbox_labels_for_image")(studio, "card094.jpg")
+    assert result == []
+
+
+def test_verification_thumbnail_scales_normalized_bboxes_to_pixels():
+    dataset = STUDIO.read_text(encoding="utf-8")
+    assert 'bboxes = self._load_bbox_labels_for_image(image_path)' in dataset
+    assert 'pw, ph = pixmap.width(), pixmap.height()' in dataset
+    assert '(x * pw, y * ph, w * pw, h * ph, name)' in dataset
+    assert 'self._draw_bbox_overlay(pixmap, pixel_bboxes, target_size,' in dataset
+    assert 'display_line_width=1.0' in dataset
+    assert 'getattr(self, "current_pipeline", None) not in CONTOUR_PIPELINES' in dataset

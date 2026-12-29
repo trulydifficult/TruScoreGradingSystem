@@ -76,6 +76,10 @@ try:
         configure_operator_console,
         logger_file_path,
     )
+    from .training_configuration import (
+        TrainingConfigurationError,
+        validate_training_configuration,
+    )
 except ImportError:
     from modules.phoenix_trainer.hardware_backend import build_torch_runtime_environment
     from modules.phoenix_trainer.queue_monitor import QueueMonitorStore, RunLogTailer
@@ -86,6 +90,10 @@ except ImportError:
         cli_warning,
         configure_operator_console,
         logger_file_path,
+    )
+    from modules.phoenix_trainer.training_configuration import (
+        TrainingConfigurationError,
+        validate_training_configuration,
     )
 
 configure_operator_console(logger)
@@ -313,7 +321,10 @@ class PhoenixTrainingQueueApp:
         with dpg.group(horizontal=True):
             dpg.add_button(label="▲ Move Up", callback=self.move_dataset_up)
             dpg.add_button(label="▼ Move Down", callback=self.move_dataset_down)
-            dpg.add_button(label="Remove", callback=self.remove_dataset)
+            dpg.add_button(
+                label="Withdraw from Queue",
+                callback=self.remove_dataset,
+            )
     
     def create_details_panel(self):
         """Create dataset details and actions panel"""
@@ -387,6 +398,7 @@ class PhoenixTrainingQueueApp:
             default_value="",
             multiline=True,
             readonly=True,
+            no_horizontal_scroll=False,
             width=-1,
             height=-1,
         )
@@ -830,6 +842,17 @@ class PhoenixTrainingQueueApp:
             dpg.add_text(f"Pipeline: {dataset['model_type']}")
             dpg.add_text(f"Images: {dataset['image_count']}")
             dpg.add_text(f"Status: {dataset['status']}")
+            if dataset.get("status") == "withdrawn":
+                dpg.add_text(
+                    "Withdrawn from dispatch. Dataset files remain unchanged.",
+                    color=self.colors["warning"],
+                    wrap=420,
+                )
+                dpg.add_button(
+                    label="Restore to Queue",
+                    callback=self.restore_withdrawn_dataset,
+                    user_data=dataset_id,
+                )
             if dataset.get("status") in {"completed", "failed"}:
                 if config.get("model_key") == "dual_contour_unet":
                     dpg.add_button(label="Create New Training Run", callback=self._clone_completed_job, user_data=dataset_id)
@@ -919,7 +942,62 @@ class PhoenixTrainingQueueApp:
                     fields[key] = dpg.add_input_double( default_value=float(editor_training.get(key, default)), format="%.8f", width=-1, callback=self._invalidate_configuration_edit, user_data=(dataset_id, key))
                 dpg.add_separator()
                 dpg.add_text("LR Scheduler", color=self.colors["accent"])
-                dpg.add_text("Cosine annealing (fixed by backend)")
+                dpg.add_text("Scheduler:")
+                fields["lr_scheduler"] = dpg.add_combo(
+                    ["cosine_annealing", "constant"],
+                    default_value=editor_training.get("lr_scheduler", "cosine_annealing"),
+                    width=-1,
+                    callback=self._invalidate_configuration_edit,
+                    user_data=(dataset_id, "lr_scheduler"),
+                )
+                dpg.add_text("Warmup epochs:")
+                fields["warmup_epochs"] = dpg.add_input_int(
+                    default_value=int(editor_training.get("warmup_epochs", 0)),
+                    width=-1,
+                    callback=self._invalidate_configuration_edit,
+                    user_data=(dataset_id, "warmup_epochs"),
+                )
+                dpg.add_separator()
+                dpg.add_text("Regularization & Retention", color=self.colors["accent"])
+                dpg.add_text("Dropout (0 required; architecture is checkpoint-compatible):")
+                fields["dropout"] = dpg.add_input_double(
+                    default_value=float(editor_training.get("dropout", 0.0)),
+                    format="%.4f",
+                    width=-1,
+                    callback=self._invalidate_configuration_edit,
+                    user_data=(dataset_id, "dropout"),
+                )
+                dpg.add_text("Label smoothing:")
+                fields["label_smoothing"] = dpg.add_input_double(
+                    default_value=float(editor_training.get("label_smoothing", 0.0)),
+                    format="%.4f",
+                    width=-1,
+                    callback=self._invalidate_configuration_edit,
+                    user_data=(dataset_id, "label_smoothing"),
+                )
+                fields["save_best_only"] = dpg.add_checkbox(
+                    label="Save best/final only (disable periodic recovery checkpoints)",
+                    default_value=bool(editor_training.get("save_best_only", False)),
+                    callback=self._invalidate_configuration_edit,
+                    user_data=(dataset_id, "save_best_only"),
+                )
+                dpg.add_separator()
+                dpg.add_text("Data Augmentation", color=self.colors["accent"])
+                augmentation = editor_training.get("augmentation") or {}
+                for key, label in (
+                    ("rotation", "Right-angle rotation"),
+                    ("flip", "Horizontal/vertical flip"),
+                    ("color", "Color jitter"),
+                    ("noise", "Gaussian noise"),
+                    ("crop", "Random crop (unsupported; must remain off)"),
+                ):
+                    field_key = f"augmentation_{key}"
+                    fields[field_key] = dpg.add_checkbox(
+                        label=label,
+                        default_value=bool(augmentation.get(key, False)),
+                        callback=self._invalidate_configuration_edit,
+                        user_data=(dataset_id, field_key),
+                    )
                 status_item = dpg.add_text("Ready" if self._configuration_ready(dataset) else "Configuration approval required", tag="configuration_status")
                 dpg.add_button(label="Save and Approve Configuration", callback=self._save_dual_contour_configuration, user_data=(dataset_id, fields, status_item))
             elif requested_training:
@@ -935,6 +1013,15 @@ class PhoenixTrainingQueueApp:
                     callback=self._copy_text_to_clipboard,
                     user_data=requested_json,
                 )
+                if config.get("model_key") == "yolo11s" and dataset.get("status") in {"pending", "queued"}:
+                    status_item = dpg.add_text(
+                        "Ready" if self._configuration_ready(dataset) else "Configuration approval required"
+                    )
+                    dpg.add_button(
+                        label="Approve YOLO11s Configuration",
+                        callback=self._approve_yolo_configuration,
+                        user_data=(dataset_id, requested_json, status_item),
+                    )
             else:
                 dpg.add_text(
                     "No training_config was stored in dataset_config.json",
@@ -1033,6 +1120,7 @@ class PhoenixTrainingQueueApp:
         if idx is not None and idx > 0:
             # Swap with previous
             self.datasets[idx], self.datasets[idx - 1] = self.datasets[idx - 1], self.datasets[idx]
+            self.save_queue_state()
             self.update_queue_display()
     
     def move_dataset_down(self):
@@ -1045,15 +1133,66 @@ class PhoenixTrainingQueueApp:
         if idx is not None and idx < len(self.datasets) - 1:
             # Swap with next
             self.datasets[idx], self.datasets[idx + 1] = self.datasets[idx + 1], self.datasets[idx]
+            self.save_queue_state()
             self.update_queue_display()
     
     def remove_dataset(self):
-        """Remove selected dataset from queue"""
+        """Persistently withdraw a pending job without modifying its dataset."""
         if not self.selected_dataset_id:
-            return
-        
-        # Remove dataset
-        self.datasets = [d for d in self.datasets if d['id'] != self.selected_dataset_id]
+            return False
+
+        dataset = next(
+            (d for d in self.datasets if d["id"] == self.selected_dataset_id),
+            None,
+        )
+        if dataset is None:
+            return False
+
+        status = str(dataset.get("status", "")).lower()
+        if dataset["id"] == self.active_dataset_id or status in {
+            "active",
+            "launching",
+            "running",
+            "training",
+        }:
+            self._record_monitor_event(
+                "withdrawal_blocked",
+                "Active training cannot be withdrawn; stop after current and wait for a terminal result.",
+                dataset=dataset.get("name"),
+                status=status or "training",
+            )
+            return False
+        if status == "withdrawn":
+            return True
+        if status not in {"pending", "queued"}:
+            self._record_monitor_event(
+                "withdrawal_blocked",
+                f"Only pending jobs can be withdrawn (current status: {status or 'unknown'}).",
+                dataset=dataset.get("name"),
+                status=status or "unknown",
+            )
+            return False
+
+        withdrawn_at = datetime.now().isoformat()
+        dataset["withdrawn_from_status"] = status
+        dataset["withdrawn_at"] = withdrawn_at
+        dataset["status"] = "withdrawn"
+        if not self.save_queue_state():
+            dataset["status"] = status
+            dataset.pop("withdrawn_at", None)
+            dataset.pop("withdrawn_from_status", None)
+            logger.error(
+                "Could not persist withdrawal for %s; queue state was left unchanged",
+                dataset.get("name"),
+            )
+            return False
+        self._record_monitor_event(
+            "dataset_withdrawn",
+            "Dataset withdrawn from dispatch; source files were not moved or modified.",
+            dataset=dataset.get("name"),
+            status="withdrawn",
+            details={"dataset_path": dataset.get("path")},
+        )
         self.selected_dataset_id = None
         self.update_queue_display()
         
@@ -1062,11 +1201,75 @@ class PhoenixTrainingQueueApp:
             dpg.delete_item("details_container", children_only=True)
             dpg.add_text("Select a dataset to view details", tag="no_selection_message",
                         color=self.colors['text_dim'], parent="details_container")
+        return True
+
+    def restore_withdrawn_dataset(self, sender=None, app_data=None, user_data=None):
+        """Return a withdrawn, still-pending dataset to dispatch eligibility."""
+        del sender, app_data
+        dataset_id = user_data if user_data is not None else self.selected_dataset_id
+        dataset = next((d for d in self.datasets if d["id"] == dataset_id), None)
+        if not dataset or dataset.get("status") != "withdrawn":
+            return False
+
+        dataset_path = Path(dataset.get("path", ""))
+        try:
+            still_pending = (
+                dataset_path.is_dir()
+                and dataset_path.parent.resolve() == self.pending_dir.resolve()
+            )
+        except OSError:
+            still_pending = False
+        if not still_pending:
+            self._record_monitor_event(
+                "withdrawal_restore_blocked",
+                "Withdrawn dataset is no longer present in the pending directory.",
+                dataset=dataset.get("name"),
+                status="withdrawn",
+                details={"dataset_path": str(dataset_path)},
+            )
+            return False
+
+        withdrawn_at = dataset.pop("withdrawn_at", None)
+        withdrawn_from_status = dataset.pop("withdrawn_from_status", None)
+        dataset["status"] = "pending"
+        if not self.save_queue_state():
+            dataset["status"] = "withdrawn"
+            if withdrawn_at is not None:
+                dataset["withdrawn_at"] = withdrawn_at
+            if withdrawn_from_status is not None:
+                dataset["withdrawn_from_status"] = withdrawn_from_status
+            logger.error(
+                "Could not persist queue restoration for %s; withdrawal remains active",
+                dataset.get("name"),
+            )
+            return False
+        self._record_monitor_event(
+            "dataset_restored",
+            "Withdrawn dataset restored to the pending queue.",
+            dataset=dataset.get("name"),
+            status="pending",
+            details={"dataset_path": str(dataset_path)},
+        )
+        self.update_queue_display()
+        return True
     
     @staticmethod
     def _configuration_ready(dataset):
         config = dataset.get("config", {})
-        return config.get("model_key") != "dual_contour_unet" or (config.get("training_configuration_approved") is True and not config.get("training_configuration_draft") and config.get("approved_training_config") == config.get("training_config"))
+        model_key = config.get("model_key")
+        if model_key not in {"dual_contour_unet", "yolo11s", "convnext_classification"}:
+            return True
+        if not (
+            config.get("training_configuration_approved") is True
+            and not config.get("training_configuration_draft")
+            and config.get("approved_training_config") == config.get("training_config")
+        ):
+            return False
+        try:
+            validate_training_configuration(model_key, config.get("training_config", {}))
+        except (TrainingConfigurationError, TypeError, ValueError):
+            return False
+        return True
 
     def _invalidate_configuration_edit(self, sender=None, app_data=None, user_data=None):
         dataset_id, key = user_data
@@ -1085,6 +1288,36 @@ class PhoenixTrainingQueueApp:
         if dpg.does_item_exist("configuration_status"):
             dpg.set_value("configuration_status", "Unsaved edits — save and approve before training.")
 
+    def _approve_yolo_configuration(self, sender=None, app_data=None, user_data=None):
+        """Approve exactly the published settings shown in the read-only box."""
+        from shared.dataset_tools.phoenix_contract import resolve_handoff
+
+        dataset_id, displayed, status_item = user_data
+        dataset = next((d for d in self.datasets if d["id"] == dataset_id), None)
+        if not dataset or dataset.get("status") not in {"pending", "queued"}:
+            return
+        path = Path(dataset["path"]) / "dataset_config.json"
+        try:
+            config = json.loads(path.read_text(encoding="utf-8"))
+            requested = config.get("training_config")
+            if (config != dataset["config"] or requested != json.loads(displayed)
+                    or config.get("training_configuration_draft")):
+                raise ValueError("Settings changed. Reload the dataset before approval.")
+            if config.get("model_key") != "yolo11s" or resolve_handoff(config).model_key != "yolo11s":
+                raise ValueError("Expected a two-class YOLO11s project")
+            checked = validate_training_configuration("yolo11s", requested)
+            if checked["precision"] not in self._supported_precisions(dataset):
+                raise ValueError("Unsupported precision for this device")
+            config.update(training_configuration_approved=True, approved_training_config=dict(requested))
+            atomic_write_json(path, config)
+            dataset["config"] = config
+            self.save_queue_state()
+            dpg.set_value(status_item, "Configuration approved. Ready to train.")
+            self.update_queue_display()
+        except Exception as exc:
+            logger.exception("Could not approve YOLO11s settings")
+            dpg.set_value(status_item, f"Configuration blocked: {exc}")
+
     def _save_dual_contour_configuration(self, sender=None, app_data=None, user_data=None):
         import math
         import tempfile
@@ -1100,11 +1333,12 @@ class PhoenixTrainingQueueApp:
             if config.get("model_key") != "dual_contour_unet":
                 raise ValueError("Unexpected model key")
             values = {key: dpg.get_value(item) for key, item in fields.items()}
-            for key in ("epochs", "batch_size", "image_size", "checkpoint_interval", "early_stopping_patience", "accumulation_steps"):
+            for key in ("epochs", "batch_size", "image_size", "early_stopping_patience", "accumulation_steps"):
                 if type(values[key]) is not int or values[key] < 1:
                     raise ValueError(f"{key} must be a positive integer")
-            if values["image_size"] < 32 or values["image_size"] % 16:
-                raise ValueError("Patch size must be at least 32 and divisible by 16")
+            for key in ("checkpoint_interval", "warmup_epochs"):
+                if type(values[key]) is not int or values[key] < 0:
+                    raise ValueError(f"{key} must be a nonnegative integer")
             for key in ("learning_rate", "weight_decay", "grad_clip_norm", "early_stopping_min_delta"):
                 if not math.isfinite(values[key]) or values[key] < 0:
                     raise ValueError(f"Invalid {key}")
@@ -1118,8 +1352,15 @@ class PhoenixTrainingQueueApp:
                 raise ValueError("Unsupported precision")
             if config.get("hardware_hint", "cpu").lower() == "cpu" and values["precision"] != "fp32":
                 raise ValueError("CPU training requires FP32")
-            values["mixed_precision"] = values["precision"] != "fp32"
-            config["training_config"] = dict(config.get("training_config", {}), **values)
+            augmentation = {
+                key: bool(values.pop(f"augmentation_{key}"))
+                for key in ("rotation", "flip", "color", "crop", "noise")
+            }
+            values["augmentation"] = augmentation
+            merged = dict(config.get("training_config", {}), **values)
+            config["training_config"] = validate_training_configuration(
+                "dual_contour_unet", merged
+            )
             config.pop("training_configuration_draft", None)
             config["training_configuration_approved"] = True
             config["approved_training_config"] = dict(config["training_config"])
@@ -1230,6 +1471,20 @@ class PhoenixTrainingQueueApp:
             return
 
         if dataset.get("config", {}).get("model_key") == "dual_contour_unet":
+            try:
+                validate_training_configuration(
+                    "dual_contour_unet",
+                    dataset["config"].get("training_config", {}),
+                )
+            except TrainingConfigurationError as exc:
+                self._record_monitor_event(
+                    "configuration_blocked",
+                    f"Training configuration is invalid: {exc}",
+                    dataset=dataset.get("name"),
+                    status="pending",
+                )
+                self.queue_running = False
+                return
             precision = dataset["config"].get("training_config", {}).get("precision", "fp16")
             if precision not in self._supported_precisions(dataset):
                 self._record_monitor_event("accelerator_blocked", f"Precision {precision} is not verified for the selected accelerator.", dataset=dataset.get("name"), status="pending")
@@ -1319,11 +1574,15 @@ class PhoenixTrainingQueueApp:
         )
         if next_dataset is None:
             self.queue_running = False
-            self._record_monitor_event(
-                "queue_idle",
-                "Queue has no remaining pending datasets.",
-                status="idle",
-            )
+            pending_jobs = [
+                d for d in self.datasets if d.get("status") == "pending"
+            ]
+            if not pending_jobs:
+                self._record_monitor_event(
+                    "queue_idle",
+                    "Queue has no remaining pending datasets.",
+                    status="idle",
+                )
             if dpg.does_item_exist("start_queue_btn"):
                 dpg.configure_item("start_queue_btn", enabled=True)
             if dpg.does_item_exist("stop_queue_btn"):
@@ -1536,6 +1795,11 @@ class PhoenixTrainingQueueApp:
     def clear_completed(self):
         """Clear completed datasets from display"""
         self.datasets = [d for d in self.datasets if d['status'] != 'completed']
+        if self.selected_dataset_id is not None and not any(
+            d["id"] == self.selected_dataset_id for d in self.datasets
+        ):
+            self.selected_dataset_id = None
+        self.save_queue_state()
         self.update_queue_display()
     
     def save_queue_state(self):
@@ -1547,11 +1811,14 @@ class PhoenixTrainingQueueApp:
         
         try:
             atomic_write_json(self.state_file, state, indent=2)
+            return True
         except Exception:
             logger.exception("Could not save Phoenix queue state")
+            return False
     
     def _reconcile_pending_directory(self):
         """Reconcile saved queue state with the authoritative pending directory."""
+        self._reconcile_terminal_directories()
         pending_dirs = sorted(
             (path for path in self.pending_dir.iterdir() if path.is_dir() and not path.name.startswith(".")),
             key=lambda path: path.name,
@@ -1603,6 +1870,72 @@ class PhoenixTrainingQueueApp:
 
         self.update_queue_display()
         self.save_queue_state()
+
+    def _reconcile_terminal_directories(self):
+        """Repair stale active records after a worker moved a job to a terminal root."""
+        queue_root = self.pending_dir.parent
+        terminal_roots = {
+            "completed": getattr(self, "completed_dir", queue_root / "completed"),
+            "failed": getattr(self, "failed_dir", queue_root / "failed"),
+        }
+
+        for dataset in self.datasets:
+            status = str(dataset.get("status", "")).lower()
+            if status not in {"active", "launching", "running", "training"}:
+                continue
+            path_value = dataset.get("path")
+            if not path_value:
+                continue
+
+            basename = Path(path_value).name
+            matches = [
+                (terminal_status, root / basename)
+                for terminal_status, root in terminal_roots.items()
+                if (root / basename).is_dir()
+            ]
+            if len(matches) != 1:
+                if len(matches) > 1:
+                    logger.error(
+                        "Ambiguous terminal queue state for %s: %s",
+                        dataset.get("name", basename),
+                        ", ".join(str(path) for _, path in matches),
+                    )
+                continue
+
+            terminal_status, terminal_path = matches[0]
+            dataset["status"] = terminal_status
+            dataset["path"] = str(terminal_path)
+
+            run_reference = self._read_json_file(
+                terminal_path / "training_run.json"
+            ) or {}
+            run_manifest = self._read_json_file(
+                Path(run_reference["run_manifest"])
+            ) if run_reference.get("run_manifest") else None
+            dataset["completed_at"] = (
+                (run_manifest or {}).get("ended_at")
+                or dataset.get("completed_at")
+                or datetime.now().isoformat()
+            )
+            if run_reference.get("run_id"):
+                dataset["run_id"] = run_reference["run_id"]
+            if run_reference.get("run_dir"):
+                dataset["run_dir"] = run_reference["run_dir"]
+
+            try:
+                self._record_monitor_event(
+                    "terminal_job_reconciled",
+                    f"Recovered {terminal_status} result for {dataset.get('name', basename)} after queue restart or refresh.",
+                    dataset=dataset.get("name", basename),
+                    run_id=run_reference.get("run_id"),
+                    status=terminal_status,
+                    details={"dataset_path": str(terminal_path)},
+                )
+            except Exception:
+                logger.exception(
+                    "Could not append terminal reconciliation event for %s",
+                    dataset.get("name", basename),
+                )
 
     def load_queue_state(self):
         """Load persisted state and reconcile it with pending datasets on disk."""

@@ -18,9 +18,9 @@ from typing import Optional, List, Dict, Any
 from PyQt6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QSplitter,
     QFrame, QLabel, QPushButton, QApplication, QSlider, QSizePolicy, QComboBox, QGroupBox,
-    QFileDialog, QMessageBox, QInputDialog
+    QFileDialog, QMessageBox, QInputDialog, QStackedWidget, QProgressDialog
 )
-from PyQt6.QtCore import Qt, QTimer, pyqtSignal, QObject
+from PyQt6.QtCore import Qt, QTimer, pyqtSignal, QSignalBlocker, QObject, QRunnable, QThreadPool
 from PyQt6.QtGui import QKeySequence, QFont, QShortcut, QImage, QPixmap
 
 from modules.annotation_studio.static_background import StaticBackgroundImage
@@ -50,59 +50,12 @@ from shared.essentials.button_styles import (
     get_icon_button_style
 )
 
-# Import annotation framework components with robust fallbacks
-try:
-    from modules.annotation_studio.plugins.plugin_framework import get_plugin_manager, BaseAnnotationPlugin
-    from modules.annotation_studio.plugins.base_plugin import StudioContext
-except ImportError:
-    # Create professional fallback implementations
-    def get_plugin_manager(parent):
-        class ProfessionalPluginManager(QObject):
-            # Signals
-            plugin_loaded = pyqtSignal(str)
-            plugin_error = pyqtSignal(str, str)
-            
-            def __init__(self, parent):
-                super().__init__(parent)
-                self.parent = parent
-                self.plugins = []
-                self.available_plugins = [
-                    "Border Detection Plugin",
-                    "Top-Left Corner Plugin",
-                    "Top-Right Corner Plugin",
-                    "Bottom-Left Corner Plugin",
-                    "Bottom-Right Corner Plugin",
-                    "Edge Detection Plugin",
-                    "Surface Analysis Plugin",
-                    "Promptable Segmentation Plugin",
-                    "Prompt Segmentation Plugin"
-                ]
-            
-            def get_available_plugins(self):
-                return self.available_plugins
-            
-            def load_plugin(self, plugin_name):
-                # TODO: Implement actual plugin loading
-                return None
-            
-            def get_plugin_settings_panel(self, plugin_name):
-                # TODO: Return plugin-specific settings
-                return None
-        
-        return ProfessionalPluginManager(parent)
-    
-    class BaseAnnotationPlugin:
-        def __init__(self, name):
-            self.name = name
-            self.settings = {}
-        
-        def get_settings_panel(self):
-            # TODO: Return plugin settings UI
-            return None
-        
-        def process_annotation(self, image, parameters):
-            # TODO: Implement annotation processing
-            return None
+from modules.annotation_studio.plugins import AVAILABLE_PLUGINS
+from modules.annotation_studio.plugins.plugin_framework import get_plugin_manager
+from modules.annotation_studio.plugins.base_plugin import StudioContext, DocumentPlugin
+from modules.annotation_studio.annotation_store import digest
+from modules.annotation_studio.document_batch import DocumentBatch, folder as batch_folder
+
 
 class InteractiveCanvas(QLabel):
     """Interactive canvas widget for mouse-based border editing - EXACT from calibrator line 326"""
@@ -134,6 +87,26 @@ class InteractiveCanvas(QLabel):
         super().mouseReleaseEvent(event)
 
 
+class BatchSignals(QObject):
+    finished = pyqtSignal(object, object, str)
+
+
+class ResumeBatch(QRunnable):
+    """Check potentially thousands of local paths without blocking the Qt event loop."""
+    def __init__(self, batch):
+        super().__init__()
+        self.batch = batch
+        self.signals = BatchSignals()
+
+    def run(self):
+        try:
+            result = self.batch.resume()
+        except (ValueError, OSError, TypeError, KeyError) as exc:
+            self.signals.finished.emit(self.batch, None, str(exc))
+        else:
+            self.signals.finished.emit(self.batch, result, "")
+
+
 class ModularAnnotationStudio(QMainWindow):
     """
     Main annotation studio with modular plugin architecture.
@@ -157,12 +130,17 @@ class ModularAnnotationStudio(QMainWindow):
 
         # Initialize plugin manager
         self.plugin_manager = get_plugin_manager(self)
-        # Provide shared studio context for plugins that request it
-        try:
-            self.studio_context = StudioContext(self)
-        except Exception:
-            self.studio_context = None
-        
+        self.studio_context = StudioContext(self)
+        self.document_plugin = None
+        self.document_root = None
+        self.document_roots = {}
+        self.document_batch = None
+        self.resume_progress = None
+        self.active_key = None
+        self.draft_timer = QTimer(self)
+        self.draft_timer.setSingleShot(True)
+        self.draft_timer.timeout.connect(lambda: self.save_document(final=False, idle=True))
+
         # Plugin tracking - CRITICAL for image notifications
         self.current_plugin = None
         self.current_plugin_widget = None
@@ -214,7 +192,9 @@ class ModularAnnotationStudio(QMainWindow):
         """Configure main window - sizing for professional two-panel layout"""
         self.setWindowTitle("TruScore Modular Annotation Studio")
         self.setGeometry(200, 100, 1800, 1350)  # Taller to show full magnifier window
-        self.setMinimumSize(1600, 1250)  # Ensure magnifier is always visible
+        screen = QApplication.primaryScreen().availableGeometry()
+        self.setMinimumSize(1350, 940)
+        self.resize(min(1800, screen.width()), min(1350, screen.height()))
         
         # Apply our perfected dark theme
         self.setStyleSheet(f"""
@@ -281,7 +261,9 @@ class ModularAnnotationStudio(QMainWindow):
         
         # MIDDLE PANEL: Card image + rotation slider - STRETCHES
         self.image_panel = self.create_image_panel()
-        splitter.addWidget(self.image_panel)
+        self.workspace = QStackedWidget()
+        self.workspace.addWidget(self.image_panel)
+        splitter.addWidget(self.workspace)
         
         # RIGHT PANEL: Precision magnifier - FIXED MINIMUM WIDTH 450px
         self.magnifier_panel = self.create_magnifier_panel()
@@ -304,151 +286,131 @@ class ModularAnnotationStudio(QMainWindow):
     
     def create_plugin_panel(self):
         """Create LEFT PANEL - 30% width with room for plugin functions"""
-        try:
-            from ui.annotation_studio.plugin_panel import PluginSettingsPanel
-            plugin_panel = PluginSettingsPanel(self)
-            plugin_panel.setMinimumWidth(300)  # 30% needs to be substantial
-            # Connect plugin selection if method exists
-            if hasattr(plugin_panel, 'plugin_selected'):
-                plugin_panel.plugin_selected.connect(self.on_plugin_selected)
-            return plugin_panel
-        except ImportError:
-            try:
-                from modules.annotation_studio.plugins.plugin_panel import PluginSettingsPanel
-                plugin_panel = PluginSettingsPanel(self)
-                plugin_panel.setMinimumWidth(300)
-                if hasattr(plugin_panel, 'plugin_selected'):
-                    plugin_panel.plugin_selected.connect(self.on_plugin_selected)
-                return plugin_panel
-            except ImportError as e:
-                self.logger.error(f"Failed to import PluginSettingsPanel: {e}")
-            # Create fallback with room for plugin functions
-            left_panel = QWidget()
-            left_layout = QVBoxLayout(left_panel)
-            left_layout.setContentsMargins(10, 10, 10, 10)
-            
-            # Title with glow effect
-            title_label = GlowTextLabel("Plugin Functions")
-            title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            title_label.setStyleSheet(f"""
-                QLabel {{
-                    color: {TruScoreTheme.QUANTUM_GREEN};
-                    font-size: 16px;
-                    font-weight: bold;
-                }}
-            """)
-            left_layout.addWidget(title_label)
-            
-            # Plugin selection area with glassmorphism
-            from PyQt6.QtGui import QColor
-            plugin_frame = GlassmorphicFrame(
-                accent_color=QColor(TruScoreTheme.QUANTUM_GREEN),
-                border_radius=12
-            )
-            plugin_layout = QVBoxLayout(plugin_frame)
-            plugin_layout.setContentsMargins(10, 10, 10, 10)
-            
-            # Plugin selection dropdown with styling
-            from PyQt6.QtWidgets import QComboBox
-            self.plugin_selector = QComboBox()
-            self.plugin_selector.addItem("Select Plugin...")
-            self.plugin_selector.addItem("Border Detection Plugin")
-            self.plugin_selector.addItem("Surface Quality Plugin")
-            self.plugin_selector.addItem("Corner Analysis Plugin")
-            self.plugin_selector.addItem("Promptable Segmentation Plugin")
-            self.plugin_selector.addItem("Prompt Segmentation Plugin")  # alias for convenience
-            self.plugin_selector.currentTextChanged.connect(self.load_selected_plugin)
-            
-            # Style the combo box with dark theme
-            self.plugin_selector.setStyleSheet(f"""
-                QComboBox {{
-                    background-color: {TruScoreTheme.NEURAL_GRAY};
-                    color: {TruScoreTheme.GHOST_WHITE};
-                    border: 2px solid {TruScoreTheme.QUANTUM_GREEN};
-                    border-radius: 6px;
-                    padding: 8px;
-                    font-size: 13px;
-                    font-weight: bold;
-                }}
-                QComboBox:hover {{
-                    border: 2px solid {TruScoreTheme.NEON_CYAN};
-                    background-color: {TruScoreTheme.QUANTUM_DARK};
-                }}
-                QComboBox::drop-down {{
-                    border: none;
-                    width: 30px;
-                }}
-                QComboBox::down-arrow {{
-                    image: none;
-                    border-left: 5px solid transparent;
-                    border-right: 5px solid transparent;
-                    border-top: 5px solid {TruScoreTheme.QUANTUM_GREEN};
-                    margin-right: 10px;
-                }}
-                QComboBox QAbstractItemView {{
-                    background-color: {TruScoreTheme.NEURAL_GRAY};
-                    color: {TruScoreTheme.GHOST_WHITE};
-                    selection-background-color: {TruScoreTheme.QUANTUM_GREEN};
-                    selection-color: white;
-                    border: 2px solid {TruScoreTheme.QUANTUM_GREEN};
-                    border-radius: 4px;
-                    padding: 4px;
-                }}
-                QComboBox QAbstractItemView::item {{
-                    padding: 8px;
-                    min-height: 25px;
-                }}
-                QComboBox QAbstractItemView::item:hover {{
-                    background-color: {TruScoreTheme.QUANTUM_DARK};
-                    color: {TruScoreTheme.NEON_CYAN};
-                }}
-            """)
-            
-            plugin_layout.addWidget(self.plugin_selector)
-            
-            # Import/Refresh plugins button with premium style
-            import_btn = QPushButton("Import Plugins")
-            import_btn.clicked.connect(self.import_plugins)
-            import_btn.setStyleSheet(get_neon_glow_button_style())
-            plugin_layout.addWidget(import_btn)
-            
-            self.plugin_status_label = QLabel("No plugin loaded\nSelect a plugin to begin")
-            self.plugin_status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            self.plugin_status_label.setFont(TruScoreTheme.get_font("body", 10))
-            plugin_layout.addWidget(self.plugin_status_label)
-            
-            left_layout.addWidget(plugin_frame)
-            
-            # Space for plugin controls with glassmorphism
-            from PyQt6.QtGui import QColor
-            controls_frame = GlassmorphicFrame(
-                accent_color=QColor(TruScoreTheme.GHOST_WHITE),
-                border_radius=10
-            )
-            controls_layout = QVBoxLayout(controls_frame)
-            controls_layout.setContentsMargins(15, 15, 15, 15)
-            
-            controls_label = QLabel("Plugin Controls\n(Will appear here when\nplugin is loaded)")
-            controls_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            controls_label.setFont(TruScoreTheme.get_font("body", 9))
-            controls_layout.addWidget(controls_label)
-            
-            # Store references for plugin loading
-            self.plugin_settings_container = controls_frame
-            self.plugin_settings_layout = controls_layout
-            
-            # Let the plugin frame use ALL remaining vertical space in
-            # the left column, matching the nearly full-height image and
-            # magnifier panels. The plugin's own QScrollArea remains a
-            # fallback if the operator makes the window smaller.
-            controls_frame.setSizePolicy(
-                QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding
-            )
-            left_layout.addWidget(controls_frame, 1)
-            
-            left_panel.setMinimumWidth(300)  # Substantial width for functions
-            return left_panel
-    
+        left_panel = QWidget()
+        left_layout = QVBoxLayout(left_panel)
+        left_layout.setContentsMargins(10, 10, 10, 10)
+
+        # Title with glow effect
+        title_label = GlowTextLabel("Plugin Functions")
+        title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        title_label.setStyleSheet(f"""
+            QLabel {{
+                color: {TruScoreTheme.QUANTUM_GREEN};
+                font-size: 16px;
+                font-weight: bold;
+            }}
+        """)
+        self.plugin_heading = title_label
+        left_layout.addWidget(title_label)
+
+        # Plugin selection area with glassmorphism
+        from PyQt6.QtGui import QColor
+        plugin_frame = GlassmorphicFrame(
+            accent_color=QColor(TruScoreTheme.QUANTUM_GREEN),
+            border_radius=12
+        )
+        plugin_layout = QVBoxLayout(plugin_frame)
+        plugin_layout.setContentsMargins(10, 10, 10, 10)
+
+        # Plugin selection dropdown with styling
+        from PyQt6.QtWidgets import QComboBox
+        self.plugin_selector = QComboBox()
+        self.populate_plugins()
+        self.plugin_selector.currentTextChanged.connect(self.load_selected_plugin)
+
+        # Style the combo box with dark theme
+        self.plugin_selector.setStyleSheet(f"""
+            QComboBox {{
+                background-color: {TruScoreTheme.NEURAL_GRAY};
+                color: {TruScoreTheme.GHOST_WHITE};
+                border: 2px solid {TruScoreTheme.QUANTUM_GREEN};
+                border-radius: 6px;
+                padding: 8px;
+                font-size: 13px;
+                font-weight: bold;
+            }}
+            QComboBox:hover {{
+                border: 2px solid {TruScoreTheme.NEON_CYAN};
+                background-color: {TruScoreTheme.QUANTUM_DARK};
+            }}
+            QComboBox::drop-down {{
+                border: none;
+                width: 30px;
+            }}
+            QComboBox::down-arrow {{
+                image: none;
+                border-left: 5px solid transparent;
+                border-right: 5px solid transparent;
+                border-top: 5px solid {TruScoreTheme.QUANTUM_GREEN};
+                margin-right: 10px;
+            }}
+            QComboBox QAbstractItemView {{
+                background-color: {TruScoreTheme.NEURAL_GRAY};
+                color: {TruScoreTheme.GHOST_WHITE};
+                selection-background-color: {TruScoreTheme.QUANTUM_GREEN};
+                selection-color: white;
+                border: 2px solid {TruScoreTheme.QUANTUM_GREEN};
+                border-radius: 4px;
+                padding: 4px;
+            }}
+            QComboBox QAbstractItemView::item {{
+                padding: 8px;
+                min-height: 25px;
+            }}
+            QComboBox QAbstractItemView::item:hover {{
+                background-color: {TruScoreTheme.QUANTUM_DARK};
+                color: {TruScoreTheme.NEON_CYAN};
+            }}
+        """)
+
+        plugin_layout.addWidget(self.plugin_selector)
+
+        # Import/Refresh plugins button with premium style
+        import_btn = QPushButton("Refresh Plugins")
+        import_btn.clicked.connect(self.import_plugins)
+        import_btn.setStyleSheet(get_neon_glow_button_style())
+        self.refresh_plugins_button = import_btn
+        plugin_layout.addWidget(import_btn)
+
+        self.plugin_status_label = QLabel("No plugin loaded\nSelect a plugin to begin")
+        self.plugin_status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.plugin_status_label.setFont(TruScoreTheme.get_font("body", 10))
+        self.plugin_status_label.setStyleSheet(f"color: {TruScoreTheme.GHOST_WHITE};")
+        self.plugin_status_label.setTextFormat(Qt.TextFormat.PlainText)
+        plugin_layout.addWidget(self.plugin_status_label)
+
+        left_layout.addWidget(plugin_frame)
+
+        # Space for plugin controls with glassmorphism
+        from PyQt6.QtGui import QColor
+        controls_frame = GlassmorphicFrame(
+            accent_color=QColor(TruScoreTheme.GHOST_WHITE),
+            border_radius=10
+        )
+        controls_layout = QVBoxLayout(controls_frame)
+        controls_layout.setContentsMargins(15, 15, 15, 15)
+
+        controls_label = QLabel("Plugin Controls\n(Will appear here when\nplugin is loaded)")
+        controls_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        controls_label.setFont(TruScoreTheme.get_font("body", 9))
+        controls_layout.addWidget(controls_label)
+
+        # Store references for plugin loading
+        self.plugin_settings_container = controls_frame
+        self.plugin_settings_layout = controls_layout
+
+        # Let the plugin frame use ALL remaining vertical space in
+        # the left column, matching the nearly full-height image and
+        # magnifier panels. The plugin's own QScrollArea remains a
+        # fallback if the operator makes the window smaller.
+        controls_frame.setSizePolicy(
+            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding
+        )
+        left_layout.addWidget(controls_frame, 1)
+
+        left_panel.setMinimumWidth(300)  # Substantial width for functions
+        return left_panel
+
     def create_image_panel(self):
         """Create CENTER PANEL - Single card image + rotation controls (exactly like border_calibrator)"""
         center_panel = QWidget()
@@ -583,6 +545,7 @@ class ModularAnnotationStudio(QMainWindow):
         self.magnifier_display.setFixedSize(400, 400)
         self.magnifier_display.setStyleSheet(f"""
             QLabel {{
+                color: {TruScoreTheme.GHOST_WHITE};
                 background-color: {TruScoreTheme.QUANTUM_DARK};
                 border: 1px solid {TruScoreTheme.NEURAL_GRAY};
                 border-radius: 8px;
@@ -682,6 +645,31 @@ class ModularAnnotationStudio(QMainWindow):
         self.card_counter.setStyleSheet(f"color: {TruScoreTheme.GHOST_WHITE}; font-size: 10px;")
         load_layout.addWidget(self.card_counter)
         
+        self.document_actions = QWidget()
+        actions = QVBoxLayout(self.document_actions)
+        self.document_save_buttons = []
+        for text, slot, needs_card in (("Save draft   Ctrl+S", self.save_draft, True),
+                                       ("Confirm and advance   Space", self.save_and_next_image, True),
+                                       ("Save draft and close", self.close, True),
+                                       ("Change export folder", self.change_document_root, False)):
+            button = QPushButton(text)
+            if slot == self.save_and_next_image:
+                self.document_advance_button = button
+            if needs_card:
+                self.document_save_buttons.append(button)
+            button.clicked.connect(slot)
+            button.setStyleSheet(get_simple_glow_button_style(color=TruScoreTheme.PLASMA_BLUE))
+            actions.addWidget(button)
+        row = QHBoxLayout()
+        for caption, slot in (("Resume batch", self.resume_document_batch),
+                              ("Open annotated", self.open_annotated_images)):
+            action = QPushButton(caption)
+            action.setStyleSheet(get_simple_glow_button_style(color=TruScoreTheme.PLASMA_BLUE))
+            action.clicked.connect(slot)
+            row.addWidget(action)
+        actions.addLayout(row)
+        self.document_actions.hide()
+        load_layout.addWidget(self.document_actions)
         controls_layout.addWidget(load_group)
 
         # Explicit label-first workflow; never repurpose the normal Load Cards.
@@ -703,6 +691,7 @@ class ModularAnnotationStudio(QMainWindow):
             f"color: {TruScoreTheme.GHOST_WHITE}; font-size: 9px;"
         )
         prior_layout.addWidget(self.existing_label_progress)
+        self.prior_group = prior_group
         controls_layout.addWidget(prior_group)
 
         # Studio-wide review, NOT a border-plugin preference. A plugin may
@@ -757,6 +746,7 @@ class ModularAnnotationStudio(QMainWindow):
         zoom_btn_layout.addWidget(self.zoom_in_btn)
         zoom_layout.addLayout(zoom_btn_layout)
         
+        self.zoom_group = zoom_group
         controls_layout.addWidget(zoom_group)
         
         layout.addWidget(controls_frame)
@@ -854,6 +844,9 @@ class ModularAnnotationStudio(QMainWindow):
                 if file_paths:
                     if getattr(self, "_choose_for_labels", False):
                         self._begin_existing_batch(file_paths)
+                        return
+                    if getattr(self, "document_plugin", None):
+                        self.set_image_files(file_paths)
                         return
                     self._existing_label_mode = False
                     self._existing_batch_state = None
@@ -1067,7 +1060,16 @@ class ModularAnnotationStudio(QMainWindow):
                 )
 
             import cv2
-            loaded_image = cv2.imread(str(active_image_path))
+            editor = getattr(self, "document_plugin", None)
+            if editor:
+                loaded_image, document = self.prepare_document(editor, active_image_path)
+                if self.document_batch and self.document_batch.header["existing"] and not document.store.image.exists():
+                    raise ValueError("The selected export is missing its image.")
+                if (self.document_batch and self.document_batch.header["existing"]
+                        and not document.store.transaction and not all(document.store.previous.values())):
+                    raise ValueError(f"No saved annotation set for {image_path.name}")
+            else:
+                loaded_image = cv2.imread(str(active_image_path))
             if loaded_image is None:
                 self.logger.error(f"Failed to load image: {active_image_path}")
                 return False
@@ -1097,6 +1099,11 @@ class ModularAnnotationStudio(QMainWindow):
             if hasattr(self, 'rotation_display'):
                 self.rotation_display.setText("0.000°")
             
+            if editor:
+                self.current_image = self.original_image
+                self.show_document(editor, document, loaded_image)
+                return True
+
             # Display image
             self.display_current_image()
             
@@ -1133,6 +1140,8 @@ class ModularAnnotationStudio(QMainWindow):
             
         except Exception as e:
             self.logger.error(f"Failed to load current image: {e}")
+            if getattr(self, "document_plugin", None):
+                self.report_document_error(e)
             return False
 
     def update_plugin_with_image(self):
@@ -1667,6 +1676,8 @@ class ModularAnnotationStudio(QMainWindow):
             return
 
         try:
+            if getattr(self, "document_plugin", None):
+                return self.navigate_document(self.current_index - 1)
             # Preserve existing Previous navigation; track genuine successes.
             if self.auto_save_current_annotations() is True:
                 if (getattr(self, "_existing_label_mode", False)
@@ -1710,6 +1721,8 @@ class ModularAnnotationStudio(QMainWindow):
     
     def next_image_placeholder(self):
         """Normal Next action keeps the existing auto-save-before-navigation behavior."""
+        if getattr(self, "document_plugin", None):
+            return self.save_and_next_image()
         self._advance_to_next_image(save_current=True)
 
     def _advance_to_next_image(self, *, save_current: bool):
@@ -1719,6 +1732,8 @@ class ModularAnnotationStudio(QMainWindow):
             return
 
         try:
+            if getattr(self, "document_plugin", None):
+                return self.navigate_document(self.current_index + 1)
             # Auto-save current annotations
             if save_current:
                 if self.auto_save_current_annotations() is True:
@@ -1771,6 +1786,8 @@ class ModularAnnotationStudio(QMainWindow):
                 
                 if self.image_files:
                     count_text = f"{self.current_index + 1}/{len(self.image_files)}"
+                    if getattr(self, "document_plugin", None):
+                        count_text += f"    •    {len(self._successfully_saved_indices)} confirmed"
                     self.card_counter.setText(count_text)
                     self.logger.info(f"Counter updated to: {count_text}")
                 else:
@@ -1795,6 +1812,8 @@ class ModularAnnotationStudio(QMainWindow):
     
     def auto_save_current_annotations(self):
         """Export the active plugin's annotations and report its actual outcome."""
+        if getattr(self, "document_plugin", None):
+            return self.save_document(final=True)
         if (getattr(self, "_existing_label_mode", False)
                 and getattr(self, "_existing_batch_state", None) is None):
             self.logger.warning("Choose matching images before exporting existing labels")
@@ -1857,7 +1876,7 @@ class ModularAnnotationStudio(QMainWindow):
         self.logger.info("Annotation session finished: %d/%d saved", completed, total)
 
     def save_and_next_image(self):
-        """Space: save once, then navigate or show completion on the final card."""
+        """Space saves a plugin step or confirms the card before advancing."""
         if not self.image_files or getattr(self, "_annotation_complete", False):
             return False
         if self.current_image_path is None:
@@ -1865,14 +1884,21 @@ class ModularAnnotationStudio(QMainWindow):
             return False
 
         try:
+            editor = getattr(self, "document_plugin", None)
+            if editor and editor.document is not None:
+                advanced = editor.advance_within_document()
+                if advanced is not None:
+                    return advanced
             self.logger.info("Space: saving card %d/%d",
                              self.current_index + 1, len(self.image_files))
             # Preserve the deliberately rotated image and matching labels.
             # Never reset rotation before the final export is confirmed.
-            if abs(self.rotation_angle) > 0.001 and not self.save_rotated_image():
+            if (not getattr(self, "document_plugin", None)
+                    and abs(self.rotation_angle) > 0.001 and not self.save_rotated_image()):
                 return False
             if not self.auto_save_current_annotations():
-                self.logger.error("Card export failed; keeping editor open for retry")
+                if not getattr(self, "document_plugin", None):
+                    self.logger.error("Card export failed; keeping editor open for retry")
                 return False
 
             if (getattr(self, "_existing_label_mode", False)
@@ -1882,8 +1908,10 @@ class ModularAnnotationStudio(QMainWindow):
             if self.current_index == len(self.image_files) - 1:
                 self._show_annotation_complete()
             else:
-                self.reset_rotation()
-                self._advance_to_next_image(save_current=False)
+                if not getattr(self, "document_plugin", None):
+                    self.reset_rotation()
+                if self._advance_to_next_image(save_current=False) is False:
+                    return False
             return True
         except Exception as exc:
             self.logger.error(f"Save and next failed: {exc}", exc_info=True)
@@ -2016,6 +2044,10 @@ class ModularAnnotationStudio(QMainWindow):
     
     def unlock_precision_magnifier(self):
         """Return to cursor-controlled browsing until the next grab."""
+        if getattr(self, "document_plugin", None):
+            # Document views already follow native hover events. Border canvas
+            # coordinates from an earlier plugin do not apply here.
+            return
         self._magnifier_locked_center = None
         if hasattr(self, "last_magnifier_x"):
             self.update_magnifier(self.last_magnifier_x, self.last_magnifier_y)
@@ -2054,7 +2086,8 @@ class ModularAnnotationStudio(QMainWindow):
         # CRITICAL FIX: Force magnifier update with current position
         if getattr(self, "_magnifier_locked_center", None) is not None:
             self.update_magnifier()
-        elif hasattr(self, 'last_magnifier_x') and hasattr(self, 'last_magnifier_y'):
+        elif (not getattr(self, "document_plugin", None)
+              and hasattr(self, 'last_magnifier_x') and hasattr(self, 'last_magnifier_y')):
             self.update_magnifier(self.last_magnifier_x, self.last_magnifier_y)
         
         self.logger.info(f"Magnification set to {level}x")
@@ -2149,11 +2182,14 @@ class ModularAnnotationStudio(QMainWindow):
             source = (self._get_clean_rotated_image()
                       if abs(getattr(self, "rotation_angle", 0.0)) > 0.001
                       else self.original_image)
+            if locked is not None and getattr(self, "_inspection_pixels", None) is not None:
+                source = self._inspection_pixels
             h, w = source.shape[:2]
             x = max(0, min(w - 1, float(x)))
             y = max(0, min(h - 1, float(y)))
             viewport = MagnifierViewport.centered(
-                x, y, getattr(self, "current_magnification", 2)
+                x, y, getattr(self, "current_magnification", 2),
+                turns=getattr(self, "_magnifier_turns", 0) if locked is not None else 0,
             )
             side, x0, y0 = viewport.side, viewport.left, viewport.top
             crop = np.zeros((side, side, source.shape[2]), dtype=source.dtype)
@@ -2161,6 +2197,8 @@ class ModularAnnotationStudio(QMainWindow):
             sx1, sy1 = min(w, x0 + side), min(h, y0 + side)
             if sx1 > sx0 and sy1 > sy0:
                 crop[sy0-y0:sy1-y0, sx0-x0:sx1-x0] = source[sy0:sy1, sx0:sx1]
+            if viewport.turns:
+                crop = np.rot90(crop, viewport.turns)
             # True original pixels (2x/4x blocks), without interpolation.
             magnified = cv2.resize(
                 crop, (viewport.output, viewport.output),
@@ -2494,172 +2532,407 @@ class ModularAnnotationStudio(QMainWindow):
         except Exception as e:
             self.logger.error(f"Error loading plugin {plugin_name}: {e}")
     
-    def load_selected_plugin(self, plugin_name):
-        """Load the plugin selected from dropdown"""
-        if plugin_name == "Select Plugin...":
-            return
-            
-        try:
-            self.plugin_status_label.setText(f"Loading {plugin_name}...")
-            self.logger.info(f"Loading plugin: {plugin_name}")
-            
-            # Map display names to plugin files
-            plugin_map = {
-                "Border Detection Plugin": "border_detection_plugin",
-                "Top-Left Corner Plugin": "top_left_corner_plugin",
-                "Top-Right Corner Plugin": "top_right_corner_plugin",
-                "Bottom-Left Corner Plugin": "bottom_left_corner_plugin",
-                "Bottom-Right Corner Plugin": "bottom_right_corner_plugin",
-                "Surface Quality Plugin": "surface_quality_plugin", 
-                "Corner Analysis Plugin": "corner_analysis_plugin",
-                "Promptable Segmentation Plugin": "prompt_segmentation_plugin",
-                "Prompt Segmentation Plugin": "prompt_segmentation_plugin",  # alias
-            }
-            
-            plugin_file = plugin_map.get(plugin_name)
-            if plugin_file:
-                # Load plugin from file
-                success = self.load_plugin_from_file(plugin_file)
-                if success:
-                    self.plugin_status_label.setText(f"{plugin_name}\nLoaded Successfully!")
-                    # DON'T overwrite self.current_plugin here - load_plugin_from_file already set it!
-                    # self.current_plugin is now the actual plugin object, not a string
-                else:
-                    self.plugin_status_label.setText(f"{plugin_name}\nFailed to Load")
-            else:
-                self.plugin_status_label.setText(f"Unknown plugin: {plugin_name}")
-                
-        except Exception as e:
-            self.logger.error(f"Error loading selected plugin: {e}")
-            self.plugin_status_label.setText(f"Error loading\n{plugin_name}")
-    
-    def import_plugins(self):
-        """Import/refresh available plugins from the plugins folder"""
-        try:
-            self.plugin_status_label.setText("Scanning plugins folder...")
-            
-            # Plugin folder location
-            plugin_folder = Path(__file__).parent / "plugins"
-            self.logger.info(f"Scanning plugins in: {plugin_folder}")
-            
-            if not plugin_folder.exists():
-                self.plugin_status_label.setText(f"Plugin folder not found:\n{plugin_folder}")
-                return
-            
-            # Scan for Python files
-            plugin_files = list(plugin_folder.glob("*_plugin.py"))
-            self.logger.info(f"Found {len(plugin_files)} plugin files: {[p.name for p in plugin_files]}")
-            
-            # Update dropdown with found plugins
+    def populate_plugins(self):
+        with QSignalBlocker(self.plugin_selector):
             self.plugin_selector.clear()
             self.plugin_selector.addItem("Select Plugin...")
-            
-            for plugin_file in plugin_files:
-                plugin_name = plugin_file.stem.replace("_", " ").title()
-                self.plugin_selector.addItem(plugin_name)
-                
-            self.plugin_status_label.setText(f"Found {len(plugin_files)} plugins\nSelect one to load")
-            
-        except Exception as e:
-            self.logger.error(f"Error importing plugins: {e}")
-    
-    def load_plugin_from_file(self, plugin_filename):
-        """Load a specific plugin from file"""
+            for key, caption in AVAILABLE_PLUGINS.items():
+                self.plugin_selector.addItem(caption, key)
+            self.plugin_selector.setCurrentIndex(max(0, self.plugin_selector.findData(self.active_key)))
+
+    def import_plugins(self):
+        self.populate_plugins()
+        self.update_status("Only registered annotation tools are available")
+
+    def load_selected_plugin(self, plugin_name):
+        key = self.plugin_selector.currentData()
+        if not key or not self.load_plugin_from_file(key):
+            self.populate_plugins()
+
+    def report_document_error(self, exc):
+        self.logger.error("Annotation session: %s", exc)
+        self.update_status(str(exc))
+        self.plugin_status_label.setWordWrap(True)
+        self.plugin_status_label.setText(str(exc))
+
+    def checkpoint_document(self):
+        if self.document_batch is None:
+            self.document_batch = DocumentBatch(
+                self.active_key, self.document_root, self.image_files, self.document_plugin.record_keys
+            ).start()
+        self.document_batch.record(self.current_index, self.document_plugin.document)
+
+    def open_annotated_images(self):
+        if not self.save_draft():
+            return False
+        files, _ = QFileDialog.getOpenFileNames(
+            self, "Choose saved scans from one export's images folder",
+            str(self.document_root / "images"), "Images (*.jpg *.jpeg *.png *.bmp *.tif *.tiff *.webp)")
+        if not files:
+            return False
+        old_root = self.document_root
         try:
-            self.logger.info(f"Loading plugin: {plugin_filename}")
-            
-            # Import the plugin module
-            plugin_factory = {
-                "border_detection_plugin": ("modules.annotation_studio.plugins.border_detection_plugin", "BorderDetectionPlugin"),
-                "prompt_segmentation_plugin": ("modules.annotation_studio.plugins.prompt_segmentation_plugin", "PromptSegmentationPlugin"),
-            }.get(plugin_filename)
+            directory = Path(files[0]).resolve().parent
+            if directory.name != "images" or any(Path(f).resolve().parent != directory for f in files):
+                raise ValueError("Choose scans from a single saved images folder.")
+            batch = DocumentBatch(self.active_key, directory.parent, files,
+                                  self.document_plugin.record_keys, existing=True)
+            self.document_root = directory.parent
+            if self.set_image_files(files, batch=batch.start()):
+                return True
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            self.report_document_error(exc)
+        self.document_root = old_root
+        return False
 
-            if not plugin_factory:
-                self.logger.warning(f"Plugin {plugin_filename} not implemented yet")
+    def resume_document_batch(self):
+        if not self.save_draft():
+            return
+        try:
+            folder = batch_folder(self.active_key, self.document_root)
+            paths = sorted(folder.glob("*.json"), key=lambda p: p.stat().st_mtime_ns, reverse=True)
+            if not paths:
+                raise ValueError("No batch for this export folder yet. Choose the original output folder.")
+            keys = self.document_plugin.record_keys
+            if len(paths) > 1:
+                choices = []
+                for i, path in enumerate(paths, 1):
+                    try:
+                        batch = DocumentBatch.read(path, self.active_key, self.document_root, keys)
+                        title = f"{Path(batch.files[0]).name}  …  {Path(batch.files[-1]).name}   ({len(batch.files)} cards)"
+                    except (OSError, ValueError, KeyError, TypeError):
+                        title = "Unreadable checkpoint"
+                    choices.append(f"{i}.  {title}")
+                chosen, ok = QInputDialog.getItem(self, "Resume batch", "Most recent first", choices, 0, False)
+                if not ok:
+                    return
+                paths = [paths[choices.index(chosen)]]
+            batch = DocumentBatch.read(paths[0], self.active_key, self.document_root, keys)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            self.report_document_error(exc)
+            return
+        progress = QProgressDialog("Checking cards and confirmed exports…", "Cancel", 0, 0, self)
+        progress.setWindowModality(Qt.WindowModality.WindowModal)
+        progress.setMinimumDuration(0)
+        self.resume_progress = batch, progress
+        progress.show()
+        job = ResumeBatch(batch)
+        job.signals.finished.connect(self.finish_document_resume)
+        QThreadPool.globalInstance().start(job)
+
+    def finish_document_resume(self, batch, result, error):
+        if not self.resume_progress or self.resume_progress[0] is not batch:
+            return
+        _, progress = self.resume_progress
+        self.resume_progress = None
+        cancelled = progress.wasCanceled()
+        progress.close()
+        progress.deleteLater()
+        if cancelled:
+            return
+        if error:
+            self.report_document_error(error)
+            return
+        index, completed = result
+        if self.set_image_files(batch.files, batch=batch, start=index, completed=completed):
+            if len(completed) == len(batch.files):
+                self.update_status("Every card was confirmed. Opened the first for review.")
+            else:
+                self.update_status(f"Resumed at card {index+1}   •   {len(completed)} confirmed")
+
+    def change_document_root(self):
+        if not self.document_plugin.can_leave():
+            return
+        saved = self.save_draft()
+        folder = QFileDialog.getExistingDirectory(self, "Choose a separate annotation export folder")
+        if not folder:
+            return
+        if not saved:
+            try:
+                self.document_plugin.document.rescue_draft(folder)
+            except (ValueError, OSError, TypeError, KeyError) as exc:
+                self.report_document_error(exc)
+                return
+            self.document_root = Path(folder)
+            self.document_batch = None
+            self._successfully_saved_indices.clear()
+            self.document_plugin.refresh()
+            self.plugin_status_label.setText(f"Draft recovered in {folder}")
+            self.update_status("Recovered draft. Original export was left in place.")
+            return
+        previous = self.document_root, self._successfully_saved_indices, self.document_batch
+        self.document_root, self._successfully_saved_indices, self.document_batch = Path(folder), set(), None
+        if self.image_files and not self.load_current_image():
+            self.document_root, self._successfully_saved_indices, self.document_batch = previous
+            return
+        self.plugin_status_label.setText(f"Output   {self.document_root}")
+        self.update_image_counter()
+
+    def prepare_document(self, editor, path):
+        """Bind decoded pixels and the recorded digest to the same bytes."""
+        import cv2
+        import numpy as np
+        data = Path(path).read_bytes()
+        image = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
+        if image is None:
+            raise ValueError(f"Unreadable image: {path}")
+        h, w = image.shape[:2]
+        document = editor.open_document(self.document_root, path, digest(data), w, h)
+        return image, document
+
+    def clear_document_inspection(self):
+        self._inspection_pixels = None
+        self._magnifier_locked_center = None
+        self._magnifier_turns = 0
+        self._magnifier_viewport = None
+        self.magnifier_display.clear()
+        self.magnifier_display.setText("Hover over a crop for native pixel inspection")
+
+    def show_document(self, editor, document, image):
+        editor.document = document
+        editor.on_image_changed(str(self.current_image_path), image)
+        self.set_document_actions_ready(True)
+        self.clear_document_inspection()
+        self._annotation_complete = False
+        if document.confirmed and not document.dirty:
+            self._successfully_saved_indices.add(self.current_index)
+        else:
+            self._successfully_saved_indices.discard(self.current_index)
+        self.plugin_status_label.setText(f"Output   {self.document_root}")
+        self.image_counter_label.setText(Path(self.current_image_path).name)
+        self.update_status("Inspect the annotation before confirming")
+        try:
+            self.checkpoint_document()
+        except (ValueError, OSError, KeyError, TypeError) as exc:
+            self.report_document_error(exc)
+        if document.dirty:
+            self.draft_timer.start(400)
+
+    def document_changed(self):
+        if not self.document_plugin.document.dirty:
+            return
+        self._successfully_saved_indices.discard(self.current_index)
+        self._annotation_complete = False
+        self.update_image_counter()
+        self.draft_timer.start(600)
+
+    def save_document(self, *, final, idle=False):
+        editor = self.document_plugin
+        if not editor or editor.document is None:
+            return not final
+        # Idle writes contain accepted edits only. A new in-progress mark must
+        # block navigation but cannot prevent the previous mark reaching disk.
+        if not idle and not editor.can_leave():
+            self.update_status("Finish or cancel the current finding before leaving.")
+            return False
+        if not final and not editor.document.dirty:
+            return True
+        try:
+            if final:
+                editor.validate_confirmation()
+            editor.document.save(final)
+            self.checkpoint_document()
+        except (ValueError, OSError, TypeError, KeyError) as exc:
+            if final and editor.document.dirty and isinstance(exc, ValueError):
+                # An incomplete Space attempt must not cancel pending autosave.
+                if not self.save_draft():
+                    return False  # Keep the draft write error visible.
+            if final and (guidance := editor.focus_review(exc)):
+                self.update_status(guidance)
+                self.plugin_status_label.setText(guidance)
                 return False
+            self.report_document_error(exc)
+            return False
+        self.draft_timer.stop()
+        editor.refresh()
+        self.plugin_status_label.setText(f"Output   {self.document_root}")
+        self.update_status("Card confirmed" if editor.document.confirmed else "Draft saved")
+        return True
 
-            module_path, class_name = plugin_factory
-            module = __import__(module_path, fromlist=[class_name])
-            plugin_class = getattr(module, class_name)
+    def save_draft(self):
+        return self.save_document(final=False)
 
-            # Create plugin instance
-            self.current_plugin = plugin_class()
-            if type(self.current_plugin).__name__ == "BorderDetectionPlugin":
+    def navigate_document(self, index):
+        if not self.save_draft():
+            return False
+        previous = self.current_index
+        self.current_index = index
+        if not self.load_current_image():
+            self.current_index = previous
+            return False
+        self.update_image_counter()
+        self.update_navigation_buttons()
+        return True
+
+    def closeEvent(self, event):
+        if self.document_plugin:
+            # Preserve accepted work first. An unfinished mark needs its own
+            # decision, independent of whether all ratings are complete.
+            if not self.save_document(final=False, idle=True) or not self.document_plugin.can_close():
+                event.ignore()
+                return
+        super().closeEvent(event)
+
+    def prepare_switch(self, key):
+        if self._existing_label_mode and key != "border_detection_plugin":
+            self.report_document_error("Finish the border session and load a regular batch first.")
+            return False
+        if self.document_plugin:
+            return self.save_draft()
+        if self.rotation_angle:
+            self.report_document_error("Save or reset rotation before switching tools.")
+            return False
+        if getattr(self.current_plugin_widget, "_detecting", False):
+            self.report_document_error("Wait for the current detection to finish.")
+            return False
+        if self.current_plugin and self.current_image_path and self.current_plugin.has_annotations():
+            if not self.auto_save_current_annotations():
+                self.report_document_error("Save the current border edits before switching.")
+                return False
+        return True
+
+    def set_document_actions_ready(self, ready):
+        """Keep loading, resume and reopening available while waiting for a card."""
+        for button in self.document_save_buttons:
+            button.setVisible(ready)
+        self.prev_btn.setVisible(ready or not self.document_plugin)
+        self.card_counter.setVisible(ready or not self.document_plugin)
+
+    def mount_plugin(self, key, plugin):
+        self._inspection_pixels = None
+        if self.current_plugin:
+            self.current_plugin.deactivate()
+        if self.document_plugin:
+            canvas = self.document_plugin.canvas
+            self.workspace.removeWidget(canvas)
+            canvas.deleteLater()
+        self.document_batch = None
+        self.document_plugin = plugin if isinstance(plugin, DocumentPlugin) else None
+        if self.document_plugin:
+            self.document_advance_button.setText(self.document_plugin.advance_caption)
+        self.set_document_actions_ready(False)
+        self.next_btn.setVisible(not self.document_plugin)
+        self.document_actions.setVisible(bool(self.document_plugin))
+        self.plugin_heading.setVisible(not self.document_plugin)
+        self.refresh_plugins_button.setVisible(not self.document_plugin)
+        self.image_counter_label.clear()
+        for shortcut in self.legacy_shortcuts:
+            shortcut.setEnabled(not self.document_plugin)
+        if self.document_plugin:
+            self.workspace.addWidget(plugin.canvas)
+            self.workspace.setCurrentWidget(plugin.canvas)
+        else:
+            self.workspace.setCurrentWidget(self.image_panel)
+        for widget in (self.prior_group, self.review_saved_button, self.zoom_group, self.magnifier_follow_btn):
+            widget.setVisible(not self.document_plugin)
+        self.active_key = key
+        self.plugin_manager.loaded_plugins = {key: plugin}
+        self.plugin_manager.active_plugin = plugin
+        self._annotation_complete = False
+        self._successfully_saved_indices = set()
+        self.update_image_counter()
+        self.populate_plugins()
+        self.plugin_status_label.setWordWrap(True)
+        self.plugin_status_label.setText(f"Output   {self.document_root}" if self.document_plugin
+                                         else AVAILABLE_PLUGINS[key])
+        self._magnifier_locked_center = None
+        self._magnifier_turns = 0
+        self.magnifier_display.clear()
+
+    def load_plugin_from_file(self, plugin_filename):
+        """Prepare the replacement before retiring the current editor."""
+        old_logger = self.logger
+        old_root = getattr(self, "document_root", None)
+        plugin = panel = None
+        manager = getattr(self, "plugin_manager", None)
+        try:
+            if manager:
+                if plugin_filename not in manager.discover_plugins():
+                    raise ValueError(f"Unavailable annotation tool: {plugin_filename}")
+                if self.active_key == plugin_filename:
+                    return True
+                if not self.prepare_switch(plugin_filename):
+                    return False
+
+            from modules.annotation_studio.plugins.base_plugin import StudioContext
+            module_name = f"modules.annotation_studio.plugins.{plugin_filename}"
+            class_name = "".join(word.title() for word in plugin_filename.split("_"))
+            plugin = getattr(__import__(module_name, fromlist=[class_name]), class_name)()
+            if type(plugin).__name__ == "BorderDetectionPlugin":
                 self.logger = self.diagnostics_logger
             else:
                 self.logger = getattr(self, "_application_logger", self.logger)
+            plugin.activate(StudioContext(self))
+            panel = plugin.create_settings_panel(self.plugin_settings_container)
+            if not panel:
+                raise ValueError("Missing plugin controls")
+            self._connect_border_detection_results(panel)
+            if hasattr(panel, "set_studio_canvas"):
+                panel.set_studio_canvas(self.image_label)
+                panel.studio = self
 
-            # Create StudioContext if using new interface
-            from modules.annotation_studio.plugins.base_plugin import StudioContext
-            studio_context = StudioContext(self)
-
-            # Activate plugin - prefer activate(context) to set studio hook
-            if hasattr(self.current_plugin, 'activate'):
-                self.current_plugin.activate(studio_context)
-            elif hasattr(self.current_plugin, 'on_activate'):
-                self.current_plugin.on_activate()
-
-            self.logger.info(f"✅ Plugin activated: {self.current_plugin}")
-
-            # Create settings panel
-            if hasattr(self.current_plugin, 'create_settings_panel'):
-                settings_widget = self.current_plugin.create_settings_panel(self.plugin_settings_container)
-
-                # CRITICAL: Store reference to current plugin widget for image notifications
-                self.current_plugin_widget = settings_widget
-                self._connect_border_detection_results(settings_widget)
-
-                # CRITICAL: Set studio canvas reference so plugin can draw annotations
-                if hasattr(settings_widget, 'set_studio_canvas'):
-                    settings_widget.set_studio_canvas(self.image_label)
-                    settings_widget.studio = self
-                    self.logger.info("✅ Studio canvas reference passed to plugin")
-
-                # Clear existing settings and add new one
-                while self.plugin_settings_layout.count():
-                    child = self.plugin_settings_layout.takeAt(0)
-                    if child.widget():
-                        child.widget().deleteLater()
-
-                self.plugin_settings_layout.addWidget(settings_widget)
-
-                # A card may already be open when the user selects the border
-                # plugin. In that startup order load_current_image() could not
-                # notify the plugin, so forward the existing image exactly once.
-                # Detection remains owned by on_image_changed() and its delayed
-                # real-model inference; do not introduce another detector.
-                if plugin_filename == "border_detection_plugin":
-                    loaded_image = getattr(self, "original_image", None)
-                    loaded_path = getattr(self, "current_image_path", None)
-                    if loaded_image is not None and loaded_path is not None:
-                        if hasattr(settings_widget, "set_current_image"):
-                            settings_widget.set_current_image(loaded_image)
-                        self.logger.info(
-                            "Border plugin activated with existing card: %s; scheduling first detection",
-                            loaded_path,
-                        )
-                        if getattr(self, "_existing_label_mode", False):
-                            if getattr(self, "_existing_batch_state", None):
-                                self._load_existing_card_labels()
-                        else:
-                            self.current_plugin.on_image_changed(str(loaded_path), loaded_image)
-
-                self.logger.info(f"✅ Plugin {plugin_filename} loaded and settings panel created")
-                self.logger.info(f"✅ current_plugin set to: {self.current_plugin}")
-                self.logger.info(f"✅ current_plugin_widget set to: {self.current_plugin_widget}")
-            else:
-                self.logger.warning(f"Plugin {plugin_filename} doesn't have create_settings_panel method")
-
+            image, path = self.original_image, self.current_image_path
+            document = None
+            if manager and isinstance(plugin, DocumentPlugin):
+                stems = [Path(p).stem.casefold() for p in self.image_files]
+                if len(stems) != len(set(stems)):
+                    raise ValueError("Choose unique image names for this batch.")
+                if self.document_plugin or self.document_roots:
+                    self.document_root = self.document_roots.get(plugin_filename)
+                if not self.document_root:
+                    folder = QFileDialog.getExistingDirectory(self, f"Choose export folder for {AVAILABLE_PLUGINS[plugin_filename]}")
+                    if not folder:
+                        self.document_root = old_root
+                        panel.deleteLater()
+                        plugin.canvas.deleteLater()
+                        plugin.deactivate()
+                        self.logger = old_logger
+                        return False
+                    self.document_root = Path(folder)
+                if path is not None:
+                    image, document = self.prepare_document(plugin, path)
+            if manager:
+                if self.document_plugin and old_root:
+                    self.document_roots[self.active_key] = old_root
+                self.mount_plugin(plugin_filename, plugin)
+            self.current_plugin = plugin
+            self.current_plugin_widget = panel
+            while self.plugin_settings_layout.count():
+                child = self.plugin_settings_layout.takeAt(0)
+                if child.widget():
+                    child.widget().deleteLater()
+            self.plugin_settings_layout.addWidget(panel)
+            if document is not None:
+                self.original_image = self.current_image = image
+                self.show_document(plugin, document, image)
+            elif manager and self.document_plugin:
+                self.update_status("Load cards, resume a batch or open annotated images.")
+            elif image is not None and path is not None:
+                if hasattr(panel, "set_current_image"):
+                    panel.set_current_image(image)
+                if getattr(self, "_existing_label_mode", False):
+                    if getattr(self, "_existing_batch_state", None):
+                        self._load_existing_card_labels()
+                else:
+                    plugin.on_image_changed(str(path), image)
+                if manager:
+                    self.display_current_image()
+            if manager:
+                self.plugin_changed.emit(plugin_filename)
             return True
-            
-        except Exception as e:
-            self.logger.error(f"Error loading plugin {plugin_filename}: {e}")
-            import traceback
-            self.logger.error(traceback.format_exc())
+        except Exception as exc:
+            self.logger = old_logger
+            if plugin and plugin is not self.current_plugin:
+                self.document_root = old_root
+                plugin.deactivate()
+                if panel:
+                    panel.deleteLater()
+                if getattr(plugin, "canvas", None):
+                    plugin.canvas.deleteLater()
+            self.logger.exception("Could not activate %s", plugin_filename)
+            if manager:
+                self.report_document_error(exc)
             return False
-
-    
-
 
     def create_header(self, layout):
         """Create header with premium glowing title"""
@@ -2708,18 +2981,19 @@ class ModularAnnotationStudio(QMainWindow):
         status_frame.setMaximumHeight(50)
         
         status_layout = QHBoxLayout(status_frame)
-        status_layout.setContentsMargins(20, 15, 20, 15)  # Even more padding
+        status_layout.setContentsMargins(14, 0, 14, 0)  # Even more padding
         
         # System status
         self.status_label = QLabel("Modular Annotation Studio Ready | No Plugin Active")
+        self.status_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.status_label.setFont(QFont(TruScoreTheme.FONT_FAMILY, 11))
         self.status_label.setStyleSheet(f"color: {TruScoreTheme.QUANTUM_GREEN};")
-        status_layout.addWidget(self.status_label)
+        status_layout.addWidget(self.status_label, 1)
         
-        status_layout.addStretch()
+        self.status_label.setTextFormat(Qt.TextFormat.PlainText)
         
         # Image counter
-        self.image_counter_label = QLabel("No images loaded")
+        self.image_counter_label = QLabel()
         self.image_counter_label.setFont(QFont(TruScoreTheme.FONT_FAMILY, 11))
         self.image_counter_label.setStyleSheet(f"color: {TruScoreTheme.GHOST_WHITE};")
         status_layout.addWidget(self.image_counter_label)
@@ -2733,20 +3007,22 @@ class ModularAnnotationStudio(QMainWindow):
         # CORE WORKFLOW - preserving our exact shortcuts
         
         # Spacebar - our main workflow trigger!
-        QShortcut(QKeySequence("Space"), self, activated=self.save_and_next_image)
+        QShortcut(QKeySequence("Space"), self, activated=self.save_and_next_image).setAutoRepeat(False)
         
         # Navigation - FIXED: Call placeholder methods that auto-save
         QShortcut(QKeySequence("Left"), self, activated=self.prev_image_placeholder)
-        QShortcut(QKeySequence("A"), self, activated=self.prev_image_placeholder)
-        QShortcut(QKeySequence("Right"), self, activated=self.next_image_placeholder)
-        QShortcut(QKeySequence("D"), self, activated=self.next_image_placeholder)
-        
+        self.legacy_shortcuts = [
+            QShortcut(QKeySequence("Right"), self, activated=self.next_image_placeholder),
+            QShortcut(QKeySequence("A"), self, activated=self.prev_image_placeholder),
+            QShortcut(QKeySequence("D"), self, activated=self.next_image_placeholder),
+            QShortcut(QKeySequence("P"), self, activated=self.cycle_plugins),
+        ]
+
         # File operations
         QShortcut(QKeySequence("Ctrl+O"), self, activated=self.load_images)
         QShortcut(QKeySequence("Ctrl+S"), self, activated=self.save_annotations)
         
         # Plugin management
-        QShortcut(QKeySequence("P"), self, activated=self.cycle_plugins)
         QShortcut(QKeySequence("Ctrl+P"), self, activated=self.show_plugin_selector)
         
         # TAB - Cycle through border selections (pass to plugin)
@@ -2837,90 +3113,27 @@ class ModularAnnotationStudio(QMainWindow):
     # NOTE: save_and_next_image() is defined earlier at line 970 - DO NOT DUPLICATE
     
     def next_image(self):
-        """Move to next image in sequence"""
-        if not self.image_files:
-            return
-            
-        if self.current_index < len(self.image_files) - 1:
-            self.current_index += 1
-            self.load_current_image()
-        else:
-            self.logger.info("Reached end of image sequence")
-    
+        self.next_image_placeholder()
+
     def previous_image(self):
-        """Move to previous image in sequence"""
-        if not self.image_files:
-            return
-            
-        if self.current_index > 0:
-            self.current_index -= 1
-            self.load_current_image()
-        else:
-            self.logger.info("At beginning of image sequence")
-    
+        self.prev_image_placeholder()
+
     def load_images(self):
-        """Load images for annotation - delegate to core panel"""
-        if self.core_panel:
-            self.core_panel.load_images()
-    
+        self.load_images_placeholder()
+
     def save_annotations(self):
-        """Save current annotations through active plugin"""
-        try:
-            active_plugin = self.plugin_manager.get_active_plugin()
-            if not active_plugin or not self.current_image_path:
-                return False
-            
-            # Get annotations from core panel
-            annotations = self.core_panel.get_annotations()
-            if not annotations:
-                return True  # Nothing to save
-            
-            # Export through plugin
-            output_path = self.current_image_path.with_suffix('.json')
-            export_options = active_plugin.get_export_options()
-            
-            # Use first available export format
-            if export_options:
-                format_type = export_options[0].get('format', 'yolo')
-                success = active_plugin.export_annotations(annotations, format_type, str(output_path))
-                
-                if success:
-                    self.logger.info(f"Annotations saved: {output_path}")
-                    return True
-                else:
-                    self.logger.error(f"Failed to save annotations: {output_path}")
-                    return False
-            
-        except Exception as e:
-            self.logger.error(f"Error saving annotations: {e}")
-            return False
-    
-    
+        if self.document_plugin:
+            return self.save_draft()
+        return self.auto_save_current_annotations()
+
     def cycle_plugins(self):
-        """Cycle through available plugins"""
-        available = self.plugin_manager.get_available_plugins()
-        if not available:
-            return
-        
-        current_plugin = self.plugin_manager.get_active_plugin()
-        current_name = current_plugin.metadata.name if current_plugin else None
-        
-        # Find next plugin
-        if current_name and current_name in available:
-            current_idx = available.index(current_name)
-            next_idx = (current_idx + 1) % len(available)
-        else:
-            next_idx = 0
-        
-        next_plugin = available[next_idx]
-        self.plugin_manager.activate_plugin(next_plugin)
-        self.update_status(f"Switched to: {next_plugin}")
-    
+        keys = self.plugin_manager.get_available_plugins()
+        idx = keys.index(self.active_key) if self.active_key in keys else -1
+        self.load_plugin_from_file(keys[(idx + 1) % len(keys)])
+
     def show_plugin_selector(self):
-        """Show plugin selection dialog"""
-        # TODO: Implement plugin selector dialog
-        self.logger.info("Plugin selector requested")
-    
+        self.plugin_selector.showPopup()
+
     # =============================================================================
     # PLUGIN EVENT HANDLERS
     # =============================================================================
@@ -2951,14 +3164,29 @@ class ModularAnnotationStudio(QMainWindow):
             self.status_label.setText(f"{message}")
     
     
-    def set_image_files(self, file_paths: List[Path]):
-        """Set the list of image files for annotation"""
-        self.image_files = file_paths
-        self.current_index = 0
-        if self.image_files:
-            self.load_current_image()
+    def set_image_files(self, file_paths: List[Path], *, batch=None, start=0, completed=()):
+        if not file_paths:
+            return False
+        if self.document_plugin:
+            if not self.save_draft():
+                return False
+            stems = [Path(p).stem.casefold() for p in file_paths]
+            if len(set(stems)) != len(stems):
+                self.report_document_error("Choose unique image names for this batch.")
+                return False
+        previous = self.image_files, self.current_index, self._successfully_saved_indices, self.document_batch
+        self.document_batch = batch
+        self.image_files = list(file_paths)
+        self.current_index = start
+        self._successfully_saved_indices = set(completed)
+        if not self.load_current_image():
+            self.image_files, self.current_index, self._successfully_saved_indices, self.document_batch = previous
+            return False
+        self._annotation_complete = False
         self.update_image_counter()
-    
+        self.update_navigation_buttons()
+        return True
+
     # =============================================================================
     # PUBLIC API METHODS
     # =============================================================================

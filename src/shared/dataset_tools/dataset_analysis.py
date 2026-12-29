@@ -29,10 +29,14 @@ class DatasetAnalysis:
         return self.total_images > 0 and self.labeled_images == self.total_images and not self.errors
 
 
-def _read_yolo_annotations(path):
+def read_yolo_annotations(path):
     """Validate YOLO bbox rows for accounting; actual export validates again."""
     rows = [line.strip() for line in path.read_text(encoding="utf-8").splitlines()
             if line.strip()]
+    return _count_box_classes(rows)
+
+
+def _count_box_classes(rows):
     if not rows:
         raise ValueError("empty YOLO label file")
     counts = Counter()
@@ -106,7 +110,7 @@ def analyze_project_dataset(images, imported_labels, coco_annotations=None):
             continue
         if candidate_labels:
             try:
-                local_counts = _read_yolo_annotations(candidate_labels[0])
+                local_counts = read_yolo_annotations(candidate_labels[0])
             except (OSError, ValueError, UnicodeError) as exc:
                 errors.append(f"{image.name}: {exc}")
                 continue
@@ -160,3 +164,37 @@ def analyze_project_dataset(images, imported_labels, coco_annotations=None):
         class_counts=dict(sorted(counts.items())), errors=tuple(errors),
         sources=tuple(sorted(sources)), verified_mask_count=masks
     )
+
+def imported_box_rows(images_to_export, imported_labels):
+    """Pair the same explicit YOLO sources for preview conversion and final export."""
+    labels_by_stem = {}
+    for label_info in imported_labels:
+        label_path = Path(label_info["path"])
+        if label_path.suffix.lower() != ".txt":
+            continue
+        stem = label_path.stem.lower()
+        if stem in labels_by_stem:
+            raise ValueError(f"Ambiguous duplicate labels for {stem}")
+        labels_by_stem[stem] = label_path
+
+    label_data = {}
+    seen_stems = set()
+    for image in images_to_export:
+        image_path = Path(image)
+        stem = image_path.stem.lower()
+        if stem in seen_stems:
+            raise ValueError(f"Ambiguous duplicate image stem: {stem}")
+        seen_stems.add(stem)
+        label_path = labels_by_stem.get(stem)
+        if label_path is None:
+            raise ValueError(f"Missing imported YOLO labels for {image_path.name}")
+        rows = [line.strip() for line in label_path.read_text(encoding="utf-8").splitlines()
+                if line.strip()]
+        try:
+            if set(_count_box_classes(rows)) - {0, 1}:
+                raise ValueError("expected only outer_border (0) and graphic_border (1)")
+        except ValueError as error:
+            raise ValueError(f"{label_path.name}: {error}") from error
+        label_data[str(image_path)] = rows
+
+    return label_data

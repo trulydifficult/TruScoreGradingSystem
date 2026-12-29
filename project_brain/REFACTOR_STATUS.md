@@ -1,3 +1,43 @@
+## 2026-12-29 — Modular Annotation Studio
+
+Corner Condition and Edge Condition share the Studio document lifecycle,
+finding workspace, batch recovery and grading geometry. Plugin-specific
+schemas and read-only target readers remain separate. Preserve this split
+when extending the editors. See [ADR 0028](decisions/0028-corner-edge-grading-ownership.md).
+
+## 2026-12-15 — Phoenix queue lifecycle reliability
+
+- Implemented persistent, non-destructive withdrawal with explicit restoration,
+  active/terminal-job protection, atomic-persistence rollback and durable
+  monitor events. Dataset directories and configuration files are not moved or
+  edited by withdrawal.
+- Queue startup/refresh reconciles stale saved active/training rows against
+  uniquely matching completed/failed directories and retains discovered run
+  references. Ambiguous terminal roots fail closed instead of guessing.
+- Queue order and Clear Completed state now persist. The operations monitor
+  explicitly keeps horizontal navigation enabled for long diagnostic lines.
+- Verification: focused queue/process tests **28 passed**; complete Phoenix
+  suite **92 passed** with one existing `torch.jit.interface` deprecation
+  warning; syntax compilation and `git diff --check` passed.
+- Status: **SOURCE/HEADLESS TEST VERIFIED; NATIVE QUEUE GUI AND ROCM ACCEPTANCE
+  PENDING**. No training, dataset mutation, checkpoint change or run-artifact
+  modification was performed.
+
+## 2026-12-13 — Project-local Codex lifecycle hooks
+
+- Added project-scoped lifecycle configuration and Python handlers under
+  `.codex/`; no global Codex configuration or operator data was changed.
+- Session identity, protected-workspace/destructive-command checks, bounded
+  compaction/session checkpoints and one-pass stop review are implemented.
+- Standalone hook tests pass. Live Codex 0.177.4 discovery returns zero hooks
+  because this is a linked worktree and the loader reads root hooks from the
+  protected primary checkout's `.codex/`, which has no declaration. A missing
+  project `.codex/config.toml` is not the cause. No protected or global files
+  were changed; an operator-approved ordinary checkout or primary-checkout
+  declaration is required for live discovery/execution acceptance.
+- Verification status and limitations are maintained in
+  [CODEX_HOOKS.md](CODEX_HOOKS.md).
+
 ## 2026-12-11 — Completed-batch review navigation (PR #6)
 
 > **Current integration authority (2026-12-14):** Read [SESSION_START.md](SESSION_START.md), [CODEX_LOCAL_HANDOFF.md](CODEX_LOCAL_HANDOFF.md) and [PHOENIX_524_BASELINE_2026-12-14.md](PHOENIX_524_BASELINE_2026-12-14.md). Operator-reported 524-card, 50-epoch ROCm run completed; held-out 53 images mean Dice 0.9942433330615006, IoU 0.9885937936022262. Exact local training source revision and unpushed Codex changes require reconciliation. Full-image geometry and recovery remain unverified. Protect all workspaces and artifacts. Older conflicting status is historical.
@@ -1002,3 +1042,33 @@ versioned immutable `dual_contour_v1` sidecars are included. No review
 receipt, Dataset Studio importer, mask converter or Phoenix route exists
 yet. Annotation Integrity run 48689740416 passed (129 tests); native Qt
 operator acceptance pending. See ADR 0023.
+## 2026-12-14 — Reviewed-export identity migration and split gate
+
+- Added a standalone legacy reviewed dual-contour migration service with strict
+  source validation, operator-confirmed canonical filenames, immutable output,
+  rewritten image/mask manifests, identity provenance and grouped train/
+  validation/test split generation.
+- Added Dataset Studio controls above the reviewed dual-contour export actions:
+  collection mode selection, mapping preview/edit approval, separate-copy
+  migration and specific Phoenix blocker guidance.
+- Automated evidence: migration/export/split focused tests **26 passed**;
+  existing Dataset Studio source-contract and COCO integrity tests **47 passed**;
+  syntax compilation and `git diff --check` passed. A read-only dry run of the
+  operator's 524-image export produced 524 unique front-only suggestions from
+  `Test041.jpg` to `000041_a.jpg` through `Test564.jpg` to `000564_a.jpg`.
+- Status: **SOURCE/HEADLESS TEST VERIFIED; NATIVE UI AND QUEUE ACCEPTANCE
+  PENDING**. No operator export, annotation, mask, receipt or dataset was
+  modified. No actual migration was published pending confirmation that the
+  524 images are distinct physical fronts without repeat scans.
+
+## 2026-12-15 — Phoenix configuration contract gate
+
+Implemented a central, fail-closed trainer capability registry used during
+Queue approval, Queue dispatch, worker resolution and trainer construction.
+Advanced dual-contour scheduler/warmup, safe augmentation, label smoothing and
+checkpoint-retention settings are executable; incompatible dropout/random crop
+requests fail explicitly. ViT controls and optimizer weight decay were aligned
+with runtime behavior. Automated status: 103 Phoenix tests passed plus syntax
+and diff checks. Native GUI/ROCm acceptance remains open. Next gate is isolated
+interruption/resume verification from a disposable job before broader model and
+dataset expansion.

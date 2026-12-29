@@ -51,26 +51,13 @@ class PluginManager(QObject):
         return self.discover_plugins()
 
     def activate_plugin(self, plugin_key: str) -> Optional[BaseAnnotationPlugin]:
-        """Instantiate and set the active plugin."""
-        try:
-            plugin_cls = AVAILABLE_PLUGINS.get(plugin_key)
-            if not plugin_cls:
-                raise ValueError(f"Plugin not found: {plugin_key}")
-
-            plugin = plugin_cls()
-            # Provide studio context if parent is the studio
-            if hasattr(self.parent(), "studio_context"):
-                plugin.activate(self.parent().studio_context)  # type: ignore[attr-defined]
-            elif hasattr(plugin, "on_activate"):
-                plugin.on_activate()
-
-            self.loaded_plugins[plugin_key] = plugin
-            self.active_plugin = plugin
-            self.plugin_loaded.emit(plugin_key)
-            return plugin
-        except Exception as exc:  # pragma: no cover - defensive
-            self.plugin_error.emit(plugin_key, str(exc))
+        """Use the same lifecycle as the selector, including save and restore."""
+        if plugin_key not in AVAILABLE_PLUGINS:
+            self.plugin_error.emit(plugin_key, "Unavailable annotation plugin")
             return None
+        if self.parent().load_plugin_from_file(plugin_key):
+            return self.active_plugin
+        return None
 
     def get_active_plugin(self) -> Optional[BaseAnnotationPlugin]:
         return self.active_plugin

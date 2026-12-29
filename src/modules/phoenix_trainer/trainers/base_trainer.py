@@ -520,7 +520,11 @@ class BaseTrainer(ABC):
                 checkpoint_interval = int(
                     self.config.get("checkpoint_interval", 10)
                 )
-                if checkpoint_interval > 0 and (epoch + 1) % checkpoint_interval == 0:
+                if (
+                    not self.config.get("save_best_only", False)
+                    and checkpoint_interval > 0
+                    and (epoch + 1) % checkpoint_interval == 0
+                ):
                     checkpoint_path = (
                         self.output_dir / f"checkpoint_epoch_{epoch + 1}.pth"
                     )

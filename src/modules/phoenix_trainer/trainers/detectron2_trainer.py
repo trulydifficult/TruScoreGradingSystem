@@ -205,6 +205,8 @@ class Detectron2Trainer(BaseTrainer):
         # Solver (optimizer) config
         cfg.SOLVER.IMS_PER_BATCH = self.config['batch_size']
         cfg.SOLVER.BASE_LR = self.config['learning_rate']
+        cfg.SOLVER.WEIGHT_DECAY = float(self.config.get('weight_decay', cfg.SOLVER.WEIGHT_DECAY))
+        cfg.SOLVER.OPTIMIZER = "SGD"
         cfg.SOLVER.MAX_ITER = self.config['epochs'] * math.ceil(len(self.train_dataset) / self.config['batch_size'])
         cfg.SOLVER.STEPS = []  # No learning rate decay steps (for simplicity)
         cfg.SOLVER.CHECKPOINT_PERIOD = 500

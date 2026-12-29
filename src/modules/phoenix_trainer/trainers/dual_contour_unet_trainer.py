@@ -45,10 +45,12 @@ def _load_mask(path: Path, expected_size: tuple[int, int]) -> np.ndarray:
 class DualContourPatchDataset(Dataset):
     """Patch view over native-resolution RGB images and independent masks."""
 
-    def __init__(self, records: list[dict], patch_size: int, training: bool):
+    def __init__(self, records: list[dict], patch_size: int, training: bool,
+                 augmentation: dict[str, bool] | None = None):
         self.records = records
         self.patch_size = patch_size
         self.training = training
+        self.augmentation = dict(augmentation or {})
         self.samples: list[tuple[int, int, int]] = []
         for record_index, record in enumerate(records):
             width, height = record["size"]
@@ -91,16 +93,27 @@ class DualContourPatchDataset(Dataset):
         valid[:valid_height, :valid_width] = 1.0
 
         if self.training:
-            # Paired geometric augmentation only; RGB color is left untouched
-            # so contour labels and valid-pixel support remain aligned.
-            if torch.rand(()) < 0.5:
+            if self.augmentation.get("rotation"):
+                turns = int(torch.randint(0, 4, ()).item())
+                if turns:
+                    image_array = np.rot90(image_array, turns, axes=(0, 1)).copy()
+                    target = np.rot90(target, turns, axes=(0, 1)).copy()
+                    valid = np.rot90(valid, turns, axes=(0, 1)).copy()
+            if self.augmentation.get("flip") and torch.rand(()) < 0.5:
                 image_array = np.flip(image_array, axis=1).copy()
                 target = np.flip(target, axis=1).copy()
                 valid = np.flip(valid, axis=1).copy()
-            if torch.rand(()) < 0.5:
+            if self.augmentation.get("flip") and torch.rand(()) < 0.5:
                 image_array = np.flip(image_array, axis=0).copy()
                 target = np.flip(target, axis=0).copy()
                 valid = np.flip(valid, axis=0).copy()
+            if self.augmentation.get("color"):
+                contrast = 0.8 + float(torch.rand(())) * 0.4
+                brightness = -0.1 + float(torch.rand(())) * 0.2
+                image_array = np.clip((image_array - 0.5) * contrast + 0.5 + brightness, 0.0, 1.0)
+            if self.augmentation.get("noise"):
+                noise = torch.randn(image_array.shape).numpy().astype(np.float32) * 0.02
+                image_array = np.clip(image_array + noise, 0.0, 1.0)
 
         image_tensor = torch.from_numpy(image_array).permute(2, 0, 1).contiguous()
         target_tensor = torch.from_numpy(target).permute(2, 0, 1).contiguous()
@@ -210,7 +223,12 @@ class DualContourUNetTrainer(BaseTrainer):
         train_records, self.val_records, self.test_records = self._build_records(
             contract, split, coco
         )
-        train_dataset = DualContourPatchDataset(train_records, self.image_size, True)
+        train_dataset = DualContourPatchDataset(
+            train_records,
+            self.image_size,
+            True,
+            augmentation=self.config.get("augmentation", {}),
+        )
         self.train_loader = DataLoader(
             train_dataset, batch_size=int(self.config["batch_size"]), shuffle=True,
             num_workers=int(self.config.get("num_workers", 0)),
@@ -240,18 +258,46 @@ class DualContourUNetTrainer(BaseTrainer):
             )
         elif optimizer_name == "adam":
             self.optimizer = torch.optim.Adam(
-                self.model.parameters(), lr=float(self.config["learning_rate"])
+                self.model.parameters(), lr=float(self.config["learning_rate"]),
+                weight_decay=float(self.config.get("weight_decay", 0.0)),
             )
         else:
             raise ValueError(f"Unsupported dual-contour optimizer: {optimizer_name}")
-        self.scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
-            self.optimizer, T_max=int(self.config["epochs"])
-        )
+        scheduler_name = self.config.get("lr_scheduler", "cosine_annealing")
+        warmup_epochs = int(self.config.get("warmup_epochs", 0))
+        remaining_epochs = max(1, int(self.config["epochs"]) - warmup_epochs)
+        if scheduler_name == "cosine_annealing":
+            main_scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
+                self.optimizer, T_max=remaining_epochs
+            )
+        elif scheduler_name == "constant":
+            main_scheduler = torch.optim.lr_scheduler.LambdaLR(
+                self.optimizer, lr_lambda=lambda _epoch: 1.0
+            )
+        else:  # The central contract should make this unreachable.
+            raise ValueError(f"Unsupported dual-contour scheduler: {scheduler_name}")
+        if warmup_epochs:
+            warmup = torch.optim.lr_scheduler.LinearLR(
+                self.optimizer,
+                start_factor=float(self.config.get("warmup_start_factor", 0.1)),
+                end_factor=1.0,
+                total_iters=warmup_epochs,
+            )
+            self.scheduler = torch.optim.lr_scheduler.SequentialLR(
+                self.optimizer,
+                schedulers=[warmup, main_scheduler],
+                milestones=[warmup_epochs],
+            )
+        else:
+            self.scheduler = main_scheduler
         self.training_runtime = TrainingRuntime(self.config, self.device, self.optimizer)
         self.log(
             f"RGB dual-contour U-Net: 3 input channels, 2 independent logits, "
             f"{sum(p.numel() for p in self.model.parameters()):,} parameters; "
-            f"device={self.device}.",
+            f"device={self.device}; scheduler={scheduler_name}; "
+            f"warmup_epochs={warmup_epochs}; "
+            f"label_smoothing={self.config.get('label_smoothing', 0.0)}; "
+            f"augmentation={self.config.get('augmentation', {})}.",
             "INFO",
         )
 
@@ -270,7 +316,13 @@ class DualContourUNetTrainer(BaseTrainer):
             valid = valid.to(self.device)
             with self.training_runtime.autocast():
                 logits = self.model(images)
-                per_pixel_loss = self.criterion(logits, targets)
+                label_smoothing = float(self.config.get("label_smoothing", 0.0))
+                loss_targets = (
+                    targets * (1.0 - label_smoothing) + 0.5 * label_smoothing
+                    if label_smoothing
+                    else targets
+                )
+                per_pixel_loss = self.criterion(logits, loss_targets)
                 loss = (per_pixel_loss * valid).sum() / (valid.sum() * 2).clamp_min(1)
             self.training_runtime.backward_and_step(
                 loss, self.model, batch_index, total_batches

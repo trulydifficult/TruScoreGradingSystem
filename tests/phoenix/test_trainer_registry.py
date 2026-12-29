@@ -23,12 +23,16 @@ def test_border_detectron2_resolves_to_detectron2():
     assert resolve_trainer_kind("Detectron2 (Mask R-CNN)", config) is TrainerKind.DETECTRON2
 
 
-def test_corner_quality_vit_resolves_to_vit():
+def test_corner_quality_resolves_to_corner_ordinal():
+    """RESOLVED (9g2.4): the corner pair now routes to CORNER_ORDINAL via
+    an early branch before the unsupported-marker loop. The objective is
+    format-determined (corner_targets_v1 multi-defect ordinal), not
+    backbone-determined — the convnext/vit markers no longer shadow it."""
     config = {
         "dataset_type": "corner_quality_classification",
         "model_architecture": "Vision Transformer",
     }
-    assert resolve_trainer_kind("Vision Transformer", config) is TrainerKind.VIT
+    assert resolve_trainer_kind("Vision Transformer", config) is TrainerKind.CORNER_ORDINAL
 
 
 def test_explicit_unet_resolves_to_unet():

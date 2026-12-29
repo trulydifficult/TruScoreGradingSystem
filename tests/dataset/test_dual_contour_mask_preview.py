@@ -97,3 +97,15 @@ def test_preview_generation_is_idempotent_and_preserves_existing_masks(tmp_path)
     assert second["masks_generated"] == 0
     assert second["masks_existing"] == 2
     assert path.read_bytes() == original
+
+
+def test_partial_contours_are_inspectable_but_cannot_unlock_masks(tmp_path):
+    from shared.dataset_tools.dual_quad_dataset import find_dual_contour_for_image
+    image, root = _source(tmp_path)
+    folder = root / "dual_contour_ground_truth"
+    file = folder / "sample-card.json"
+    record = json.loads(file.read_text())
+    record["contours"][1].update(status="partial", closed=False, side_arcs={})
+    file.write_text(json.dumps(record))
+    assert find_dual_contour_for_image(image, folder) == file
+    assert find_dual_contour_for_image(image, folder, require_complete=True) is None

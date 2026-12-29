@@ -107,6 +107,7 @@ class YOLO11DetectionTrainer(BaseTrainer):
             imgsz=int(self.config.get("image_size", 640)),
             lr0=float(self.config["learning_rate"]),
             optimizer=str(self.config["optimizer"]),
+            weight_decay=float(self.config.get("weight_decay", 0.0005)),
             project=str(self.output_dir),
             name="yolo11s_detection",
             exist_ok=False,
@@ -114,7 +115,11 @@ class YOLO11DetectionTrainer(BaseTrainer):
             seed=self.seed,
             deterministic=self.deterministic,
             amp=self.config.get("precision", "fp32").lower() == "fp16",
-            patience=int(self.config.get("early_stopping_patience", 20)),
+            patience=(
+                int(self.config.get("early_stopping_patience", 20))
+                if self.config.get("early_stopping", True)
+                else 0
+            ),
             workers=int(self.config.get("num_workers", 2)),
             verbose=False,
         )

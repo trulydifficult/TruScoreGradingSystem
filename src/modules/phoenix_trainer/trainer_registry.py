@@ -11,6 +11,8 @@ from __future__ import annotations
 from enum import Enum
 from typing import Any, Dict
 
+from .training_configuration import validate_training_configuration
+
 
 class TrainerKind(str, Enum):
     DETECTRON2 = "detectron2"
@@ -18,6 +20,7 @@ class TrainerKind(str, Enum):
     UNET = "unet"
     YOLO11S = "yolo11s"
     DUAL_CONTOUR_UNET = "dual_contour_unet"
+    CORNER_ORDINAL = "corner_ordinal"
 
 
 class UnsupportedTrainingConfiguration(RuntimeError):
@@ -63,6 +66,12 @@ _UNSUPPORTED_MARKERS = {
     "subpixel",
 }
 
+# Explicit canonical model-type aliases for dual-contour (lowercase).
+_DUAL_CONTOUR_MODEL_TYPES = frozenset({
+    "dual-contour u-net",
+    "dual_contour_unet",
+})
+
 
 def _text(value: Any) -> str:
     return str(value or "").strip().lower()
@@ -93,7 +102,7 @@ def resolve_trainer_kind(model_type: str, config: Dict[str, Any]) -> TrainerKind
     # Dedicated RGB dual-contour task: never route this contract through the
     # photometric six-channel surface-defect trainer or generic detection.
     if dataset_type == "dual_contour_segmentation":
-        if model_type != "Dual-Contour U-Net" or config.get("model_key") != "dual_contour_unet":
+        if model_type.strip().lower() not in _DUAL_CONTOUR_MODEL_TYPES or config.get("model_key") != "dual_contour_unet":
             raise UnsupportedTrainingConfiguration(
                 "dual_contour_segmentation requires the registered Dual-Contour U-Net model."
             )
@@ -104,6 +113,28 @@ def resolve_trainer_kind(model_type: str, config: Dict[str, Any]) -> TrainerKind
         from shared.dataset_tools.phoenix_contract import resolve_handoff
         resolve_handoff(config)
         return TrainerKind.YOLO11S
+
+    # xwr.2 pair: border_detection_2class + dual-contour pipeline routes to the
+    # dedicated RGB dual-contour U-Net trainer, not generic detection.
+    if (
+        dataset_type == "border_detection_2class"
+        and config.get("pipeline") == "High-Resolution RGB Dual-Contour Segmentation"
+    ):
+        if model_type.strip().lower() not in _DUAL_CONTOUR_MODEL_TYPES:
+            raise UnsupportedTrainingConfiguration(
+                "border_detection_2class + dual-contour pipeline requires the "
+                "registered Dual-Contour U-Net model."
+            )
+        from shared.dataset_tools.phoenix_contract import resolve_handoff
+        resolve_handoff(config)
+        return TrainerKind.DUAL_CONTOUR_UNET
+
+    # corner_quality_classification: genuine multi-defect ordinal objective (9g2.4).
+    # Routed before the unsupported-marker loop: the ConvNext/Swin/FPN backbone
+    # names are hyperparameters of this trainer, not blockers. The objective is
+    # determined by the corner_targets_v1 format, not the backbone.
+    if dataset_type == "corner_quality_classification":
+        return TrainerKind.CORNER_ORDINAL
 
     if dataset_type in _UNSUPPORTED_DATASET_TYPES:
         raise UnsupportedTrainingConfiguration(
@@ -171,6 +202,7 @@ def create_trainer(model_type: str, config: Dict[str, Any]):
     trainer_config = dict(config)
     _validate_base_config(trainer_config)
     kind = resolve_trainer_kind(model_type, trainer_config)
+    trainer_config = validate_training_configuration(kind, trainer_config)
     dataset_type = _text(trainer_config.get("dataset_type"))
 
     if kind is TrainerKind.DETECTRON2:
@@ -181,6 +213,13 @@ def create_trainer(model_type: str, config: Dict[str, Any]):
         elif dataset_type == "border_detection_2class":
             trainer_config.setdefault("num_classes", 2)
         return Detectron2Trainer(trainer_config)
+
+    if kind is TrainerKind.CORNER_ORDINAL:
+        # Genuine multi-defect ordinal objective (9g2.4). Deliberately no
+        # num_classes fallback: the corner_targets_v1 format is per-defect
+        # ordinal, not a single 4-class label.
+        from .trainers.corner_ordinal_trainer import CornerOrdinalTrainer
+        return CornerOrdinalTrainer(trainer_config)
 
     if kind is TrainerKind.VIT:
         from .trainers.vit_trainer import ViTTrainer
